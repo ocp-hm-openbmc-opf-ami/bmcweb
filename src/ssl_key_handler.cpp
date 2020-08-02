@@ -8,7 +8,13 @@
 #include "ossl_random.hpp"
 #include "persistent_data.hpp"
 
+#include <boost/asio/buffer.hpp>
+#include <boost/asio/ssl/context.hpp>
+#include <boost/asio/ssl/verify_mode.hpp>
+#include <boost/beast/core/file_base.hpp>
 #include <boost/beast/core/file_posix.hpp>
+#include <boost/system/error_code.hpp>
+
 extern "C"
 {
 #include <nghttp2/nghttp2.h>
@@ -26,10 +32,13 @@ extern "C"
 #include <boost/system/error_code.hpp>
 
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <random>
 #include <string>
+#include <system_error>
+#include <utility>
 
 namespace ensuressl
 {
