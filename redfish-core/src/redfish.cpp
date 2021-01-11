@@ -7,6 +7,7 @@
 #include "account_service.hpp"
 #include "aggregation_service.hpp"
 #include "app.hpp"
+#include "assembly.hpp"
 #include "bios.hpp"
 #include "cable.hpp"
 #include "certificate_service.hpp"
@@ -207,6 +208,8 @@ RedfishService::RedfishService(App& app)
     requestRoutesNodeManagerTriggers(app);
 
     requestAccountServiceRoutes(app);
+    requestRoutesAssembly(app);
+
     if constexpr (BMCWEB_REDFISH_AGGREGATION)
     {
         requestRoutesAggregationService(app);

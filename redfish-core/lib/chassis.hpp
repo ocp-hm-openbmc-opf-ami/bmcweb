@@ -500,6 +500,9 @@ inline void handleDecoratorAssetProperties(
                                 chassisId);
     }
 
+    asyncResp->res.jsonValue["Assembly"]["@odata.id"] =
+        boost::urls::format("/redfish/v1/Chassis/{}/Assembly", chassisId);
+
 #ifdef ONETREE_NIC
 
     asyncResp->res.jsonValue["NetworkAdapters"]["@odata.id"] =
@@ -926,9 +929,9 @@ inline void handleChassisPatch(
     auto reqCopy = std::make_shared<crow::Request>(req.copy());
     dbus::utility::getSubTree(
         "/xyz/openbmc_project/inventory", 0, chassisInterfaces,
-        [asyncResp, param, reqCopy](
-            const boost::system::error_code& ecs,
-            const dbus::utility::MapperGetSubTreeResponse& subtrees) {
+        [asyncResp, param,
+         reqCopy](const boost::system::error_code& ecs,
+                  const dbus::utility::MapperGetSubTreeResponse& subtrees) {
             handleChassisSubTree(asyncResp, param, ecs, "patch", subtrees);
 
             if (!checkinvalidURIPatch)
@@ -945,7 +948,7 @@ inline void handleChassisPatch(
                 }
 
                 if (!json_util::readJsonPatch(                              //
-                    *reqCopy, asyncResp->res,                           //
+                        *reqCopy, asyncResp->res,                           //
                         "LocationIndicatorActive", locationIndicatorActive, //
                         "IndicatorLED", indicatorLed,                       //
                         "Id", vId                                           //
