@@ -2,6 +2,9 @@
 // SPDX-FileCopyrightText: Copyright OpenBMC Authors
 #pragma once
 
+#include "bmcweb_config.h"
+
+#include "async_resp.hpp"
 #include "dbus_utility.hpp"
 #include "error_messages.hpp"
 #include "generated/enums/physical_context.hpp"
@@ -11,6 +14,8 @@
 #include "logging.hpp"
 #include "str_utility.hpp"
 #include "utils/dbus_utils.hpp"
+
+#include <asm-generic/errno.h>
 
 #include <boost/url/format.hpp>
 #include <nlohmann/json.hpp>
@@ -24,6 +29,7 @@
 #include <format>
 #include <functional>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <ranges>
 #include <set>
@@ -42,10 +48,10 @@ namespace sensor_utils
 
 enum class ChassisSubNode
 {
+    environmentMetricsNode,
     powerNode,
     sensorsNode,
     thermalNode,
-    environmentMetricsNode,
     thermalMetricsNode,
     unknownNode,
 };
@@ -54,14 +60,14 @@ constexpr std::string_view chassisSubNodeToString(ChassisSubNode subNode)
 {
     switch (subNode)
     {
+        case ChassisSubNode::environmentMetricsNode:
+            return "EnvironmentMetrics";
         case ChassisSubNode::powerNode:
             return "Power";
         case ChassisSubNode::sensorsNode:
             return "Sensors";
         case ChassisSubNode::thermalNode:
             return "Thermal";
-        case ChassisSubNode::environmentMetricsNode:
-            return "EnvironmentMetrics";
         case ChassisSubNode::thermalMetricsNode:
             return "ThermalMetrics";
         case ChassisSubNode::unknownNode:
@@ -75,7 +81,11 @@ inline ChassisSubNode chassisSubNodeFromString(const std::string& subNodeStr)
     // If none match unknownNode is returned
     ChassisSubNode subNode = ChassisSubNode::unknownNode;
 
-    if (subNodeStr == "Power")
+    if (subNodeStr == "EnvironmentMetrics")
+    {
+        subNode = ChassisSubNode::environmentMetricsNode;
+    }
+    else if (subNodeStr == "Power")
     {
         subNode = ChassisSubNode::powerNode;
     }
@@ -87,10 +97,6 @@ inline ChassisSubNode chassisSubNodeFromString(const std::string& subNodeStr)
     {
         subNode = ChassisSubNode::thermalNode;
     }
-    else if (subNodeStr == "EnvironmentMetrics")
-    {
-        subNode = ChassisSubNode::environmentMetricsNode;
-    }
     else if (subNodeStr == "ThermalMetrics")
     {
         subNode = ChassisSubNode::thermalMetricsNode;
@@ -101,8 +107,8 @@ inline ChassisSubNode chassisSubNodeFromString(const std::string& subNodeStr)
 
 constexpr bool isExcerptNode(ChassisSubNode subNode)
 {
-    return subNode == ChassisSubNode::environmentMetricsNode ||
-           subNode == ChassisSubNode::thermalMetricsNode;
+    return ((subNode == ChassisSubNode::thermalMetricsNode) ||
+            (subNode == ChassisSubNode::environmentMetricsNode));
 }
 /**
  * Possible states for physical inventory leds
@@ -1197,5 +1203,241 @@ inline void objectPropertiesToJson(
         }
     }
 }
+
+/**
+ * @brief Builds a json sensor excerpt representation of a sensor.
+ *
+ * @details This is a wrapper function to provide consistent setting of
+ * "DataSourceUri" for sensor excerpts and filling of properties. Since sensor
+ * excerpts usually have just the D-Bus path for the sensor that is accepted
+ * and used to build "DataSourceUri".
+
+ * @param path The D-Bus path to the sensor to be built
+ * @param chassisId The Chassis Id for the sensor
+ * @param chassisSubNode The subnode (e.g. ThermalMetrics) of the sensor
+ * @param sensorTypeExpected The expected type of the sensor
+ * @param propertiesDict A dictionary of the properties to build the sensor
+ * from.
+ * @param sensorJson  The json object to fill
+ * @returns True if sensorJson object filled. False on any error.
+ * Caller is responsible for handling error.
+ */
+inline bool objectExcerptToJson(
+    const std::string& path, const std::string_view chassisId,
+    ChassisSubNode chassisSubNode,
+    const std::optional<std::string>& sensorTypeExpected,
+    const dbus::utility::DBusPropertiesMap& propertiesDict,
+    nlohmann::json& sensorJson)
+{
+    if (!isExcerptNode(chassisSubNode))
+    {
+        BMCWEB_LOG_DEBUG("{} is not a sensor excerpt",
+                         chassisSubNodeToString(chassisSubNode));
+        return false;
+    }
+
+    sdbusplus::message::object_path sensorPath(path);
+    std::string sensorName = sensorPath.filename();
+    std::string sensorType = sensorPath.parent_path().filename();
+    if (sensorName.empty() || sensorType.empty())
+    {
+        BMCWEB_LOG_DEBUG("Invalid sensor path {}", path);
+        return false;
+    }
+
+    if (sensorTypeExpected && (sensorType != *sensorTypeExpected))
+    {
+        BMCWEB_LOG_DEBUG("{} is not expected type {}", path,
+                         *sensorTypeExpected);
+        return false;
+    }
+
+    // Sensor excerpts use DataSourceUri to reference full sensor Redfish path
+    sensorJson["DataSourceUri"] =
+        boost::urls::format("/redfish/v1/Chassis/{}/Sensors/{}", chassisId,
+                            getSensorId(sensorName, sensorType));
+
+    // Fill in sensor excerpt properties
+    objectPropertiesToJson(sensorName, sensorType, chassisSubNode,
+                           propertiesDict, sensorJson, nullptr);
+
+    return true;
+}
+
+// Maps D-Bus: Service, SensorPath
+using SensorServicePathMap = std::pair<std::string, std::string>;
+using SensorServicePathList = std::vector<SensorServicePathMap>;
+
+inline void getAllSensorObjects(
+    const std::string& associatedPath, const std::string& path,
+    std::span<const std::string_view> interfaces, const int32_t depth,
+    std::function<void(const boost::system::error_code& ec,
+                       SensorServicePathList&)>&& callback)
+{
+    sdbusplus::message::object_path endpointPath{associatedPath};
+    endpointPath /= "all_sensors";
+
+    dbus::utility::getAssociatedSubTree(
+        endpointPath, sdbusplus::message::object_path(path), depth, interfaces,
+        [callback = std::move(callback)](
+            const boost::system::error_code& ec,
+            const dbus::utility::MapperGetSubTreeResponse& subtree) {
+            SensorServicePathList sensorsServiceAndPath;
+
+            if (ec)
+            {
+                callback(ec, sensorsServiceAndPath);
+                return;
+            }
+
+            for (const auto& [sensorPath, serviceMaps] : subtree)
+            {
+                for (const auto& [service, mapInterfaces] : serviceMaps)
+                {
+                    sensorsServiceAndPath.emplace_back(service, sensorPath);
+                }
+            }
+
+            callback(ec, sensorsServiceAndPath);
+        });
+}
+
+enum class SensorPurpose
+{
+    totalPower,
+    unknownPurpose,
+};
+
+constexpr std::string_view sensorPurposeToString(SensorPurpose subNode)
+{
+    if (subNode == SensorPurpose::totalPower)
+    {
+        return "xyz.openbmc_project.Sensor.Purpose.SensorPurpose.TotalPower";
+    }
+
+    return "Unknown Purpose";
+}
+
+inline SensorPurpose sensorPurposeFromString(const std::string& subNodeStr)
+{
+    // If none match unknownNode is returned
+    SensorPurpose subNode = SensorPurpose::unknownPurpose;
+
+    if (subNodeStr ==
+        "xyz.openbmc_project.Sensor.Purpose.SensorPurpose.TotalPower")
+    {
+        subNode = SensorPurpose::totalPower;
+    }
+
+    return subNode;
+}
+
+inline void checkSensorPurpose(
+    const std::string& serviceName, const std::string& sensorPath,
+    const SensorPurpose sensorPurpose,
+    const std::shared_ptr<SensorServicePathList>& sensorMatches,
+    const std::shared_ptr<boost::system::error_code>& asyncErrors,
+    const boost::system::error_code& ec,
+    const std::vector<std::string>& purposeList)
+{
+    // If not found this sensor will be skipped but allow to
+    // continue processing remaining sensors
+    if (ec && (ec != boost::system::errc::io_error) && (ec.value() != EBADR))
+    {
+        BMCWEB_LOG_DEBUG("D-Bus response error : {}", ec);
+        *asyncErrors = ec;
+    }
+
+    if (!ec)
+    {
+        const std::string_view checkPurposeStr =
+            sensorPurposeToString(sensorPurpose);
+
+        BMCWEB_LOG_DEBUG("checkSensorPurpose: {}", checkPurposeStr);
+
+        for (const std::string& purposeStr : purposeList)
+        {
+            if (purposeStr == checkPurposeStr)
+            {
+                // Add to list
+                BMCWEB_LOG_DEBUG("checkSensorPurpose adding {} {}", serviceName,
+                                 sensorPath);
+                sensorMatches->emplace_back(serviceName, sensorPath);
+                return;
+            }
+        }
+    }
+}
+
+/**
+ * @brief Gets sensors from list with specified purpose
+ *
+ * Checks the <sensorListIn> sensors for any which implement the specified
+ * <sensorPurpose> in interface xyz.openbmc_project.Sensor.Purpose. Adds any
+ * matches to the <sensorMatches> list. After checking all sensors in
+ * <sensorListIn> the <callback> is called with just the list of matching
+ * sensors, which could be an empty list. Additionally the <callback> is called
+ * on error and error handling is left to the callback.
+ *
+ * @param asyncResp Response data
+ * @param[in] sensorListIn List of sensors to check
+ * @param[in] sensorPurpose Looks for sensors matching this purpose
+ * @param[out] sensorMatches Sensors from sensorListIn with sensorPurpose
+ * @param[in] callback Callback to handle list of matching sensors
+ */
+inline void getSensorsByPurpose(
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const SensorServicePathList& sensorListIn,
+    const SensorPurpose sensorPurpose,
+    const std::shared_ptr<SensorServicePathList>& sensorMatches,
+    const std::function<void(
+        const boost::system::error_code& ec,
+        const std::shared_ptr<SensorServicePathList>& sensorMatches)>& callback)
+{
+    /* Keeps track of number of asynchronous calls made. Once all handlers have
+     * been called the callback function is called with the results.
+     */
+    std::shared_ptr<int> remainingSensorsToVist =
+        std::make_shared<int>(sensorListIn.size());
+
+    /* Holds last unrecoverable error returned by any of the asynchronous
+     * handlers. Once all handlers have been called the callback will be sent
+     * the error to handle.
+     */
+    std::shared_ptr<boost::system::error_code> asyncErrors =
+        std::make_shared<boost::system::error_code>();
+
+    BMCWEB_LOG_DEBUG("getSensorsByPurpose enter {}", *remainingSensorsToVist);
+
+    for (const auto& [serviceName, sensorPath] : sensorListIn)
+    {
+        dbus::utility::getProperty<std::vector<std::string>>(
+            serviceName, sensorPath, "xyz.openbmc_project.Sensor.Purpose",
+            "Purpose",
+            [asyncResp, serviceName, sensorPath, sensorPurpose, sensorMatches,
+             callback, remainingSensorsToVist,
+             asyncErrors](const boost::system::error_code& ec,
+                          const std::vector<std::string>& purposeList) {
+                // Keep track of sensor visited
+                (*remainingSensorsToVist)--;
+                BMCWEB_LOG_DEBUG("Visited {}. Remaining sensors {}", sensorPath,
+                                 *remainingSensorsToVist);
+
+                checkSensorPurpose(serviceName, sensorPath, sensorPurpose,
+                                   sensorMatches, asyncErrors, ec, purposeList);
+
+                // All sensors have been visited
+                if (*remainingSensorsToVist == 0)
+                {
+                    BMCWEB_LOG_DEBUG(
+                        "getSensorsByPurpose, exit found {} matches",
+                        sensorMatches->size());
+                    callback(*asyncErrors, sensorMatches);
+                    return;
+                }
+            });
+    }
+}
+
 } // namespace sensor_utils
 } // namespace redfish
