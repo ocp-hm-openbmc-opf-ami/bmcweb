@@ -166,13 +166,31 @@ class ConfigFile
                     }
                     else if (item.first == "sessions")
                     {
-                        // Sessions should be invalidated when the service
-                        // restarts
+                        // COMPANY POLICY: Sessions are invalidated on BMCWeb
+                        // restart. This improves security by ensuring fresh
+                        // session state and prevents potential session
+                        // compromise on service restart.
+                        //
+                        // If session persistence is required in the future, use
+                        // the type-safe pattern shown below:
+                        //   const auto* arr =
+                        //     item.second.get_ptr<const nlohmann::json::array_t*>();
+                        //   if (arr == nullptr) { continue; }
+                        //   for (const auto& elem : *arr) { /* restore */ }
+                        //
                         BMCWEB_LOG_INFO(
                             "Skipping session restoration on bmcweb restart");
                         // Commented out session restoration code:
                         /*
-                        for (const auto& elem : item.second)
+                        const nlohmann::json::array_t* arr =
+                            item.second
+                                .get_ptr<const nlohmann::json::array_t*>();
+                        if (arr == nullptr)
+                        {
+                            BMCWEB_LOG_ERROR("Sessions wasn't an array");
+                            continue;
+                        }
+                        for (const auto& elem : *arr)
                         {
                             const nlohmann::json::object_t* jObj =
                                 elem.get_ptr<const nlohmann::json::object_t*>();
@@ -233,7 +251,15 @@ class ConfigFile
                     }
                     else if (item.first == "subscriptions")
                     {
-                        for (const auto& elem : item.second)
+                        const nlohmann::json::array_t* subarr =
+                            item.second
+                                .get_ptr<const nlohmann::json::array_t*>();
+                        if (subarr == nullptr)
+                        {
+                            BMCWEB_LOG_ERROR("Problem reading Subscriptions");
+                            continue;
+                        }
+                        for (const auto& elem : *subarr)
                         {
                             const nlohmann::json::object_t* subobj =
                                 elem.get_ptr<const nlohmann::json::object_t*>();
