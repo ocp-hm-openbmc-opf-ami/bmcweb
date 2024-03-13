@@ -19,6 +19,7 @@
 #include "logging.hpp"
 #include "query.hpp"
 #include "registries/privilege_registry.hpp"
+#include "utils/chassis_utils.hpp"
 #include "utils/collection.hpp"
 #include "utils/dbus_utils.hpp"
 #include "utils/json_utils.hpp"
@@ -397,20 +398,17 @@ inline void getChassisConnectivity(
 {
     BMCWEB_LOG_DEBUG("Get chassis connectivity");
 
-    constexpr std::array<std::string_view, 2> interfaces{
-        "xyz.openbmc_project.Inventory.Item.Board",
-        "xyz.openbmc_project.Inventory.Item.Chassis"};
-
     dbus::utility::getAssociatedSubTreePaths(
         chassisPath + "/contained_by",
         sdbusplus::message::object_path("/xyz/openbmc_project/inventory"), 0,
-        interfaces,
+        chassisInterfaces,
         std::bind_front(getChassisContainedBy, asyncResp, chassisId));
 
     dbus::utility::getAssociatedSubTreePaths(
         chassisPath + "/containing",
         sdbusplus::message::object_path("/xyz/openbmc_project/inventory"), 0,
-        interfaces, std::bind_front(getChassisContains, asyncResp, chassisId));
+        chassisInterfaces,
+        std::bind_front(getChassisContains, asyncResp, chassisId));
 }
 
 /**
@@ -931,12 +929,9 @@ inline void handleChassisGet(
         return;
     }
     asyncResp->res.addHeader("Allow", "GET, PATCH");
-    constexpr std::array<std::string_view, 2> interfaces = {
-        "xyz.openbmc_project.Inventory.Item.Board",
-        "xyz.openbmc_project.Inventory.Item.Chassis"};
 
     dbus::utility::getSubTree(
-        "/xyz/openbmc_project/inventory", 0, interfaces,
+        "/xyz/openbmc_project/inventory", 0, chassisInterfaces,
         std::bind_front(handleChassisGetSubTree, asyncResp, chassisId));
 }
 
@@ -955,15 +950,11 @@ inline void handleChassisPatch(
     {
         return;
     }
-    constexpr std::array<std::string_view, 2> interfaces = {
-        "xyz.openbmc_project.Inventory.Item.Board",
-        "xyz.openbmc_project.Inventory.Item.Chassis"};
-
     dbus::utility::getSubTree(
-        "/xyz/openbmc_project/inventory", 0, interfaces,
-        [asyncResp, param, req,
-         interfaces](const boost::system::error_code& ecs,
-                     const dbus::utility::MapperGetSubTreeResponse& subtrees) {
+        "/xyz/openbmc_project/inventory", 0, chassisInterfaces,
+        [asyncResp, param,
+         req](const boost::system::error_code& ecs,
+              const dbus::utility::MapperGetSubTreeResponse& subtrees) {
             handleChassisSubTree(asyncResp, param, ecs, "patch", subtrees);
 
             if (!checkinvalidURIPatch)
@@ -1015,7 +1006,7 @@ inline void handleChassisPatch(
                 const std::string& chassisId = param;
 
                 dbus::utility::getSubTree(
-                    "/xyz/openbmc_project/inventory", 0, interfaces,
+                    "/xyz/openbmc_project/inventory", 0, chassisInterfaces,
                     [asyncResp, chassisId, locationIndicatorActive,
                      indicatorLed](
                         const boost::system::error_code& ec,
