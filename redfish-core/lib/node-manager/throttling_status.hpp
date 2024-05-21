@@ -43,8 +43,9 @@ inline void requestRoutesNodeManagerThrottlingStatus(App& app)
             }
             BMCWEB_LOG_DEBUG("Get Throttling Status");
             crow::connections::systemBus->async_method_call(
-                [asyncResp, req](const boost::system::error_code& ec,
-                                 const std::string& throttlingEvents) {
+                [asyncResp, req = req.copy()](
+                    const boost::system::error_code& ec,
+                    const std::string& throttlingEvents) {
                     if (ec)
                     {
                         BMCWEB_LOG_ERROR("respHandler DBus error: {}",

@@ -1516,7 +1516,7 @@ inline void handleHTTPSCertificateCollectionPost(
         std::make_shared<CertificateFile>(certHttpBody);
 
     crow::connections::systemBus->async_method_call(
-        [req, asyncResp, certFile, certHttpBody](
+        [req = req.copy(), asyncResp, certFile, certHttpBody](
             const boost::system::error_code& ec,
             const sdbusplus::message_t& msg, const std::string& objectPath) {
             if (ec)
@@ -1702,7 +1702,7 @@ inline void handleLDAPCertificateCollectionPost(
         std::make_shared<CertificateFile>(certHttpBody);
 
     crow::connections::systemBus->async_method_call(
-        [req, asyncResp, certFile, certHttpBody](
+            [req = req.copy(), asyncResp, certFile, certHttpBody](
             const boost::system::error_code& ec,
             const sdbusplus::message_t& msg, const std::string& objectPath) {
             if (ec)
@@ -1909,7 +1909,7 @@ inline void handleTrustStoreCertificateCollectionPost(
     std::shared_ptr<CertificateFile> certFile =
         std::make_shared<CertificateFile>(certHttpBody);
     crow::connections::systemBus->async_method_call(
-        [req, asyncResp, certFile, certHttpBody](
+        [req = req.copy(), asyncResp, certFile, certHttpBody](
             const boost::system::error_code& ec,
             const sdbusplus::message_t& msg, const std::string& objectPath) {
             if (ec)

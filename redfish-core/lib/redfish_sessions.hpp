@@ -626,7 +626,8 @@ inline void handleSessionDelete(
         // Unregister session
         crow::connections::systemBus->async_method_call(
             [asyncResp, sessType, SessId,
-             req](const boost::system::error_code& ec, bool value) {
+             currentSession = req.session](const boost::system::error_code& ec,
+                                           bool value) {
                 if (ec)
                 {
                     BMCWEB_LOG_DEBUG("Failed to unRegister: {}", ec);
@@ -645,8 +646,8 @@ inline void handleSessionDelete(
                         // If session type is Web, clear the session cookies
                         if (session)
                         {
-                            if (req.session != nullptr &&
-                                req.session->uniqueId ==
+                            if (currentSession != nullptr &&
+                                currentSession->uniqueId ==
                                     (persistent_data::getUniqueIdFromSessionID(
                                         static_cast<uint8_t>(SessId))) &&
                                 session->cookieAuth)
@@ -941,11 +942,10 @@ inline void processAfterSessionCreation(
     }
     asyncResp->res.result(boost::beast::http::status::created);
     session->AMIsessionType = "Redfish";
+    std::string ipStr =
+        redfish::ip_util::extractIPv4FromMappedIPv6(req.serverIPAddress);
     crow::getUserInfo(asyncResp, username, session, req.serverIPAddress,
-                      [asyncResp, session, req]() {
-                          std::string ipStr =
-                              redfish::ip_util::extractIPv4FromMappedIPv6(
-                                  req.serverIPAddress);
+                      [asyncResp, session, ipStr = std::move(ipStr)]() {
                           fillSessionObject(asyncResp->res, *session, ipStr);
                       });
 }

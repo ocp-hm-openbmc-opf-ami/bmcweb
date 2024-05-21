@@ -6,11 +6,10 @@
 #include "http_request.hpp"
 #include "io_context_singleton.hpp"
 #include "logging.hpp"
+#include "redfish-core/include/utils/time_utils.hpp"
 #include "server_sent_event.hpp"
 
 #include <boost/asio/buffer.hpp>
-#include "redfish-core/include/utils/time_utils.hpp"
-
 #include <boost/asio/error.hpp>
 #include <boost/asio/steady_timer.hpp>
 #include <boost/beast/core/error.hpp>
@@ -81,7 +80,10 @@ class ConnectionImpl : public Connection
                 });
 
             openHandler(self, req, asyncResp);
-            // sendSSEHeader();
+            // boost::beast::http::async_write_header(
+            //     adaptor, serial,
+            //     std::bind_front(&ConnectionImpl::sendSSEHeaderCallback, this,
+            //                     shared_from_this(), req.copy()));
         }
     }
 

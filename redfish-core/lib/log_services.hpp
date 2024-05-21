@@ -2568,7 +2568,8 @@ inline void requestRoutesDBusEventLogEntry(App& app)
                 dbus::utility::getAllProperties(
                     "xyz.openbmc_project.Logging",
                     "/xyz/openbmc_project/logging/entry/" + entryId, "",
-                    [asyncResp, entryId, req](
+                    [asyncResp, entryId,
+                     reqCopy = std::make_shared<crow::Request>(req.copy())](
                         const boost::system::error_code& ec,
                         [[maybe_unused]] const dbus::utility::DBusPropertiesMap&
                             resp) {
@@ -2578,7 +2579,7 @@ inline void requestRoutesDBusEventLogEntry(App& app)
                                 asyncResp->res, "EventLogEntry", entryId);
                             return;
                         }
-                        dBusEventLogEntryPatch(req, asyncResp, entryId);
+                        dBusEventLogEntryPatch(*reqCopy, asyncResp, entryId);
                     });
             });
 

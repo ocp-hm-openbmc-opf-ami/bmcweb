@@ -3990,10 +3990,12 @@ inline void handleAccountCollectionGet(
     {
         thisUser = req.session->username;
     }
+    const std::string serverIp =
+        redfish::ip_util::extractIPv4FromMappedIPv6(req.serverIPAddress);
     sdbusplus::message::object_path path("/xyz/openbmc_project/user");
     dbus::utility::getManagedObjects(
         "xyz.openbmc_project.User.Manager", path,
-        [asyncResp, req, thisUser, effectiveUserPrivileges](
+        [asyncResp, serverIp, thisUser, effectiveUserPrivileges](
             const boost::system::error_code& ec,
             const dbus::utility::ManagedObjectType& users) {
             if (ec)
@@ -4010,10 +4012,6 @@ inline void handleAccountCollectionGet(
 
             nlohmann::json& memberArray = asyncResp->res.jsonValue["Members"];
             memberArray = nlohmann::json::array();
-
-            const std::string serverIp =
-                redfish::ip_util::extractIPv4FromMappedIPv6(
-                    req.serverIPAddress);
             for (const auto& userpath : users)
             {
                 std::string user = userpath.first.filename();
@@ -4980,11 +4978,12 @@ inline void handleAccountGet(
     }
 
     sdbusplus::message::object_path path("/xyz/openbmc_project/user");
+    auto reqCopy = std::make_shared<crow::Request>(req.copy());
     dbus::utility::getManagedObjects(
         "xyz.openbmc_project.User.Manager", path,
         [asyncResp, accountName,
-         req](const boost::system::error_code& ec,
-              const dbus::utility::ManagedObjectType& users) {
+         reqCopy](const boost::system::error_code& ec,
+                  const dbus::utility::ManagedObjectType& users) {
             if (ec)
             {
                 messages::internalError(asyncResp->res);
@@ -5110,7 +5109,7 @@ inline void handleAccountGet(
                                              "ManagerAccount");
 
                     populateOEMAMIChannelInfo(userPrivileges, userChannelAccess,
-                                              asyncResp, req);
+                                              asyncResp, *reqCopy);
 
                     if (snmpAccessEnableStatus == nullptr)
                     {
@@ -6075,11 +6074,12 @@ inline void handleAccountPatch(
     }
 
     sdbusplus::message::object_path path("/xyz/openbmc_project/user");
+    auto reqCopy = std::make_shared<crow::Request>(req.copy());
     dbus::utility::getManagedObjects(
         "xyz.openbmc_project.User.Manager", path,
         [asyncResp, username,
-         req](const boost::system::error_code& ec,
-              const dbus::utility::ManagedObjectType& users) {
+         reqCopy](const boost::system::error_code& ec,
+                  const dbus::utility::ManagedObjectType& users) {
             if (ec)
             {
                 messages::internalError(asyncResp->res);
@@ -6139,7 +6139,7 @@ inline void handleAccountPatch(
             auto hasError = std::make_shared<bool>(false);
 
             nlohmann::json body;
-            body = nlohmann::json::parse(req.body());
+            body = nlohmann::json::parse(reqCopy->body());
 
             auto completionHandler = [asyncResp, hasError, username,
                                       body](bool success) {
@@ -6176,10 +6176,10 @@ inline void handleAccountPatch(
                 }
             };
 
-            bool userSelf = (username == req.session->username);
+            bool userSelf = (username == reqCopy->session->username);
 
             Privileges effectiveUserPrivileges =
-                redfish::getUserPrivileges(*req.session);
+                redfish::getUserPrivileges(*reqCopy->session);
             Privileges configureUsers = {"ConfigureUsers"};
             bool userHasConfigureUsers =
                 effectiveUserPrivileges.isSupersetOf(configureUsers);
@@ -6202,7 +6202,7 @@ inline void handleAccountPatch(
             if (userHasConfigureUsers)
             {
                 if (!json_util::readJsonPatch(
-                        req, asyncResp->res, "UserName", newUserName,
+                        *reqCopy, asyncResp->res, "UserName", newUserName,
                         "Password", password, "RoleId", roleId, "Enabled",
                         enabled, "Locked", locked, "AccountTypes", accountTypes,
                         "PasswordChangeRequired", passwordChangeRequired, "Oem",
@@ -6221,8 +6221,8 @@ inline void handleAccountPatch(
                 }
 
                 // ConfigureSelf accounts can only modify their password
-                if (!json_util::readJsonPatch(req, asyncResp->res, "Password",
-                                              password))
+                if (!json_util::readJsonPatch(*reqCopy, asyncResp->res,
+                                              "Password", password))
                 {
                     BMCWEB_LOG_DEBUG(
                         "User with ConfigureSelf attempting to modify restricted properties.");
@@ -6382,7 +6382,7 @@ inline void handleAccountPatch(
             {
                 updateUserProperties(asyncResp, username, password, enabled,
                                      roleId, locked, accountTypes, userSelf,
-                                     req.session, passwordChangeRequired,
+                                     reqCopy->session, passwordChangeRequired,
                                      completionHandler);
 
                 if (oemObj)
@@ -6415,7 +6415,8 @@ inline void handleAccountPatch(
             crow::connections::systemBus->async_method_call(
                 [asyncResp, username, password(std::move(password)),
                  roleId(std::move(roleId)), originalRoleId, enabled,
-                 newUserRaw = *newUserName, locked, userSelf, req,
+                 newUserRaw = *newUserName, locked, userSelf,
+                 session = reqCopy->session,
                  accountTypes(std::move(accountTypes)), passwordChangeRequired,
                  completionHandler, oemObj, algorithm(std::move(algorithm)),
                  encryption(std::move(encryption)),
@@ -6436,7 +6437,7 @@ inline void handleAccountPatch(
 
                     updateUserProperties(asyncResp, newUser, password, enabled,
                                          roleId, locked, accountTypes, userSelf,
-                                         req.session, passwordChangeRequired,
+                                         session, passwordChangeRequired,
                                          completionHandler);
 
                     if (oemObj)

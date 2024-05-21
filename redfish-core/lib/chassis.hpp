@@ -950,11 +950,12 @@ inline void handleChassisPatch(
     {
         return;
     }
+    auto reqCopy = std::make_shared<crow::Request>(req.copy());
     dbus::utility::getSubTree(
         "/xyz/openbmc_project/inventory", 0, chassisInterfaces,
-        [asyncResp, param,
-         req](const boost::system::error_code& ecs,
-              const dbus::utility::MapperGetSubTreeResponse& subtrees) {
+        [asyncResp, param, reqCopy](
+            const boost::system::error_code& ecs,
+            const dbus::utility::MapperGetSubTreeResponse& subtrees) {
             handleChassisSubTree(asyncResp, param, ecs, "patch", subtrees);
 
             if (!checkinvalidURIPatch)
@@ -971,7 +972,7 @@ inline void handleChassisPatch(
                 }
 
                 if (!json_util::readJsonPatch(                              //
-                        req, asyncResp->res,                                //
+                    *reqCopy, asyncResp->res,                           //
                         "LocationIndicatorActive", locationIndicatorActive, //
                         "IndicatorLED", indicatorLed,                       //
                         "Id", vId                                           //
@@ -1117,7 +1118,7 @@ inline void handleChassisPostDelete(
         "xyz.openbmc_project.Inventory.Item.Chassis"};
     dbus::utility::getSubTree(
         "/xyz/openbmc_project/inventory", 0, interfaces,
-        [asyncResp, chassisId, req,
+        [asyncResp, chassisId,
          interfaces](const boost::system::error_code& ecs,
                      const dbus::utility::MapperGetSubTreeResponse& subtrees) {
             handleChassisSubTree(asyncResp, chassisId, ecs, "post", subtrees);
@@ -1553,8 +1554,8 @@ inline void handleChassisResetActionInfoPost(
 {
     crow::connections::systemBus->async_method_call(
         [&app, asyncResp, chassisId,
-         req](const boost::system::error_code ec,
-              const std::vector<std::string>& objects) {
+         req = req.copy()](const boost::system::error_code ec,
+                           const std::vector<std::string>& objects) {
             if (ec)
             {
                 messages::internalError(asyncResp->res);

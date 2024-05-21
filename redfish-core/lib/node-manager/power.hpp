@@ -299,7 +299,7 @@ inline void requestRoutesNodeManagerPower(App& app)
                     sensor_utils::chassisSubNodeToString(
                         sensor_utils::ChassisSubNode::powerNode));
                 crow::connections::systemBus->async_method_call(
-                    [req, sensorAsyncResp,
+                    [req = req.copy(), sensorAsyncResp,
                      node](const boost::system::error_code e,
                            const std::vector<std::string>& chassisPaths) {
                         if (chassisHandler(sensorAsyncResp, e, chassisPaths))
@@ -332,7 +332,7 @@ inline void requestRoutesNodeManagerPower(App& app)
 
                 crow::connections::systemBus->async_method_call(
                     [sensorAsyncResp,
-                     req](const boost::system::error_code ec,
+                     req = req.copy()](const boost::system::error_code ec,
                           const dbus::utility::MapperGetObject& getObjectType) {
                         if (ec)
                         {
@@ -352,7 +352,7 @@ inline void requestRoutesNodeManagerPower(App& app)
                             powerCtlCollections;
 
                         if (!json_util::readJsonAction(
-                                req, sensorAsyncResp->asyncResp->res,
+                            req, sensorAsyncResp->asyncResp->res,
                                 "PowerControl", powerCtlCollections))
                         {
                             return;

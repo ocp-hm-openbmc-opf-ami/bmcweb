@@ -34,7 +34,7 @@ namespace sse_socket
 struct Connection : public std::enable_shared_from_this<Connection>
 {
   public:
-    explicit Connection(const crow::Request& reqIn) : req(reqIn) {}
+    explicit Connection(const crow::Request& reqIn) : req(reqIn.copy()) {}
     Connection() = default;
 
     Connection(const Connection&) = delete;

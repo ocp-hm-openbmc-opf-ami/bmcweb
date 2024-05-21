@@ -562,9 +562,9 @@ inline void requestRoutesPefService(App& app)
             asyncResp->res.addHeader("Allow", "GET, PATCH");
 
             crow::connections::systemBus->async_method_call(
-                [asyncResp, entryId,
-                 req](const boost::system::error_code ec,
-                      const std::vector<std::string>& storageList) {
+                                [asyncResp, entryId,
+                                 req = req.copy()](const boost::system::error_code ec,
+                                                                     const std::vector<std::string>& storageList) {
                     std::optional<std::string> eventSeverity;
                     if (ec)
                     {

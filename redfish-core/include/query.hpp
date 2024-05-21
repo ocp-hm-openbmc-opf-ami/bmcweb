@@ -144,7 +144,7 @@ inline bool handleIfMatch(crow::App& app, const crow::Request& req,
     // a full copy to restart it.
     getReqAsyncResp->res.setCompleteRequestHandler(std::bind_front(
         afterIfMatchRequest, std::ref(app), asyncResp,
-        std::make_shared<crow::Request>(req), std::move(ifMatch)));
+        std::make_shared<crow::Request>(req.copy()), std::move(ifMatch)));
 
     app.handle(getReq, getReqAsyncResp, true);
     return false;
@@ -205,15 +205,16 @@ inline bool handleIfMatch(crow::App& app, const crow::Request& req,
     {
         return needToCallHandlers;
     }
+    auto newReq = std::make_shared<crow::Request>(req.copy());
 
     delegated = query_param::delegate(queryCapabilities, *queryOpt);
     std::function<void(crow::Response&)> handler =
         asyncResp->res.releaseCompleteRequestHandler();
 
     asyncResp->res.setCompleteRequestHandler(
-        [&app, req, handler(std::move(handler)), query{std::move(*queryOpt)},
+        [&app, newReq, handler(std::move(handler)), query{std::move(*queryOpt)},
          delegated{delegated}](crow::Response& resIn) mutable {
-            processAllParams(app, query, delegated, handler, resIn, req);
+            processAllParams(app, query, delegated, handler, resIn, *newReq);
         });
 
     return needToCallHandlers;

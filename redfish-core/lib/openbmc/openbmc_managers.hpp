@@ -1535,11 +1535,18 @@ inline void handleGetManagerOpenBmc(
 {
     // Default OEM data
     nlohmann::json& oemOpenbmc = asyncResp->res.jsonValue;
-    oemOpenbmc["@odata.type"] = "#OpenBMCManager.v1_0_0.Manager";
+    oemOpenbmc["@odata.type"] =
+        json_util::odataType("OpenBMCManager", "Manager");
     oemOpenbmc["@odata.id"] =
         boost::urls::format("/redfish/v1/Managers/{}#/Oem/OpenBmc",
                             BMCWEB_REDFISH_MANAGER_URI_NAME);
-
+#if (!BMCWEB_ARBEL_NUVOTON_MACRO)
+    nlohmann::json::object_t jpeg;
+    jpeg["@odata.id"] =
+        boost::urls::format("/redfish/v1/Managers/{}/Oem/OpenBmc/Jpeg",
+                            BMCWEB_REDFISH_MANAGER_URI_NAME);
+    oemOpenbmc["Jpeg"] = std::move(jpeg);
+#endif
     nlohmann::json::object_t certificates;
     certificates["@odata.id"] =
         boost::urls::format("/redfish/v1/Managers/{}/Truststore/Certificates",
