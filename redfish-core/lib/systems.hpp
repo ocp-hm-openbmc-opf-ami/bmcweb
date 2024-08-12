@@ -27,6 +27,7 @@
 #include "utils/json_utils.hpp"
 #include "utils/pcie_util.hpp"
 #include "utils/sw_utils.hpp"
+#include "utils/systems_utils.hpp"
 #include "utils/time_utils.hpp"
 
 #include <asm-generic/errno.h>
@@ -3373,59 +3374,7 @@ inline void handleComputerSystemCollectionGet(
     asyncResp->res.jsonValue["@odata.id"] = "/redfish/v1/Systems";
     asyncResp->res.jsonValue["Name"] = "Computer System Collection";
     asyncResp->res.jsonValue["Description"] = "Collection of Computer Systems";
-
-    nlohmann::json& ifaceArray = asyncResp->res.jsonValue["Members"];
-    ifaceArray = nlohmann::json::array();
-
-    if (system_utils::isDualHostEnabled())
-    {
-        // Query ObjectMapper for available host nodes
-        crow::connections::systemBus->async_method_call(
-            [asyncResp, &ifaceArray](const boost::system::error_code ec,
-                                     const std::vector<std::string>& paths) {
-                if (ec)
-                {
-                    BMCWEB_LOG_ERROR("DBUS error: {}", ec);
-                    messages::internalError(asyncResp->res);
-                    return;
-                }
-                asyncResp->res.jsonValue["Members@odata.count"] = paths.size();
-                for (const auto& path : paths)
-                {
-                    std::string nodeName = "system";
-                    if (path.find("host1") != std::string::npos)
-                    {
-                        nodeName = "system1";
-                    }
-                    // host0 remains as "system" (default)
-                    nlohmann::json system;
-                    system["@odata.id"] =
-                        boost::urls::format("/redfish/v1/Systems/{}", nodeName);
-                    ifaceArray.emplace_back(std::move(system));
-                }
-            },
-            "xyz.openbmc_project.ObjectMapper",
-            "/xyz/openbmc_project/object_mapper",
-            "xyz.openbmc_project.ObjectMapper", "GetSubTreePaths",
-            "/xyz/openbmc_project/state", 1,
-            std::vector<std::string>{hostStateInterface});
-    }
-    else
-    {
-        asyncResp->res.jsonValue["Members@odata.count"] = 1;
-        nlohmann::json::object_t system;
-        system["@odata.id"] = boost::urls::format(
-            "/redfish/v1/Systems/{}", BMCWEB_REDFISH_SYSTEM_URI_NAME);
-        ifaceArray.emplace_back(std::move(system));
-        if constexpr (BMCWEB_HYPERVISOR_COMPUTER_SYSTEM)
-        {
-            BMCWEB_LOG_DEBUG("Hypervisor is available");
-            asyncResp->res.jsonValue["Members@odata.count"] = 2;
-            nlohmann::json::object_t hypervisor;
-            hypervisor["@odata.id"] = "/redfish/v1/Systems/hypervisor";
-            ifaceArray.emplace_back(std::move(hypervisor));
-        }
-    }
+    getSystemCollectionMembers(asyncResp);
 }
 
 const PropertyValue getHostTransitionTimeOut(
