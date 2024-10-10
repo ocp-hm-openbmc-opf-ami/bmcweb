@@ -61,12 +61,10 @@ class SseSocketRule :
     }
 
   private:
-    std::function<void(std::shared_ptr<crow::sse_socket::Connection>&,
-                       const crow::Request&,
+    std::function<void(std::shared_ptr<sse_socket::Connection>&, const Request&,
                        const std::shared_ptr<bmcweb::AsyncResp>&)>
         openHandler;
-    std::function<void(std::shared_ptr<crow::sse_socket::Connection>&)>
-        closeHandler;
+    std::function<void(std::shared_ptr<sse_socket::Connection>&)> closeHandler;
 };
 
 } // namespace crow

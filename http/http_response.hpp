@@ -50,9 +50,9 @@ class ConnectionImpl;
 struct Response
 {
     template <typename Adaptor, typename Handler>
-    friend class crow::Connection;
+    friend class Connection;
     template <typename Adaptor>
-    friend class crow::sse_socket::ConnectionImpl;
+    friend class sse_socket::ConnectionImpl;
 
     http::response<bmcweb::HttpBody> response;
 
