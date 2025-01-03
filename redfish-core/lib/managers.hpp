@@ -19,6 +19,7 @@
 #include "openbmc/openbmc_managers.hpp"
 #include "persistent_data.hpp"
 #include "query.hpp"
+#include "redfish.hpp"
 #include "redfish_util.hpp"
 #include "registries/privilege_registry.hpp"
 #include "update_service.hpp"
@@ -1083,7 +1084,6 @@ inline void handleManagersInstanceGet(
 #if (!defined(ONETREE_RM)) && (!defined(ONETREE_PSM))
     // default oem data
     nlohmann::json& oem = asyncResp->res.jsonValue["Oem"];
-    nlohmann::json& oemOpenbmc = oem["OpenBmc"];
     nlohmann::json& oemIntel = oem["Intel"];
 #ifdef ONETREE_NVIDIASIPACK
     nlohmann::json& oemResetToDefaults =
@@ -1099,26 +1099,7 @@ inline void handleManagersInstanceGet(
     oemIntel["NodeManager"] = {
         {"@odata.id", "/redfish/v1/Managers/bmc/Oem/Intel/NodeManager"}};
 #endif
-    oem["@odata.id"] = boost::urls::format("/redfish/v1/Managers/{}#/Oem",
-                                           BMCWEB_REDFISH_MANAGER_URI_NAME);
-    oemOpenbmc["@odata.type"] =
-        json_util::odataType("OpenBMCManager", "Manager");
-    oemOpenbmc["@odata.id"] =
-        boost::urls::format("/redfish/v1/Managers/bmc#/Oem#/OpenBmc/",
-                            BMCWEB_REDFISH_MANAGER_URI_NAME);
 
-#if (!BMCWEB_ARBEL_NUVOTON_MACRO)
-    nlohmann::json::object_t jpeg;
-    jpeg["@odata.id"] =
-        boost::urls::format("/redfish/v1/Managers/{}/Oem/OpenBmc/Jpeg",
-                            BMCWEB_REDFISH_MANAGER_URI_NAME);
-    oemOpenbmc["Jpeg"] = std::move(jpeg);
-#endif
-    nlohmann::json::object_t certificates;
-    certificates["@odata.id"] =
-        boost::urls::format("/redfish/v1/Managers/{}/Truststore/Certificates",
-                            BMCWEB_REDFISH_MANAGER_URI_NAME);
-    oemOpenbmc["Certificates"] = std::move(certificates);
 #endif
     // Manager.Reset (an action) can be many values, OpenBMC only
     // supports BMC reboot.
@@ -1200,12 +1181,6 @@ inline void handleManagersInstanceGet(
         boost::urls::format("/redfish/v1/Managers/{}/ManagerDiagnosticData",
                             BMCWEB_REDFISH_MANAGER_URI_NAME);
 
-    if constexpr (BMCWEB_REDFISH_OEM_MANAGER_FAN_DATA)
-    {
-        auto pids = std::make_shared<GetPIDValues>(asyncResp);
-        pids->run();
-    }
-
     getMainChassisId(
         asyncResp, [](const std::string& chassisId,
                       const std::shared_ptr<bmcweb::AsyncResp>& aRsp) {
@@ -1284,7 +1259,7 @@ inline void handleManagersInstanceGet(
                     "xyz.openbmc_project.Inventory.Decorator.Asset")
                 {
                     dbus::utility::getAllProperties(
-                        connectionName, path,
+                        *crow::connections::systemBus, connectionName, path,
                         "xyz.openbmc_project.Inventory.Decorator.Asset",
                         [asyncResp](const boost::system::error_code& ec2,
                                     const dbus::utility::DBusPropertiesMap&
@@ -1352,6 +1327,8 @@ inline void handleManagersInstanceGet(
                 }
             }
         });
+
+    RedfishService::getInstance(app).handleSubRoute(req, asyncResp);
 }
 
 inline void requestRoutesManager(App& app)

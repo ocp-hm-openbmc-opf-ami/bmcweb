@@ -81,7 +81,7 @@ int run()
 
     if constexpr (BMCWEB_REDFISH)
     {
-        redfish::RedfishService redfish(app);
+        redfish::RedfishService::getInstance(app);
 
         // Initialize config JSON file for SSDP service ,
         // /home/root/bmcweb_persistent_data.json

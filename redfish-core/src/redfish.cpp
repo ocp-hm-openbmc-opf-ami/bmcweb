@@ -40,6 +40,7 @@
 #include "node-manager/throttling_status.hpp"
 #include "node-manager/triggers.hpp"
 #include "odata.hpp"
+#include "openbmc/openbmc_managers.hpp"
 #include "pcie.hpp"
 #include "pcie_slots.hpp"
 #include "pef_service.hpp"
@@ -506,6 +507,10 @@ RedfishService::RedfishService(App& app)
 #endif
     // Note, this must be the last route registered
     requestRoutesRedfish(app);
+
+    requestRoutesOpenBmcManager(*this);
+
+    validate();
 }
 
 } // namespace redfish
