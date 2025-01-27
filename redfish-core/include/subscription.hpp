@@ -37,7 +37,6 @@ static constexpr const uint8_t maxNoOfSSESubscriptions = 10;
 struct TestEvent
 {
     std::optional<int64_t> eventGroupId;
-    std::optional<std::string> eventId;
     std::optional<std::string> eventTimestamp;
     std::optional<std::string> message;
     std::optional<std::vector<std::string>> messageArgs;
@@ -45,18 +44,6 @@ struct TestEvent
     std::optional<std::string> originOfCondition;
     std::optional<std::string> resolution;
     std::optional<std::string> severity;
-    // default constructor
-    TestEvent() = default;
-    // default assignment operator
-    TestEvent& operator=(const TestEvent&) = default;
-    // default copy constructor
-    TestEvent(const TestEvent&) = default;
-    // default move constructor
-    TestEvent(TestEvent&&) = default;
-    // default move assignment operator
-    TestEvent& operator=(TestEvent&&) = default;
-    // default destructor
-    ~TestEvent() = default;
 };
 
 class Subscription : public std::enable_shared_from_this<Subscription>
@@ -88,30 +75,27 @@ class Subscription : public std::enable_shared_from_this<Subscription>
     void getSseConnection(
         std::shared_ptr<crow::sse_socket::Connection>& connPtr);
 
-    bool sendEventToSubscriber(std::string&& msg);
+    bool sendEventToSubscriber(uint64_t eventId, std::string&& msg);
 
     bool sendSNMPTrap(uint32_t eventId, std::string timestamp, std::string sev,
                       std::string& msg);
     void filterAndsendSNMPTrap(
-        const std::vector<EventLogObjectsType>& eventRecords);
+        uint64_t eventId, const std::vector<EventLogObjectsType>& eventRecords);
 
     bool sendTestEventLog(TestEvent& testEvent);
-    bool sendTestSNMPTrap();
+    bool sendTestSNMPTrap(uint64_t eventId);
 
     void filterAndSendEventLogs(
-        const std::vector<EventLogObjectsType>& eventRecords);
+        uint64_t eventId, const std::vector<EventLogObjectsType>& eventRecords);
 
-    void filterAndSendReports(const std::string& reportId,
+    void filterAndSendReports(uint64_t eventId, const std::string& reportId,
                               const telemetry::TimestampReadings& var);
 
     void updateRetryConfig(uint32_t retryAttempts,
                            uint32_t retryTimeoutInterval);
 
-    uint64_t getEventSeqNum() const;
-
     std::optional<std::string> getSubscriptionId(
         const std::shared_ptr<crow::sse_socket::Connection>& connPtr);
-    bool matchSseId(const crow::sse_socket::Connection& thisConn);
 
     std::string getOrigin(const int& sensorTypeCode);
 
@@ -123,7 +107,6 @@ class Subscription : public std::enable_shared_from_this<Subscription>
     std::function<void()> deleter;
 
   private:
-    uint64_t eventSeqNum = 1;
     boost::urls::url host;
     std::shared_ptr<crow::ConnectionPolicy> policy;
     std::shared_ptr<crow::sse_socket::Connection> sseConn = nullptr;

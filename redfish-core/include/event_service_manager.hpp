@@ -191,8 +191,8 @@ class EventServiceManager
 
     struct Event
     {
-        std::string id;
-        nlohmann::json message;
+        uint64_t id;
+        nlohmann::json::object_t message;
     };
     constexpr static size_t maxMessages = 200;
     boost::circular_buffer<Event> messages{maxMessages};
@@ -642,28 +642,37 @@ class EventServiceManager
             BMCWEB_LOG_INFO("Attempting to find message for last id {}",
                             lastEventId);
             boost::circular_buffer<Event>::iterator lastEvent =
-                std::find_if(messages.begin(), messages.end(),
-                             [&lastEventId](const Event& event) {
-                                 return event.id == lastEventId;
-                             });
+                std::ranges::find_if(
+                    messages, [&lastEventId](const Event& event) {
+                        return std::to_string(event.id) == lastEventId;
+                    });
             // Can't find a matching ID
             if (lastEvent == messages.end())
             {
                 nlohmann::json msg = messages::eventBufferExceeded();
-                // If the buffer overloaded, send all messages.
-                subValue->sendEventToSubscriber(msg);
-                lastEvent = messages.begin();
+
+                std::string strMsg = msg.dump(
+                    2, ' ', true, nlohmann::json::error_handler_t::replace);
+                eventId++;
+                subValue->sendEventToSubscriber(eventId, std::move(strMsg));
             }
             else
             {
                 // Skip the last event the user already has
                 lastEvent++;
-            }
-            for (boost::circular_buffer<Event>::const_iterator event =
-                     lastEvent;
-                 lastEvent != messages.end(); lastEvent++)
-            {
-                subValue->sendEventToSubscriber(event->message);
+
+                for (boost::circular_buffer<Event>::const_iterator event =
+                         lastEvent;
+                     event != messages.end(); event++)
+                {
+                    std::string strMsg =
+                        nlohmann::json(event->message)
+                            .dump(2, ' ', true,
+                                  nlohmann::json::error_handler_t::replace);
+
+                    subValue->sendEventToSubscriber(event->id,
+                                                    std::move(strMsg));
+                }
             }
         }
         return;
@@ -840,6 +849,92 @@ class EventServiceManager
 
     bool sendTestEventLog(TestEvent& testEvent)
     {
+        eventId++;
+        nlohmann::json::array_t logEntryArray;
+        nlohmann::json& logEntryJson = logEntryArray.emplace_back();
+
+        if (testEvent.eventGroupId)
+        {
+            logEntryJson["EventGroupId"] = *testEvent.eventGroupId;
+        }
+
+        if (testEvent.eventTimestamp)
+        {
+            logEntryJson["EventTimestamp"] = *testEvent.eventTimestamp;
+        }
+        else
+        {
+            logEntryJson["EventTimestamp"] =
+                redfish::time_utils::getDateTimeOffsetNow().first;
+        }
+
+        if (testEvent.originOfCondition)
+        {
+            logEntryJson["OriginOfCondition"]["@odata.id"] =
+                *testEvent.originOfCondition;
+        }
+        else
+        {
+            logEntryJson["OriginOfCondition"]["@odata.id"] =
+                "/redfish/v1/EventService/Actions/EventService.SubmitTestEvent";
+        }
+
+        if (testEvent.severity)
+        {
+            logEntryJson["Severity"] = *testEvent.severity;
+        }
+        else
+        {
+            logEntryJson["Severity"] = "OK";
+        }
+
+        if (testEvent.message)
+        {
+            logEntryJson["Message"] = *testEvent.message;
+        }
+        else
+        {
+            logEntryJson["Message"] = "SubmitTestEvent Action has been triggered";
+        }
+
+        if (testEvent.resolution)
+        {
+            logEntryJson["Resolution"] = *testEvent.resolution;
+        }
+
+        if (testEvent.messageId)
+        {
+            logEntryJson["MessageId"] = *testEvent.messageId;
+        }
+
+        if (testEvent.messageArgs)
+        {
+            logEntryJson["MessageArgs"] = *testEvent.messageArgs;
+        }
+        else
+        {
+            logEntryJson["MessageArgs"] = {std::to_string(eventId)};
+        }
+
+        // MemberId is 0 : since we are sending one event record.
+        logEntryJson["MemberId"] = "0";
+        //  Adding EventType property as "Other" since it is deprecated but a
+        //  required property 
+        logEntryJson["EventType"] = "Other";
+        logEntryJson["Context"] = "Test_Event_Subcription";
+
+        nlohmann::json msg;
+        msg["@odata.type"] = json_util::odataType("Event");
+        msg["Id"] = std::to_string(eventId);
+        msg["Name"] = "Event Log";
+        msg["Events@odata.count"] = logEntryArray.size();
+        msg["Events"] = std::move(logEntryArray);
+        msg["Context"] = "Test_Event_Subcription";
+
+        std::string strMsg =
+            msg.dump(2, ' ', true, nlohmann::json::error_handler_t::replace);
+
+        messages.push_back(Event(eventId, msg));
         bool snmpNotified = false;
         for (const auto& it : subscriptionsMap)
         {
@@ -850,18 +945,14 @@ class EventServiceManager
             {
                 if (!snmpNotified)
                 {
-                    if (entry->sendTestSNMPTrap())
+                    if (entry->sendTestSNMPTrap(eventId))
                     {
                         snmpNotified = true;
                     }
                 }
                 continue;
             }
-            if (!testEvent.eventId)
-            {
-                testEvent.eventId = std::to_string(eventId);
-            }
-            if (!entry->sendTestEventLog(testEvent))
+            if (!entry->sendEventToSubscriber(eventId, std::string(strMsg)))
             {
                 return false;
             }
@@ -872,22 +963,25 @@ class EventServiceManager
     static void
         sendEventsToSubs(const std::vector<EventLogObjectsType>& eventRecords)
     {
-        for (const auto& it :
-             EventServiceManager::getInstance().subscriptionsMap)
+        EventServiceManager& mgr = EventServiceManager::getInstance();
+        mgr.eventId++;
+        for (const auto& it : mgr.subscriptionsMap)
         {
             Subscription& entry = *it.second;
-            entry.filterAndSendEventLogs(eventRecords);
+            entry.filterAndSendEventLogs(mgr.eventId, eventRecords);
         }
     }
 
     static void sendTelemetryReportToSubs(
         const std::string& reportId, const telemetry::TimestampReadings& var)
     {
-        for (const auto& it :
-             EventServiceManager::getInstance().subscriptionsMap)
+        EventServiceManager& mgr = EventServiceManager::getInstance();
+        mgr.eventId++;
+
+        for (const auto& it : mgr.subscriptionsMap)
         {
             Subscription& entry = *it.second;
-            entry.filterAndSendReports(reportId, var);
+            entry.filterAndSendReports(mgr.eventId, reportId, var);
         }
     }
 
@@ -905,15 +999,19 @@ class EventServiceManager
         {
             msg = eventMessage["Message"].get<std::string>();
         }
-
+        eventId++;
         eventMessage["EventId"] = eventId;
         // MemberId is 0 : since we are sending one event record.
         eventMessage["MemberId"] = "0";
         eventMessage["EventTimestamp"] =
             redfish::time_utils::getDateTimeOffsetNow().first;
-        eventMessage["OriginOfCondition"] = origin;
 
-        messages.push_back(Event(std::to_string(eventId), eventMessage));
+        if (!origin.empty())
+        {
+            eventMessage["OriginOfCondition"] = origin;
+        }
+
+        messages.push_back(Event(eventId, eventMessage));
 
         bool snmpNotified = false;
 
@@ -934,7 +1032,6 @@ class EventServiceManager
             msgJson["Events"] = std::move(eventRecord);
             std::string strMsg = msgJson.dump(
                 2, ' ', true, nlohmann::json::error_handler_t::replace);
-            entry->sendEventToSubscriber(std::move(strMsg));
 
             if (entry->userSub->subscriptionType == "SNMPTrap")
             {
@@ -959,8 +1056,8 @@ class EventServiceManager
                 }
                 continue;
             }
+            entry->sendEventToSubscriber(eventId, std::move(strMsg));
         }
-        eventId++; // increment the eventId
     }
 
     void readEventLogsFromDbus(const std::string& logEntry,
@@ -1006,6 +1103,7 @@ class EventServiceManager
             return;
         }
         bool snmpNotified = false;
+        EventServiceManager& mgr = EventServiceManager::getInstance();
         for (const auto& it : subscriptionsMap)
         {
             std::shared_ptr<Subscription> entry = it.second;
@@ -1014,13 +1112,14 @@ class EventServiceManager
             {
                 if (prot != "SNMPv1" && prot != "SNMPv2c" && prot != "SNMPv3")
                 {
-                    entry->filterAndSendEventLogs(eventRecords);
+                    mgr.eventId++;
+                    entry->filterAndSendEventLogs(mgr.eventId, eventRecords);
                     // break;
                 }
                 else if (!snmpNotified)
                 {
-                    entry->filterAndsendSNMPTrap(eventRecords);
-                    snmpNotified = true;
+                    mgr.eventId++;
+                    entry->filterAndsendSNMPTrap(mgr.eventId, eventRecords);
                     // break;
                 }
             }

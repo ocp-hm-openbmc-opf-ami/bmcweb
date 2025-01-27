@@ -23,6 +23,7 @@ limitations under the License.
 
 #include <cerrno>
 #include <cstddef>
+#include <cstdint>
 #include <ctime>
 #include <iomanip>
 #include <span>
@@ -170,7 +171,7 @@ inline std::string removeSpaces(const std::string& input)
 }
 
 int formatEventLogEntry(
-    const std::string& logEntryID, const std::string& messageID,
+    uint64_t eventId, const std::string& logEntryID, const std::string& messageID,
     const std::span<std::string_view> messageArgs, std::string timestamp,
     const std::string& customText, const std::string& origin,
     const std::string& memberId, const std::string& registryName, nlohmann::json::object_t& logEntryJson)
@@ -219,7 +220,7 @@ int formatEventLogEntry(
 
     nlohmann::json originMsg;
     // Fill in the log entry with the gathered data
-    logEntryJson["EventId"] = logEntryID;
+    logEntryJson["EventId"] = std::to_string(eventId);
 
     logEntryJson["Severity"] = message->messageSeverity;
     logEntryJson["Message"] = std::move(msg);
