@@ -16,7 +16,6 @@
 #include "http_request.hpp"
 #include "logging.hpp"
 #include "managers_header.hpp"
-#include "openbmc/openbmc_managers.hpp"
 #include "persistent_data.hpp"
 #include "query.hpp"
 #include "redfish.hpp"
@@ -1402,45 +1401,6 @@ inline void requestRoutesManager(App& app)
                 return;
             }
 
-            /*    if (pidControllers || fanControllers || fanZones ||
-                    stepwiseControllers || profile)
-                {
-                    if constexpr (BMCWEB_REDFISH_OEM_MANAGER_FAN_DATA)
-                    {
-                        std::vector<std::pair<std::string,
-                                              std::optional<nlohmann::json::object_t>>>
-                            configuration;
-                        if (pidControllers)
-                        {
-                            configuration.emplace_back("PidControllers",
-                                                       std::move(pidControllers));
-                        }
-                        if (fanControllers)
-                        {
-                            configuration.emplace_back("FanControllers",
-                                                       std::move(fanControllers));
-                        }
-                        if (fanZones)
-                        {
-                            configuration.emplace_back("FanZones",
-               std::move(fanZones));
-                        }
-                        if (stepwiseControllers)
-                        {
-                            configuration.emplace_back("StepwiseControllers",
-                                                       std::move(stepwiseControllers));
-                        }
-                        auto pid = std::make_shared<SetPIDValues>(
-                            asyncResp, std::move(configuration), profile);
-                        pid->run();
-                    }
-                    else
-                    {
-                        messages::propertyUnknown(asyncResp->res, "Oem");
-                        return;
-                    }
-                }*/
-
             if (activeSoftwareImageOdataId)
             {
                 setActiveFirmwareImage(asyncResp, *activeSoftwareImageOdataId);
@@ -1458,6 +1418,9 @@ inline void requestRoutesManager(App& app)
                 setSystemLocationIndicatorActive(asyncResp,
                                                  *locationIndicatorActive);
             }
+            // We are not using the controllers and profile. So, commenting the
+            // SubRout call.
+            // RedfishService::getInstance(app).handleSubRoute(req, asyncResp);
         });
 
     BMCWEB_ROUTE(app, "/redfish/v1/Managers/<str>/")
