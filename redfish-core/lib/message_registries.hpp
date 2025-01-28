@@ -4,6 +4,9 @@
 #pragma once
 
 #include "app.hpp"
+#include "async_resp.hpp"
+#include "error_messages.hpp"
+#include "http_request.hpp"
 #include "query.hpp"
 #include "registries.hpp"
 #include "registries/base_message_registry.hpp"
@@ -17,6 +20,7 @@
 #include "registries/resource_event_message_registry.hpp"
 #include "registries/task_event_message_registry.hpp"
 #include "registries/telemetry_message_registry.hpp"
+#include "registries_selector.hpp"
 
 #ifdef ONETREE_RTP
 #include "ext/include/registries/ami_certificate_service_message_registry.hpp"
@@ -31,10 +35,16 @@
 #include "ext/lib/acd/include/registries/acd_service_message_registry.hpp"
 #endif
 
+#include <boost/beast/http/verb.hpp>
 #include <boost/url/format.hpp>
 
 #include <array>
 #include <format>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <span>
+#include <utility>
 
 namespace redfish
 {

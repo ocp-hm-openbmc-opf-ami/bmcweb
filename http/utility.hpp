@@ -4,11 +4,11 @@
 
 #include "bmcweb_config.h"
 
-#include <boost/callable_traits.hpp>
+#include <sys/types.h>
+
 #include <boost/date_time/posix_time/posix_time.hpp>
-#include <boost/url/parse.hpp>
+#include <boost/url/segments_view.hpp>
 #include <boost/url/url.hpp>
-#include <boost/url/url_view.hpp>
 #include <boost/url/url_view_base.hpp>
 #include <nlohmann/adl_serializer.hpp>
 #include <nlohmann/json.hpp>
@@ -23,13 +23,12 @@
 #include <ctime>
 #include <fstream>
 #include <functional>
-#include <iomanip>
+#include <initializer_list>
 #include <limits>
 #include <regex>
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <variant>

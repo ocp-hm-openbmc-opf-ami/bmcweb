@@ -3,15 +3,24 @@
 // SPDX-FileCopyrightText: Copyright 2018 Intel Corporation
 #pragma once
 
+#include "bmcweb_config.h"
+
 #include "app.hpp"
+#include "async_resp.hpp"
 #include "boost_formatters.hpp"
 #include "certificate_service.hpp"
+#include "dbus_singleton.hpp"
 #include "dbus_utility.hpp"
 #include "error_messages.hpp"
 #include "ethernet.hpp"
 #include "generated/enums/account_service.hpp"
+#include "http_request.hpp"
+#include "http_response.hpp"
+#include "logging.hpp"
 #include "multipart_parser.hpp"
+#include "pam_authenticate.hpp"
 #include "persistent_data.hpp"
+#include "privileges.hpp"
 #include "query.hpp"
 #include "registries/privilege_registry.hpp"
 #include "sessions.hpp"
@@ -20,14 +29,27 @@
 #include "utils/ip_utils.hpp"
 #include "utils/json_utils.hpp"
 
+#include <security/_pam_types.h>
+#include <systemd/sd-bus.h>
+
+#include <boost/beast/http/field.hpp>
+#include <boost/beast/http/status.hpp>
+#include <boost/beast/http/verb.hpp>
 #include <boost/url/format.hpp>
 #include <boost/url/url.hpp>
 #include <event_service_manager.hpp>
 #include <nlohmann/json.hpp>
 #include <sdbusplus/asio/property.hpp>
+#include <sdbusplus/message.hpp>
 #include <sdbusplus/unpack_properties.hpp>
 
+#include <algorithm>
 #include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <format>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -44,7 +66,6 @@
 
 namespace redfish
 {
-
 constexpr const char* ldapConfigObjectName =
     "/xyz/openbmc_project/user/ldap/openldap";
 constexpr const char* adConfigObject =
@@ -340,17 +361,17 @@ inline bool translateUserGroup(const std::vector<std::string>& userGroups,
         }
         else if (userGroup == "hostconsole")
         {
-            // The hostconsole group controls who can access the host console
-            // port via ssh and websocket.
+            // The hostconsole group controls who can access the host
+            // console port via ssh and websocket.
             accountTypes.emplace_back("HostConsole");
         }
         else if (userGroup == "web")
         {
-            // 'web' is one of the valid groups in the UserGroups property of
-            // the user account in the D-Bus object. This group is currently not
-            // doing anything, and is considered to be equivalent to 'redfish'.
-            // 'redfish' user group is mapped to 'Redfish'and 'WebUI'
-            // AccountTypes, so do nothing here...
+            // 'web' is one of the valid groups in the UserGroups property
+            // of the user account in the D-Bus object. This group is
+            // currently not doing anything, and is considered to be
+            // equivalent to 'redfish'. 'redfish' user group is mapped to
+            // 'Redfish'and 'WebUI' AccountTypes, so do nothing here...
         }
         else if (userGroup == "media")
         {
@@ -400,17 +421,17 @@ inline std::tuple<bool, std::vector<std::string>> translateUserGroupGet(
         }
         else if (userGroup == "hostconsole")
         {
-            // The hostconsole group controls who can access the host console
-            // port via ssh and websocket.
+            // The hostconsole group controls who can access the host
+            // console port via ssh and websocket.
             accountTypes.emplace_back("HostConsole");
         }
         else if (userGroup == "web")
         {
-            // 'web' is one of the valid groups in the UserGroups property of
-            // the user account in the D-Bus object. This group is currently not
-            // doing anything, and is considered to be equivalent to 'redfish'.
-            // 'redfish' user group is mapped to 'Redfish'and 'WebUI'
-            // AccountTypes, so do nothing here...
+            // 'web' is one of the valid groups in the UserGroups property
+            // of the user account in the D-Bus object. This group is
+            // currently not doing anything, and is considered to be
+            // equivalent to 'redfish'. 'redfish' user group is mapped to
+            // 'Redfish'and 'WebUI' AccountTypes, so do nothing here...
         }
         else if (userGroup == "media")
         {
@@ -443,7 +464,8 @@ inline bool getUserGroupFromAccountType(
     crow::Response& res, const std::vector<std::string>& accountTypes,
     std::vector<std::string>& userGroups)
 {
-    // Need both Redfish and WebUI Account Types to map to 'redfish' User Group
+    // Need both Redfish and WebUI Account Types to map to 'redfish' User
+    // Group
     bool redfishType = false;
     bool webUIType = false;
 
@@ -1043,8 +1065,16 @@ inline void getLDAPConfigData(const std::string& ldapType,
                          it != ldapObjects.rend(); ++it)
                     {
                         const auto& object = *it;
-                        // let's find the object whose ldap type is equal to the
-                        // given type
+                        // let's
+                        // find the
+                        // object
+                        // whose
+                        // ldap
+                        // type is
+                        // equal to
+                        // the
+                        // given
+                        // type
                         if (object.first.str.find(searchString) ==
                             std::string::npos)
                         {
@@ -2336,8 +2366,8 @@ inline void afterVerifyUserExists(
                 const boost::system::error_code& ec,
                 const std::vector<std::string>& userPrivileges) {
                 // Check if an error has already occurred (e.g., password
-                // validation failed) This must be checked BEFORE any processing
-                // to avoid incrementing counters
+                // validation failed) This must be checked BEFORE any
+                // processing to avoid incrementing counters
                 if (asyncResp->res.result() != boost::beast::http::status::ok)
                 {
                     return;
@@ -2375,8 +2405,8 @@ inline void afterVerifyUserExists(
                     }
                     else
                     {
-                        // For non-admin users, AccountTypes must NOT contain
-                        // HostConsole or ManagerConsole
+                        // For non-admin users, AccountTypes must NOT
+                        // contain HostConsole or ManagerConsole
                         if (std::find(params.accountTypes->begin(),
                                       params.accountTypes->end(),
                                       "HostConsole") !=
@@ -2840,9 +2870,10 @@ inline void handleRespondToUnauthenticatedClientsPatch(
 {
     if (req.session != nullptr)
     {
-        // Sanity check.  If the user isn't currently authenticated with mutual
-        // TLS, they very likely are about to permanently lock themselves out.
-        // Make sure they're using mutual TLS before allowing locking.
+        // Sanity check.  If the user isn't currently authenticated with
+        // mutual TLS, they very likely are about to permanently lock
+        // themselves out. Make sure they're using mutual TLS before
+        // allowing locking.
         if (req.session->sessionType != persistent_data::SessionType::MutualTLS)
         {
             messages::propertyValueExternalConflict(
@@ -3079,8 +3110,8 @@ inline void handleRadiusSSLCertificateUploadAction(
                             return;
                         }
 
-                        // Proceed with reading SSL context if both Enable and
-                        // EnableEapTLS are true
+                        // Proceed with reading SSL context if both Enable
+                        // and EnableEapTLS are true
                         readRadiusSSLContext(asyncResp, parser);
                     });
             });
@@ -3518,8 +3549,8 @@ inline void handleAccountSnmpPatch(
                     }
                 }
 
-                // If hasSNMP is true and currentSNMPAccessEnableStatus is true,
-                // skip setSNMPEnableDisable
+                // If hasSNMP is true and currentSNMPAccessEnableStatus is
+                // true, skip setSNMPEnableDisable
                 bool currentSNMPAccessEnableStatus = false;
                 getSNMPAccessStatus(
                     asyncResp, username,
@@ -3539,14 +3570,14 @@ inline void handleAccountSnmpPatch(
                     }
                     else
                     {
-                        // If SNMPAccessEnableStatus is false, update the SNMP
-                        // access
+                        // If SNMPAccessEnableStatus is false, update the
+                        // SNMP access
                         setSNMPEnableDisable(asyncResp, *hasSNMP, username);
                     }
                 }
 
-                // Handle SNMP user patch for Algorithm, Encryption, and Access
-                // Mode
+                // Handle SNMP user patch for Algorithm, Encryption, and
+                // Access Mode
                 if (algorithm && *algorithm != "default_algorithm")
                 {
                     handleSNMPUserPatch(asyncResp, objPath, "Algorithm",
@@ -3873,14 +3904,13 @@ inline void handleAccountServicePatch(
 
     if (unlockTimeout)
     {
-        // Account will be locked permanently after the N number of failed login
-        // attempts if we set unlockTimeout value to be 0.
+        // Account will be locked permanently after the N number of failed
+        // login attempts if we set unlockTimeout value to be 0.
         /*if (unlockTimeout.value() == 0)
         {
-            BMCWEB_LOG_INFO("Unlock timeout value must be greater than zero");
-            messages::propertyValueNotInList(asyncResp->res, "unlockTimeout",
-                                             "AccountLockoutDuration");
-            return;
+            BMCWEB_LOG_INFO("Unlock timeout value must be greater than
+        zero"); messages::propertyValueNotInList(asyncResp->res,
+        "unlockTimeout", "AccountLockoutDuration"); return;
         }*/
         sdbusplus::asio::setProperty(
             *crow::connections::systemBus, "xyz.openbmc_project.User.Manager",
@@ -4547,8 +4577,8 @@ inline void validateChannelPrivilegesCreateUser(
                         {
                             for (const auto& entry : userChannelPrivileges)
                             {
-                                // Use auto for get<> result if the compiler is
-                                // being strict
+                                // Use auto for get<> result if the compiler
+                                // is being strict
                                 auto channelId =
                                     entry["ChannelId"].get<uint8_t>();
                                 if (channelId == channel)
@@ -5951,7 +5981,8 @@ inline void handleSNMPOEMProperties(
             BMCWEB_LOG_INFO("SNMP Password is provided for user: {}", username);
         }
 
-        // Call to fetch current SNMPAccessEnableStatus and proceed with logic
+        // Call to fetch current SNMPAccessEnableStatus and proceed with
+        // logic
         getSNMPAccessStatus(
             asyncResp, username,
             [asyncResp, username, hasSNMP, algorithm, encryption, accessMode,
@@ -6112,8 +6143,8 @@ inline void handleAccountPatch(
 
             auto completionHandler = [asyncResp, hasError, username,
                                       body](bool success) {
-                // Always increment completed operations counter, regardless of
-                // success/failure
+                // Always increment completed operations counter, regardless
+                // of success/failure
                 accountsCompletedOperations++;
 
                 if (!success)
@@ -6132,10 +6163,10 @@ inline void handleAccountPatch(
                                     username);
                     }
 
-                    // All async operations complete - now check final status
-                    // If all succeeded (status is still 200 OK), change to 204
-                    // No Content Otherwise, preserve the error response set by
-                    // the operations
+                    // All async operations complete - now check final
+                    // status If all succeeded (status is still 200 OK),
+                    // change to 204 No Content Otherwise, preserve the
+                    // error response set by the operations
                     if (asyncResp->res.result() ==
                         boost::beast::http::status::ok)
                     {
@@ -6315,9 +6346,9 @@ inline void handleAccountPatch(
 
             if (username != "root" &&
                 body.contains(
-                    "RoleId")) // For any non root user, RoleId alone cannot be
-                               // patched, we need to combine it along with the
-                               // ChannelPrivileges  attribute
+                    "RoleId")) // For any non root user, RoleId alone cannot
+                               // be patched, we need to combine it along
+                               // with the ChannelPrivileges  attribute
             {
                 std::string_view roleIdView =
                     body.at("RoleId").get_ref<const std::string&>();
@@ -6358,8 +6389,8 @@ inline void handleAccountPatch(
                 {
                     std::string mutableUser = username;
 
-                    // Handle SNMP properties, ensure errors are propagated if
-                    // any
+                    // Handle SNMP properties, ensure errors are propagated
+                    // if any
                     handleSNMPOEMProperties(
                         asyncResp, originalRoleId, roleId, oemObj, algorithm,
                         encryption, accessMode, smtpMailId, hasSNMP,
@@ -6418,8 +6449,9 @@ inline void handleAccountPatch(
                             hasSNMPCopy, newUser, password, accountTypes);
                     }
 
-                    // Async operations will complete and call completionHandler
-                    // Final status check moved to completionHandler
+                    // Async operations will complete and call
+                    // completionHandler Final status check moved to
+                    // completionHandler
                     return;
                 },
                 "xyz.openbmc_project.User.Manager", "/xyz/openbmc_project/user",
@@ -6520,8 +6552,8 @@ inline void requestAccountServiceRoutes(App& app)
 
     BMCWEB_ROUTE(app, "/redfish/v1/AccountService/Accounts/<str>/")
         // TODO this privilege should be using the generated endpoints, but
-        // because of the special handling of ConfigureSelf, it's not able to
-        // yet
+        // because of the special handling of ConfigureSelf, it's not able
+        // to yet
         .privileges({{"ConfigureUsers"}, {"ConfigureSelf"}})
         .methods(boost::beast::http::verb::patch)(
             std::bind_front(handleAccountPatch, std::ref(app)));

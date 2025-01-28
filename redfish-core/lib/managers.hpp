@@ -6,7 +6,10 @@
 #include "bmcweb_config.h"
 
 #include "app.hpp"
+#include "async_resp.hpp"
+#include "dbus_singleton.hpp"
 #include "dbus_utility.hpp"
+#include "error_messages.hpp"
 #include "generated/enums/action_info.hpp"
 #include "generated/enums/manager.hpp"
 #include "generated/enums/resource.hpp"
@@ -27,30 +30,40 @@
 
 #include <systemd/sd-bus.h>
 
+#include <boost/asio/post.hpp>
 #include <boost/beast/http/status.hpp>
 #include <boost/beast/http/verb.hpp>
+#include <boost/container/flat_map.hpp>
+#include <boost/container/flat_set.hpp>
 #include <boost/date_time.hpp>
 #include <boost/system/error_code.hpp>
 #include <boost/url/format.hpp>
+#include <boost/url/url.hpp>
 #include <event_service_manager.hpp>
+#include <nlohmann/json.hpp>
 #include <sdbusplus/asio/property.hpp>
+#include <sdbusplus/message.hpp>
+#include <sdbusplus/message/native_types.hpp>
 #include <sdbusplus/unpack_properties.hpp>
 #include <task.hpp>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <format>
+#include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <ranges>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace redfish
 {
-
 inline std::string getBMCUpdateServiceName()
 {
     if constexpr (BMCWEB_REDFISH_UPDATESERVICE_USE_DBUS)
@@ -320,8 +333,9 @@ inline void requestRoutesManagerResetAction(App& app)
 {
     /**
      * Function handles POST method request.
-     * Analyzes POST body before sending Reset (Reboot) request data to D-Bus.
-     * OpenBMC supports ResetType "GracefulRestart" and "ForceRestart".
+     * Analyzes POST body before sending Reset (Reboot) request data to
+     * D-Bus. OpenBMC supports ResetType "GracefulRestart" and
+     * "ForceRestart".
      */
 
     BMCWEB_ROUTE(app, "/redfish/v1/Managers/<str>/Actions/Manager.Reset/")
@@ -361,11 +375,12 @@ inline void requestRoutesManagerResetAction(App& app)
 
             task::Payload payload(req);
 
-            if (!json_util::readJsonAction(                                  //
-                    req, asyncResp->res,                                     //
-                    "ResetType", resetType,                                  //
-                    "OperationApplyTime", operationApplyTime,                //
-                    "MaintenanceWindowStartTime", maintenanceWindowStartTime //
+            if (!json_util::readJsonAction(                   //
+                    req, asyncResp->res,                      //
+                    "ResetType", resetType,                   //
+                    "OperationApplyTime", operationApplyTime, //
+                    "MaintenanceWindowStartTime",
+                    maintenanceWindowStartTime                //
                     ))
             {
                 return;
@@ -461,7 +476,8 @@ inline void requestRoutesManagerResetAction(App& app)
                         return;
                     }
 
-                    // Difference Time of BMCTime & MaintenanceWindowStartTime
+                    // Difference Time of BMCTime &
+                    // MaintenanceWindowStartTime
                     uint64_t timeOut =
                         differenceTime(posixTime_1, redfishDateTimeOffset);
 
@@ -552,8 +568,8 @@ inline void requestRoutesManagerResetToDefaults(App& app)
                             messages::internalError(asyncResp->res);
                             return;
                         }
-                        // Factory Reset doesn't actually happen until a reboot
-                        // Can't erase what the BMC is running on
+                        // Factory Reset doesn't actually happen until a
+                        // reboot Can't erase what the BMC is running on
                         doBMCGracefulRestart(asyncResp);
                         messages::success(asyncResp->res);
                     },
@@ -2075,7 +2091,8 @@ inline void requestRoutesManagerSerialInterface(App& app)
             }
 #endif
 
-            // Validate that the serial device exists before processing PATCH
+            // Validate that the serial device exists before processing
+            // PATCH
             if (!isSerialDeviceExists(SerialName))
             {
                 messages::resourceNotFound(asyncResp->res, "SerialInterfaces",
@@ -2191,8 +2208,8 @@ inline void requestRoutesManagerSerialInterface(App& app)
                     pclose(condPipe);
                 }
 
-                // If condition check failed and user tries to enable, return
-                // error
+                // If condition check failed and user tries to enable,
+                // return error
                 if (!conditionResult.empty() && conditionResult == "no")
                 {
                     BMCWEB_LOG_ERROR("Cannot start {} - unmet condition check",
@@ -2299,8 +2316,8 @@ inline void requestRoutesManagerSerialInterface(App& app)
             asyncResp->res.result(boost::beast::http::status::no_content);
         });
 
-    // Handle POST, PUT, DELETE methods - return 404 if resource doesn't exist,
-    // 405 if it does
+    // Handle POST, PUT, DELETE methods - return 404 if resource doesn't
+    // exist, 405 if it does
     BMCWEB_ROUTE(app, "/redfish/v1/Managers/<str>/SerialInterfaces/<str>/")
         .privileges(redfish::privileges::getSerialInterface)
         .methods(boost::beast::http::verb::post, boost::beast::http::verb::put,
