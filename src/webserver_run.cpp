@@ -12,6 +12,7 @@
 #include "hostname_monitor.hpp"
 #include "ibm/management_console_rest.hpp"
 #include "image_upload.hpp"
+#include "io_context_singleton.hpp"
 #include "kvm_websocket.hpp"
 #include "logging.hpp"
 #include "login_routes.hpp"
@@ -46,10 +47,10 @@
 }*/
 int run()
 {
-    auto io = std::make_shared<boost::asio::io_context>();
-    App app(io);
+    boost::asio::io_context& io = getIoContext();
+    App app;
 
-    sdbusplus::asio::connection systemBus(*io);
+    sdbusplus::asio::connection systemBus(io);
     crow::connections::systemBus = &systemBus;
     redfish::task::createMultipleTasks();
     // commented below code due to compilation error
@@ -84,13 +85,13 @@ int run()
         // /home/root/bmcweb_persistent_data.json
         persistent_data::getConfig().readData();
 
-        // Create EventServiceManager instance and initialize Config after loading data from bmcweb_persistent_data.json
-        redfish::EventServiceManager::getInstance(&*io);
+        // Create EventServiceManager instance and initialize Config
+        redfish::EventServiceManager::getInstance();
 
         if constexpr (BMCWEB_REDFISH_AGGREGATION)
         {
             // Create RedfishAggregator instance and initialize Config
-            redfish::RedfishAggregator::getInstance(&*io);
+            redfish::RedfishAggregator::getInstance();
         }
     }
 
@@ -122,9 +123,8 @@ int run()
 
     if constexpr (BMCWEB_REDFISH_DBUS_LOG)
     {
-        auto eventServiceManager =
-            std::make_unique<redfish::EventServiceManager>(*io);
-        eventServiceManager->startdbusEventLogMonitor();
+        auto& eventServiceManager = redfish::EventServiceManager::getInstance();
+        eventServiceManager.startdbusEventLogMonitor();
     }
 
     if constexpr (!BMCWEB_INSECURE_DISABLE_SSL)
@@ -139,7 +139,7 @@ int run()
     // commented below code due to compilation error
     //  systemBus->request_name("xyz.openbmc_project.bmcweb");
 
-    io->run();
+    io.run();
 
     crow::connections::systemBus = nullptr;
 

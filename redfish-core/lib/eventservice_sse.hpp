@@ -20,8 +20,7 @@ inline void
                        const crow::Request& req,
                        const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
 {
-    EventServiceManager& manager =
-        EventServiceManager::getInstance(&conn->getIoContext());
+    EventServiceManager& manager = EventServiceManager::getInstance();
     if ((manager.getNumberOfSubscriptions() >= maxNoOfSubscriptions) ||
         manager.getNumberOfSSESubscriptions() >= maxNoOfSSESubscriptions)
     {
@@ -225,8 +224,7 @@ inline void
 inline void
     deleteSubscription(std::shared_ptr<crow::sse_socket::Connection>& conn)
 {
-    redfish::EventServiceManager::getInstance(&conn->getIoContext())
-        .deleteSseSubscription(conn);
+    EventServiceManager::getInstance().deleteSseSubscription(conn);
 }
 
 inline void requestRoutesEventServiceSse(App& app)

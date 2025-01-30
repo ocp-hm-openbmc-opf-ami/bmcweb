@@ -6,6 +6,8 @@
 #include "event_service_manager.hpp"
 #include "generated/enums/event_service.hpp"
 #include "http/utility.hpp"
+#include "http_request.hpp"
+#include "io_context_singleton.hpp"
 #include "logging.hpp"
 #include "multipart_parser.hpp"
 #include "query.hpp"
@@ -1705,7 +1707,7 @@ void handleEventServiceSubscriptionPost(
 
     std::shared_ptr<Subscription> subValue = std::make_shared<Subscription>(
         std::make_shared<persistent_data::UserSubscription>(), *url,
-        app.ioContext());
+        getIoContext());
 
     subValue->userSub->destinationUrl = *url;
     subValue->userSub->owner = req.session->username;
