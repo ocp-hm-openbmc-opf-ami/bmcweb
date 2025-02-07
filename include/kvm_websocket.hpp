@@ -3,6 +3,8 @@
 #pragma once
 #include "app.hpp"
 #include "async_resp.hpp"
+#include "io_context_singleton.hpp"
+#include "logging.hpp"
 #include "system_utils.hpp"
 #include "websocket.hpp"
 
@@ -103,7 +105,7 @@ class KvmSession : public std::enable_shared_from_this<KvmSession>
   public:
     explicit KvmSession(crow::websocket::Connection& connIn,
                         const std::uint16_t portIn = 5900) :
-        conn(connIn), hostSocket(conn.getIoContext()),
+        conn(connIn), hostSocket(getIoContext()),
         timeoutInSeconds(
             persistent_data::SessionStore::getInstance().getTimeoutInSeconds())
     {
