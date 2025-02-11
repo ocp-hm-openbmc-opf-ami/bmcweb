@@ -23,6 +23,12 @@
 #include <sdbusplus/bus/match.hpp>
 
 #include <array>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <optional>
 #include <ranges>
 #include <regex>
 #include <string_view>
@@ -1005,36 +1011,28 @@ inline void doMountVmLegacy(
     const std::string& systemName)
 {
     std::string userNameCopy = userName;
-    int fd = -1;
-    dbus::utility::DbusVariantType unixFd = -1;
-    std::shared_ptr<CredentialsPipe> secretPipe;
-    if (!userName.empty() || !password.empty())
+    if (userName.contains('\0'))
     {
-        // Payload must contain data + NULL delimiters
-        constexpr const size_t secretLimit = 1024;
-        if (userName.size() + password.size() + 2 > secretLimit)
-        {
-            BMCWEB_LOG_ERROR("Credentials too long to handle");
-            messages::unrecognizedRequestBody(asyncResp->res);
-            return;
-        }
-
-        // Open pipe
-        secretPipe = std::make_shared<CredentialsPipe>(
-            crow::connections::systemBus->get_io_context());
-        fd = secretPipe->releaseFd();
-
-        // Pass secret over pipe
-        secretPipe->asyncWrite(
-            std::move(userName), std::move(password),
-            [asyncResp,
-             secretPipe](const boost::system::error_code& ec, std::size_t) {
-                if (ec)
-                {
-                    BMCWEB_LOG_ERROR("Failed to pass secret: {}", ec);
-                    messages::internalError(asyncResp->res);
-                }
-            });
+        messages::actionParameterValueFormatError(
+            asyncResp->res, userName, "Username", "VirtualMedia.InsertMedia");
+        return;
+    }
+    constexpr uint64_t limit = 512;
+    if (userName.size() > limit)
+    {
+        messages::stringValueTooLong(asyncResp->res, userName, limit);
+        return;
+    }
+    if (password.contains('\0'))
+    {
+        messages::actionParameterValueFormatError(
+            asyncResp->res, password, "Password", "VirtualMedia.InsertMedia");
+        return;
+    }
+    if (password.size() > limit)
+    {
+        messages::stringValueTooLong(asyncResp->res, password, limit);
+        return;
     }
     std::string objectPath;
     if (systemName == "system1")
@@ -1052,14 +1050,28 @@ inline void doMountVmLegacy(
         doListenForCompletion(name, objectPath, action, true, asyncResp,
                               std::move(userNameCopy), systemName);
 
-    if (imageUrl.find("nfs://") != 0)
-    {
-        unixFd = dbus::utility::DbusVariantType(
-            std::in_place_type<sdbusplus::message::unix_fd>, fd);
-    }
+    // Open pipe
+    std::shared_ptr<CredentialsPipe> secretPipe =
+        std::make_shared<CredentialsPipe>(
+            crow::connections::systemBus->get_io_context());
+    int fd = secretPipe->releaseFd();
+
+    // Pass secret over pipe
+    secretPipe->asyncWrite(
+        std::move(userName), std::move(password),
+        [asyncResp,
+         secretPipe](const boost::system::error_code& ec, std::size_t) {
+            if (ec)
+            {
+                BMCWEB_LOG_ERROR("Failed to pass secret: {}", ec);
+                messages::internalError(asyncResp->res);
+            }
+        });
+
+    sdbusplus::message::unix_fd unixFd(fd);
 
     crow::connections::systemBus->async_method_call(
-        [asyncResp, secretPipe, name, action, wrapper, objectPath, sessionId,
+        [asyncResp, name, action, wrapper, objectPath, sessionId,
          systemName](const boost::system::error_code& ec, bool success) {
             if (ec)
             {
