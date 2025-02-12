@@ -786,7 +786,8 @@ class MultiAsyncResp : public std::enable_shared_from_this<MultiAsyncResp>
 
     // Handles the very first level of Expand, and starts a chain of sub-queries
     // for deeper levels.
-    void startQuery(const Query& query, const Query& delegated)
+    void startQuery(const Query& query, const Query& delegated,
+                    const crow::Request& req)
     {
         std::vector<ExpandNode> nodes = findNavigationReferences(
             query.expandType, query.expandLevel, delegated.expandLevel,
@@ -812,6 +813,15 @@ class MultiAsyncResp : public std::enable_shared_from_this<MultiAsyncResp>
                 messages::internalError(finalRes->res);
                 return;
             }
+
+            if (req.session == nullptr)
+            {
+                BMCWEB_LOG_ERROR("Session is null");
+                messages::internalError(finalRes->res);
+                return;
+            }
+            // Share the session from the original request
+            newReq->session = req.session;
 
             auto asyncResp = std::make_shared<bmcweb::AsyncResp>();
             BMCWEB_LOG_DEBUG("setting completion handler on {}",
@@ -1026,7 +1036,7 @@ inline void processAllParams(
 
         asyncResp->res.setCompleteRequestHandler(std::move(completionHandler));
         auto multi = std::make_shared<MultiAsyncResp>(app, asyncResp);
-        multi->startQuery(query, delegated);
+        multi->startQuery(query, delegated, req);
         return;
     }
     // Commented below if Condition due to rep Crash
