@@ -604,7 +604,8 @@ inline void deleteCertificate(
     const std::string& service,
     const sdbusplus::message::object_path& objectPath)
 {
-    crow::connections::systemBus->async_method_call(
+    dbus::utility::async_method_call(
+        asyncResp,
         [asyncResp,
          id{objectPath.filename()}](const boost::system::error_code& ec) {
             if (ec)
@@ -1104,7 +1105,8 @@ inline void getCSR(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
 {
     BMCWEB_LOG_DEBUG("getCSR CertObjectPath{} CSRObjectPath={} service={}",
                      certObjPath, csrObjPath, service);
-    crow::connections::systemBus->async_method_call(
+    dbus::utility::async_method_call(
+        asyncResp,
         [asyncResp,
          certURI](const boost::system::error_code& ec, const std::string& csr) {
             if (ec)
@@ -1356,7 +1358,8 @@ inline void handleGenerateCSRAction(
                 }
             }
         });
-    crow::connections::systemBus->async_method_call(
+    dbus::utility::async_method_call(
+        asyncResp,
         [asyncResp](const boost::system::error_code& ec, const std::string&) {
             if (ec)
             {
@@ -1515,7 +1518,8 @@ inline void handleHTTPSCertificateCollectionPost(
     std::shared_ptr<CertificateFile> certFile =
         std::make_shared<CertificateFile>(certHttpBody);
 
-    crow::connections::systemBus->async_method_call(
+    dbus::utility::async_method_call(
+        asyncResp,
         [req = req.copy(), asyncResp, certFile, certHttpBody](
             const boost::system::error_code& ec,
             const sdbusplus::message_t& msg, const std::string& objectPath) {
@@ -1701,8 +1705,9 @@ inline void handleLDAPCertificateCollectionPost(
     std::shared_ptr<CertificateFile> certFile =
         std::make_shared<CertificateFile>(certHttpBody);
 
-    crow::connections::systemBus->async_method_call(
-            [req = req.copy(), asyncResp, certFile, certHttpBody](
+    dbus::utility::async_method_call(
+        asyncResp,
+        [req = req.copy(), asyncResp, certFile, certHttpBody](
             const boost::system::error_code& ec,
             const sdbusplus::message_t& msg, const std::string& objectPath) {
             if (ec)
@@ -1908,7 +1913,8 @@ inline void handleTrustStoreCertificateCollectionPost(
 
     std::shared_ptr<CertificateFile> certFile =
         std::make_shared<CertificateFile>(certHttpBody);
-    crow::connections::systemBus->async_method_call(
+    dbus::utility::async_method_call(
+        asyncResp,
         [req = req.copy(), asyncResp, certFile, certHttpBody](
             const boost::system::error_code& ec,
             const sdbusplus::message_t& msg, const std::string& objectPath) {

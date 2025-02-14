@@ -952,7 +952,8 @@ class AddReport
                 metric.collectionTimeScope, metric.collectionDuration);
         }
 
-        crow::connections::systemBus->async_method_call(
+        dbus::utility::async_method_call(
+            asyncResp,
             [asyncResp, id = args.id, userArgs, uriToDbus,
              type](const boost::system::error_code& ec,
                    const sdbusplus::message_t& msg, const std::string&) {
@@ -1115,7 +1116,8 @@ class UpdateMetrics
             }
         }
 
-        crow::connections::systemBus->async_method_call(
+        dbus::utility::async_method_call(
+            asyncResp,
             [asyncResp, reportId,
              redfishMetrics](const boost::system::error_code& ec,
                              const sdbusplus::message_t& msg) {
@@ -1169,7 +1171,8 @@ inline void setReportEnabled(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp, std::string_view id,
     bool enabled)
 {
-    crow::connections::systemBus->async_method_call(
+    dbus::utility::async_method_call(
+        asyncResp,
         [asyncResp, id = std::string(id)](const boost::system::error_code& ec,
                                           const sdbusplus::message_t& msg) {
             ErrorVerificator ev(asyncResp->res, ec, msg);
@@ -1217,7 +1220,8 @@ inline void setReportTypeAndInterval(
         recurrenceInterval = static_cast<uint64_t>(durationNum->count());
     }
 
-    crow::connections::systemBus->async_method_call(
+    dbus::utility::async_method_call(
+        asyncResp,
         [asyncResp, id = std::string(id), reportingType,
          durationStr](const boost::system::error_code& ec,
                       const sdbusplus::message_t& msg) {
@@ -1246,7 +1250,8 @@ inline void setReportUpdates(
         return;
     }
 
-    crow::connections::systemBus->async_method_call(
+    dbus::utility::async_method_call(
+        asyncResp,
         [asyncResp, id = std::string(id),
          reportUpdates](const boost::system::error_code& ec,
                         const sdbusplus::message_t& msg) {
@@ -1273,7 +1278,8 @@ inline void setReportActions(
         return;
     }
 
-    crow::connections::systemBus->async_method_call(
+    dbus::utility::async_method_call(
+        asyncResp,
         [asyncResp, id = std::string(id),
          reportActions](const boost::system::error_code& ec,
                         const sdbusplus::message_t& msg) {
@@ -1520,7 +1526,8 @@ inline void handleReportPut(App& app, const crow::Request& req,
 
     const std::string reportPath = getDbusReportPath(id);
 
-    crow::connections::systemBus->async_method_call(
+    dbus::utility::async_method_call(
+        asyncResp,
         [asyncResp, reportId = std::string(id), args = std::move(args),
          userArgs = std::move(userArgs),
          chassisSensors = std::move(chassisSensors)](
@@ -1563,7 +1570,8 @@ inline void handleReportDelete(
 
     const std::string reportPath = getDbusReportPath(id);
 
-    crow::connections::systemBus->async_method_call(
+    dbus::utility::async_method_call(
+        asyncResp,
         [asyncResp,
          reportId = std::string(id)](const boost::system::error_code& ec,
                                      const sdbusplus::message_t& msg) {
@@ -1693,7 +1701,8 @@ inline void handleMetricReportDelete(
     }
     const std::string reportPath = telemetry::getDbusReportPath(id);
 
-    crow::connections::systemBus->async_method_call(
+    dbus::utility::async_method_call(
+        asyncResp,
         [asyncResp, id](const boost::system::error_code& ec) {
             /*
              * boost::system::errc and std::errc are missing value

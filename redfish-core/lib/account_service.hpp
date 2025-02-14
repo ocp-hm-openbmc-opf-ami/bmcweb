@@ -9,7 +9,6 @@
 #include "async_resp.hpp"
 #include "boost_formatters.hpp"
 #include "certificate_service.hpp"
-#include "dbus_singleton.hpp"
 #include "dbus_utility.hpp"
 #include "error_messages.hpp"
 #include "ethernet.hpp"
@@ -241,7 +240,8 @@ inline void populateOEMAMIChannelInfo(
         thisUser = req.session->username;
     }
 
-    crow::connections::systemBus->async_method_call(
+    dbus::utility::async_method_call(
+        asyncResp,
         [asyncResp](const boost::system::error_code ec1,
                     const std::map<std::string, dbus::utility::DbusVariantType>&
                         userInfo) {
@@ -273,7 +273,8 @@ inline void populateOEMAMIChannelInfo(
         "xyz.openbmc_project.User.Manager", "/xyz/openbmc_project/user",
         "xyz.openbmc_project.User.Manager", "GetUserInfo", thisUser, serverIp);
 
-    crow::connections::systemBus->async_method_call(
+    dbus::utility::async_method_call(
+        asyncResp,
         [asyncResp, userPrivileges,
          userChannelAccess](const boost::system::error_code& ec,
                             const std::map<uint8_t, std::string>& channelMap) {
@@ -738,7 +739,8 @@ inline void handleRoleMapPatch(
                                        asyncResp);
                     return;
                 }
-                crow::connections::systemBus->async_method_call(
+                dbus::utility::async_method_call(
+                    asyncResp,
                     [asyncResp, roleMapObjData, serverType, index, successCount,
                      pendingCount,
                      totalCount](const boost::system::error_code& ec) {
@@ -946,7 +948,8 @@ inline void handleRoleMapPatch(
                 BMCWEB_LOG_DEBUG("Remote Group={},LocalRole={}", *remoteGroup,
                                  *localRole);
 
-                crow::connections::systemBus->async_method_call(
+                dbus::utility::async_method_call(
+                    asyncResp,
                     [asyncResp, serverType, localRole, remoteGroup,
                      successCount, pendingCount,
                      totalCount](const boost::system::error_code& ec) {
@@ -2479,7 +2482,8 @@ inline void afterVerifyUserExists(
         if (params.username != "root")
         {
             accountsTotalOperations++;
-            crow::connections::systemBus->async_method_call(
+            dbus::utility::async_method_call(
+                asyncResp,
                 [asyncResp, passwordChangeRequired,
                  completionHandler](const boost::system::error_code ec) {
                     if (ec)
@@ -3676,7 +3680,8 @@ inline void handleAccountSnmpPatch(
                                 return;
                             }
 
-                            crow::connections::systemBus->async_method_call(
+                            dbus::utility::async_method_call(
+                                asyncResp,
                                 [asyncResp](
                                     const boost::system::error_code& ec2) {
                                     if (ec2)
@@ -3832,7 +3837,8 @@ inline void handleAccountServicePatch(
 
     if (passwordcomplexity)
     {
-        crow::connections::systemBus->async_method_call(
+        dbus::utility::async_method_call(
+            asyncResp,
             [asyncResp,
              passwordcomplexity](const boost::system::error_code ec) {
                 if (ec)
@@ -3861,7 +3867,8 @@ inline void handleAccountServicePatch(
             return;
         }
 
-        crow::connections::systemBus->async_method_call(
+        dbus::utility::async_method_call(
+            asyncResp,
             [asyncResp, rememberRange](const boost::system::error_code ec) {
                 if (ec)
                 {
@@ -4023,7 +4030,8 @@ inline void handleAccountCollectionGet(
                     return;
                 }
 
-                crow::connections::systemBus->async_method_call(
+                dbus::utility::async_method_call(
+                    asyncResp,
                     [asyncResp, thisUser, userCanSeeAllAccounts, userCanSeeSelf,
                      user, &memberArray](
                         const boost::system::error_code ec1,
@@ -4171,7 +4179,8 @@ inline void processAfterCreateUser(
         sdbusplus::message::object_path tempObjPath(rootUserDbusPath);
         tempObjPath /= username;
         const std::string userPath(tempObjPath);
-        crow::connections::systemBus->async_method_call(
+        dbus::utility::async_method_call(
+            asyncResp,
             [asyncResp, retval](const boost::system::error_code& ec3) {
                 if (ec3)
                 {
@@ -4205,7 +4214,8 @@ inline void processAfterCreateUser(
     // Handle password change requirement
     if (username != "root" && passwordChangeRequired)
     {
-        crow::connections::systemBus->async_method_call(
+        dbus::utility::async_method_call(
+            asyncResp,
             [asyncResp](const boost::system::error_code& ec4) {
                 if (ec4)
                 {
@@ -4326,7 +4336,8 @@ inline void processAfterGetAllGroups(
             return;
         }
 
-        crow::connections::systemBus->async_method_call(
+        dbus::utility::async_method_call(
+            asyncResp,
             [=](const boost::system::error_code& ec2, sdbusplus::message_t& m) {
                 if (ec2)
                 {
@@ -4353,7 +4364,8 @@ inline void processAfterGetAllGroups(
                             messages::internalError(asyncResp->res);
                             return;
                         }
-                        crow::connections::systemBus->async_method_call(
+                        dbus::utility::async_method_call(
+                            asyncResp,
                             [=](const boost::system::error_code& ec) {
                                 if (ec)
                                 {
@@ -4385,7 +4397,8 @@ inline void processAfterGetAllGroups(
             return;
         }
 
-        crow::connections::systemBus->async_method_call(
+        dbus::utility::async_method_call(
+            asyncResp,
             [=](const boost::system::error_code& ec1,
                 sdbusplus::message_t& m1) {
                 processAfterCreateUser(asyncResp, username, password, ec1, m1,
@@ -4413,7 +4426,8 @@ inline void validateChannelPrivilegesCreateUser(
     std::optional<std::string> accessMode, std::optional<bool> hasSNMP,
     nlohmann::json userChannelPrivileges, std::optional<std::string> smtpMailId)
 {
-    crow::connections::systemBus->async_method_call(
+    dbus::utility::async_method_call(
+        asyncResp,
         [asyncResp, username, password, roleIdJson, enabled, accountTypes,
          passwordChangeRequired, algorithm, encryption, accessMode, hasSNMP,
          userChannelPrivileges,
@@ -5208,7 +5222,8 @@ inline void handleAccountDelete(
             }
 
             auto deleteUserManagerAccount = [asyncResp, username, userPath]() {
-                crow::connections::systemBus->async_method_call(
+                dbus::utility::async_method_call(
+                    asyncResp,
                     [asyncResp, username](const boost::system::error_code& ec) {
                         if (ec)
                         {
@@ -5230,7 +5245,8 @@ inline void handleAccountDelete(
 
             if (hasSNMPuserPath)
             {
-                crow::connections::systemBus->async_method_call(
+                dbus::utility::async_method_call(
+                    asyncResp,
                     [asyncResp, username, deleteUserManagerAccount](
                         const boost::system::error_code& ec) {
                         if (ec)
@@ -5260,7 +5276,8 @@ inline void validateChannelPrivilegesUpdateUser(
     nlohmann::json userChannelPrivileges,
     std::optional<std::vector<std::string>> accountTypes)
 {
-    crow::connections::systemBus->async_method_call(
+    dbus::utility::async_method_call(
+        asyncResp,
         [asyncResp, userName, originalRoleId, modifiedRoleId,
          userChannelPrivileges,
          accountTypes](const boost::system::error_code& ec,
@@ -6412,7 +6429,8 @@ inline void handleAccountPatch(
                 }
             }
 
-            crow::connections::systemBus->async_method_call(
+            dbus::utility::async_method_call(
+                asyncResp,
                 [asyncResp, username, password(std::move(password)),
                  roleId(std::move(roleId)), originalRoleId, enabled,
                  newUserRaw = *newUserName, locked, userSelf,

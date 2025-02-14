@@ -3,7 +3,6 @@
 #pragma once
 
 #include "async_resp.hpp"
-#include "dbus_singleton.hpp"
 #include "dbus_utility.hpp"
 #include "error_messages.hpp"
 #include "event_service_manager.hpp"
@@ -114,7 +113,8 @@ inline void getSnmpTrapClientdata(
 inline void getSnmpTrapClient(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp, const std::string& id)
 {
-    crow::connections::systemBus->async_method_call(
+    dbus::utility::async_method_call(
+        asyncResp,
         [asyncResp, id](const boost::system::error_code& ec,
                         dbus::utility::ManagedObjectType& resp) {
             if (ec)
@@ -254,7 +254,8 @@ inline void addSnmpTrapClient(
                                            boost::urls::format("SNMP"));
                     return;
                 }
-                crow::connections::systemBus->async_method_call(
+                dbus::utility::async_method_call(
+                    asyncResp,
                     [asyncResp, host, subValue, subId,
                      snmpCompletionHandler](const boost::system::error_code& ec,
                                             const sdbusplus::message_t& msg,
@@ -271,7 +272,8 @@ inline void addSnmpTrapClient(
     }
     else
     {
-        crow::connections::systemBus->async_method_call(
+        dbus::utility::async_method_call(
+            asyncResp,
             [asyncResp, host, subValue, subId,
              snmpCompletionHandler](const boost::system::error_code& ec,
                                     const sdbusplus::message_t& msg,
@@ -317,7 +319,8 @@ inline void deleteSnmpTrapClient(
             "/xyz/openbmc_project/network/snmp/manager") /
         std::string(snmpTrapId);
 
-    crow::connections::systemBus->async_method_call(
+    dbus::utility::async_method_call(
+        asyncResp,
         [asyncResp, param](const boost::system::error_code& ec) {
             if (ec)
             {

@@ -5,7 +5,6 @@
 #include "bmcweb_config.h"
 
 #include "app.hpp"
-#include "dbus_singleton.hpp"
 #include "dbus_utility.hpp"
 #include "io_context_singleton.hpp"
 #include "logging.hpp"
@@ -245,13 +244,13 @@ struct NbdProxyServer : std::enable_shared_from_this<NbdProxyServer>
         redfish::powerSaveMode(POWER_SAVE_MODE_ENABLE);
         if (crow::obmc_vm::host1)
         {
-            crow::connections::systemBus->async_method_call(
+            dbus::utility::async_method_call(
                 dbus::utility::logError, "xyz.openbmc_project.VirtualMedia1",
                 path, "xyz.openbmc_project.VirtualMedia.Proxy", "Unmount");
         }
         else
         {
-            crow::connections::systemBus->async_method_call(
+            dbus::utility::async_method_call(
                 dbus::utility::logError, "xyz.openbmc_project.VirtualMedia",
                 path, "xyz.openbmc_project.VirtualMedia.Proxy", "Unmount");
         }
@@ -328,7 +327,7 @@ struct NbdProxyServer : std::enable_shared_from_this<NbdProxyServer>
 
         if (crow::obmc_vm::host1)
         {
-            crow::connections::systemBus->async_method_call(
+            dbus::utility::async_method_call(
                 [weak{weak_from_this()}](const boost::system::error_code& ec,
                                          bool isBinary) {
                     afterMount(weak, ec, isBinary);
@@ -338,7 +337,7 @@ struct NbdProxyServer : std::enable_shared_from_this<NbdProxyServer>
         }
         else
         {
-            crow::connections::systemBus->async_method_call(
+            dbus::utility::async_method_call(
                 [weak{weak_from_this()}](const boost::system::error_code& ec,
                                          bool isBinary) {
                     afterMount(weak, ec, isBinary);
