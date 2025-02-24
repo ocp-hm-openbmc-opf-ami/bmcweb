@@ -24,6 +24,7 @@
 #include "user_monitor.hpp"
 #include "vm_websocket.hpp"
 #include "vm_websocket1.hpp"
+#include "watchdog.hpp"
 #include "webassets.hpp"
 
 #include <boost/asio/io_context.hpp>
@@ -137,6 +138,8 @@ int run()
     }
 
     bmcweb::registerUserRemovedSignal();
+
+    bmcweb::ServiceWatchdog watchdog;
 
     app.run();
     // commented below code due to compilation error

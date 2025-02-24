@@ -15,6 +15,7 @@ ExecStop=/bin/bash -c '/usr/bin/test -x /usr/bin/delete-hi-user.sh && /bin/bash 
 Type=simple
 WorkingDirectory=/home/root
 SyslogLevelPrefix=true
+WatchdogSec=@WATCHDOG_TIMEOUT@s
 
 [Install]
 WantedBy=network.target
