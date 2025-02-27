@@ -18,7 +18,6 @@
 #include "query.hpp"
 #include "registries.hpp"
 #include "registries/privilege_registry.hpp"
-#include "registries_selector.hpp"
 #include "snmp_trap_event_clients.hpp"
 #include "subscription.hpp"
 #include "utils/json_utils.hpp"
@@ -47,7 +46,6 @@
 #include <memory>
 #include <optional>
 #include <ranges>
-#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -784,17 +782,18 @@ bool validateMsgId(std::string_view messageId)
         msgSuffix = fields[4];
     }
 
-    // Lookup header - convert string_view to string only when needed
-    const auto* header =
-        redfish::registries::resolveHeader(std::string(msgPrefix));
-    if (!header)
+    // Lookup header using dynamic registry
+    auto registryEntry =
+        redfish::registries::getRegistryFromPrefix(std::string(msgPrefix));
+    if (!registryEntry)
     {
         return false;
     }
+    const redfish::registries::Header& hdr = registryEntry->get().header;
 
     // Compare version strings
-    std::string majorVersion = std::to_string(header->versionMajor);
-    std::string minorVersion = std::to_string(header->versionMinor);
+    std::string majorVersion = std::to_string(hdr.versionMajor);
+    std::string minorVersion = std::to_string(hdr.versionMinor);
 
     if (majorVersion != majorStr || minorVersion != minorStr)
     {
@@ -804,7 +803,7 @@ bool validateMsgId(std::string_view messageId)
     // For 5-part format, also validate patch version
     if (fieldCount == 5)
     {
-        std::string patchVersion = std::to_string(header->versionPatch);
+        std::string patchVersion = std::to_string(hdr.versionPatch);
         if (patchVersion != patchStr)
         {
             return false;
@@ -812,8 +811,8 @@ bool validateMsgId(std::string_view messageId)
     }
 
     // Get registry once and check for message existence
-    const auto registry =
-        redfish::registries::getRegistryFromPrefix(std::string(msgPrefix));
+    const auto registry = redfish::registries::getRegistryMessagesFromPrefix(
+        std::string(msgPrefix));
 
     return std::any_of(
         registry.begin(), registry.end(),
@@ -1581,21 +1580,14 @@ inline void handleSubmitTestEventActionGet(
     asyncResp->res.jsonValue["Parameters"] = std::move(parameters);
 }
 
-inline const registries::Header* getRegistryHeader(std::string registry)
+inline const registries::Header* getRegistryHeader(const std::string& registry)
 {
-    if (registry == "Base")
+    auto entry = registries::getRegistryFromPrefix(registry);
+    if (entry)
     {
-        return &registries::base::header;
+        return &entry->get().header;
     }
-    if (registry == "OpenBMC")
-    {
-        return &registries::openbmc::header;
-    }
-    if (registry == "TaskEvent")
-    {
-        return &registries::task_event::header;
-    }
-    return &registries::openbmc::header;
+    return nullptr;
 }
 
 inline void requestRoutesSubmitTestEvent(App& app)
@@ -1611,18 +1603,13 @@ inline void requestRoutesSubmitTestEvent(App& app)
                     return;
                 }
 
-                // From the Redfish spec on EventId
-                // A service can ignore this value and replace it with its own.
-                // note that this parameter is intentionally ignored
-
-                std::optional<std::string> eventId;
                 TestEvent testEvent;
                 // clang-format off
                 
                 if (!json_util::readJsonAction(
                         req, asyncResp->res,
                         "EventGroupId", testEvent.eventGroupId,
-                        "EventId", eventId,
+                        "EventId", testEvent.eventId,
                         "EventTimestamp", testEvent.eventTimestamp,
                         "Message", testEvent.message,
                         "MessageArgs", testEvent.messageArgs,
@@ -2267,8 +2254,8 @@ void handleEventServiceSubscriptionPostMember(
             // Check for Message ID in each of the selected Registry
             for (const std::string& it : registryPrefix)
             {
-                const std::span<const redfish::registries::MessageEntry>
-                    registry = redfish::registries::getRegistryFromPrefix(it);
+                const redfish::registries::MessageEntries registry =
+                    redfish::registries::getRegistryMessagesFromPrefix(it);
 
                 if (std::ranges::any_of(
                         registry, [&id](const redfish::registries::MessageEntry&

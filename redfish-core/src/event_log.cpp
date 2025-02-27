@@ -170,7 +170,7 @@ int formatEventLogEntry(
     std::string registryVersion;
     if (registryName == "OpenBMC")
     {
-        header = &registries::openbmc::header;
+        header = &registries::Openbmc::header;
         registryVersion = std::format(
             "{}.{}.{}.{}", header->registryPrefix, header->versionMajor,
             header->versionMinor, header->versionPatch);

@@ -33,6 +33,7 @@ static constexpr const uint8_t maxNoOfSSESubscriptions = 10;
 struct TestEvent
 {
     std::optional<int64_t> eventGroupId;
+    std::optional<std::string> eventId;
     std::optional<std::string> eventTimestamp;
     std::optional<std::string> message;
     std::optional<std::vector<std::string>> messageArgs;

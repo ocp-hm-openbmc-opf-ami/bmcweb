@@ -2,9 +2,11 @@
 
 #include "registries.hpp"
 
-namespace redfish::registries::certificate
+namespace redfish::registries
 {
-const Header header = {
+struct CertificateService
+{
+static constexpr Header header = {
     "Copyright 2023 AMI. All rights reserved",
     "#MessageRegistry.v1_5_0.MessageRegistry",
     1,
@@ -17,7 +19,9 @@ const Header header = {
     "Ami",
 };
 
-constexpr std::array registry = {
+static constexpr const char* url = nullptr;
+
+static constexpr std::array registry = {
     MessageEntry{
         "CertificateFileExpired",
         {"Indicates that the certificate file expired.",
@@ -113,4 +117,9 @@ enum class Index
     invalidTypeForCertificateString = 8,
     privateKeyNotFound = 9,
 };
-} // namespace redfish::registries::certificate
+}; // struct CertificateService
+
+[[gnu::constructor]] inline void registerCertificateService()
+{ registerRegistry<CertificateService>(); }
+
+} // namespace redfish::registries

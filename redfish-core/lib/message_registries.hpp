@@ -17,10 +17,6 @@
 #include "registries/openbmc_message_registry.hpp"
 #include "registries/privilege_mapping.hpp"
 #include "registries/privilege_registry.hpp"
-#include "registries/resource_event_message_registry.hpp"
-#include "registries/task_event_message_registry.hpp"
-#include "registries/telemetry_message_registry.hpp"
-#include "registries_selector.hpp"
 
 #ifdef ONETREE_RTP
 #include "ext/include/registries/ami_certificate_service_message_registry.hpp"
@@ -38,12 +34,11 @@
 #include <boost/beast/http/verb.hpp>
 #include <boost/url/format.hpp>
 
-#include <array>
 #include <format>
 #include <functional>
 #include <memory>
 #include <optional>
-#include <span>
+#include <ranges>
 #include <utility>
 
 namespace redfish
@@ -68,11 +63,8 @@ inline void handleMessageRegistryFileCollectionGet(
         "Collection of MessageRegistryFiles";
 
     nlohmann::json& members = asyncResp->res.jsonValue["Members"];
-    static constexpr const auto registryFiles = std::to_array(
-        {"Base", "TaskEvent", "License", "NodeManager", "ResourceEvent",
-         "OpenBMC", "Telemetry", "PrivilegeRegistry", "HeartbeatEvent",
-         "CertificateService", "AmiOneTree"});
-    for (const char* memberName : registryFiles)
+
+    for (const auto& memberName : std::views::keys(registries::allRegistries()))
     {
         nlohmann::json::object_t member;
         member["@odata.id"] =
@@ -294,423 +286,384 @@ inline void handleMessageRoutesMessageRegistryFileGet(
     asyncResp->res.addHeader("Allow", "GET");
     const registries::Header* header = nullptr;
     std::string dmtf = "DMTF ";
-    std::vector<const registries::MessageEntry*> registryEntries;
-    bool registryVal = false;
 
-    size_t pos = registry.find('.');
-    std::string registryName;
-    if (pos != std::string::npos)
-    {
-        // Retrieve the substring before the first full stop
-        registryName = registry.substr(0, pos);
-    }
-    std::string Val;
-    if (registry == "Base" || registryName == "Base")
-    {
-        header = &registries::base::header;
-        Val = std::format("{}.{}.{}.{}", header->registryPrefix,
-                          header->versionMajor, header->versionMinor,
-                          header->versionPatch);
-        if (registry == "Base")
-        {
-            registryVal = false;
-        }
-        else if (registry == Val + ".json")
-        {
-            for (const registries::MessageEntry& entry :
-                 registries::base::registry)
-            {
-                registryEntries.emplace_back(&entry);
-            }
-            registryVal = true;
-        }
-        else
-        {
-            messages::resourceNotFound(asyncResp->res, "MessageRegistryFile",
-                                       registry);
-            return;
-        }
-    }
-    else if (registry == "License" || registryName == "License")
-    {
-        header = &registries::license::header;
-        Val = std::format("{}.{}.{}.{}", header->registryPrefix,
-                          header->versionMajor, header->versionMinor,
-                          header->versionPatch);
-        if (registry == "License")
-        {
-            registryVal = false;
-        }
-        else if (registry == Val + ".json")
-        {
-            for (const registries::MessageEntry& entry :
-                 registries::license::registry)
-            {
-                registryEntries.emplace_back(&entry);
-            }
-            registryVal = true;
-        }
-        else
-        {
-            messages::resourceNotFound(asyncResp->res, "MessageRegistryFile",
-                                       registry);
-            return;
-        }
-    }
-    else if (registry == "TaskEvent" || registryName == "TaskEvent")
-    {
-        header = &registries::task_event::header;
-        Val = std::format("{}.{}.{}.{}", header->registryPrefix,
-                          header->versionMajor, header->versionMinor,
-                          header->versionPatch);
-        if (registry == "TaskEvent")
-        {
-            registryVal = false;
-        }
-        else if (registry == Val + ".json")
-        {
-            for (const registries::MessageEntry& entry :
-                 registries::task_event::registry)
-            {
-                registryEntries.emplace_back(&entry);
-            }
-            registryVal = true;
-        }
-        else
-        {
-            messages::resourceNotFound(asyncResp->res, "MessageRegistryFile",
-                                       registry);
-            return;
-        }
-    }
-    else if (registry == "OpenBMC" || registryName == "OpenBMC")
-    {
-        header = &registries::openbmc::header;
-        Val = std::format("{}.{}.{}.{}", header->registryPrefix,
-                          header->versionMajor, header->versionMinor,
-                          header->versionPatch);
-        if (registry == "OpenBMC")
-        {
-            dmtf.clear();
-            registryVal = false;
-        }
-        else if (registry == Val + ".json")
-        {
-            for (const registries::MessageEntry& entry :
-                 registries::openbmc::registry)
-            {
-                registryEntries.emplace_back(&entry);
-            }
-            registryVal = true;
-        }
-        else
-        {
-            messages::resourceNotFound(asyncResp->res, "MessageRegistryFile",
-                                       registry);
-            return;
-        }
-    }
-    else if (registry == "NodeManager" || registryName == "NodeManager")
-    {
-        header = &registries::nm::header;
-        Val = std::format("{}.{}.{}.{}", header->registryPrefix,
-                          header->versionMajor, header->versionMinor,
-                          header->versionPatch);
-        if (registry == "NodeManager")
-        {
-            dmtf.clear();
-            registryVal = false;
-        }
-        else if (registry == Val + ".json")
-        {
-            for (const registries::MessageEntry& entry :
-                 registries::nm::registry)
-            {
-                registryEntries.emplace_back(&entry);
-            }
-            registryVal = true;
-        }
-        else
-        {
-            messages::resourceNotFound(asyncResp->res, "MessageRegistryFile",
-                                       registry);
-            return;
-        }
-    }
-    else if (registry == "ResourceEvent" || registryName == "ResourceEvent")
-    {
-        header = &registries::resource_event::header;
-        Val = std::format("{}.{}.{}.{}", header->registryPrefix,
-                          header->versionMajor, header->versionMinor,
-                          header->versionPatch);
-        if (registry == "ResourceEvent")
-        {
-            registryVal = false;
-        }
-        else if (registry == Val + ".json")
-        {
-            for (const registries::MessageEntry& entry :
-                 registries::resource_event::registry)
-            {
-                registryEntries.emplace_back(&entry);
-            }
-            registryVal = true;
-        }
-        else
-        {
-            messages::resourceNotFound(asyncResp->res, "MessageRegistryFile",
-                                       registry);
-            return;
-        }
-    }
-    else if (registry == "Telemetry" || registryName == "Telemetry")
-    {
-        header = &registries::telemetry::header;
-        Val = std::format("{}.{}.{}.{}", header->registryPrefix,
-                          header->versionMajor, header->versionMinor,
-                          header->versionPatch);
-        if (registry == "Telemetry")
-        {
-            registryVal = false;
-        }
-        else if (registry == Val + ".json")
-        {
-            for (const registries::MessageEntry& entry :
-                 registries::telemetry::registry)
-            {
-                registryEntries.emplace_back(&entry);
-            }
-            registryVal = true;
-        }
-        else
-        {
-            messages::resourceNotFound(asyncResp->res, "MessageRegistryFile",
-                                       registry);
-            return;
-        }
-    }
-    else if (registry == "HeartbeatEvent" || registryName == "HeartbeatEvent")
-    {
-        header = &registries::heartbeat_event::header;
-        Val = std::format("{}.{}.{}.{}", header->registryPrefix,
-                          header->versionMajor, header->versionMinor,
-                          header->versionPatch);
-        if (registry == "HeartbeatEvent")
-        {
-            registryVal = false;
-        }
-        else if (registry == Val + ".json")
-        {
-            for (const registries::MessageEntry& entry :
-                 registries::telemetry::registry)
-            {
-                registryEntries.emplace_back(&entry);
-            }
-            registryVal = true;
-        }
-        else
-        {
-            messages::resourceNotFound(asyncResp->res, "MessageRegistryFile",
-                                       registry);
-            return;
-        }
-    }
-    else if (registry == "PrivilegeRegistry" ||
-             registry.find("PrivilegeRegistry") != std::string::npos)
+    // PrivilegeRegistry uses a completely different response format
+    if (registry == "PrivilegeRegistry" ||
+        registry.find("PrivilegeRegistry") != std::string::npos)
     {
         header = &registries::PrivilegeRegistry::header;
-        Val = std::format("Redfish_{}.{}.{}_{}", header->versionMajor,
-                          header->versionMinor, header->versionPatch,
-                          header->registryPrefix);
+        std::string Val = std::format(
+            "Redfish_{}.{}.{}_{}", header->versionMajor, header->versionMinor,
+            header->versionPatch, header->registryPrefix);
         if (registry == "PrivilegeRegistry")
         {
-            registryVal = false;
+            asyncResp->res.jsonValue["@odata.id"] =
+                boost::urls::format("/redfish/v1/Registries/{}", registry);
+            asyncResp->res.jsonValue["@odata.type"] =
+                json_util::odataType("MessageRegistryFile");
+            asyncResp->res.jsonValue["Name"] =
+                registry + " Message Registry File";
+            asyncResp->res.jsonValue["Description"] =
+                dmtf + registry + " Message Registry File Location";
+            asyncResp->res.jsonValue["Id"] = header->registryPrefix;
+            asyncResp->res.jsonValue["Registry"] = Val;
+            nlohmann::json::array_t languages;
+            languages.emplace_back(header->language);
+            asyncResp->res.jsonValue["Languages@odata.count"] =
+                languages.size();
+            asyncResp->res.jsonValue["Languages"] = std::move(languages);
+            nlohmann::json::array_t locationMembers;
+            nlohmann::json::object_t location;
+            location["Language"] = header->language;
+            location["Uri"] = "/redfish/v1/Registries/" + Val + ".json";
+            locationMembers.emplace_back(std::move(location));
+            asyncResp->res.jsonValue["Location@odata.count"] =
+                locationMembers.size();
+            asyncResp->res.jsonValue["Location"] = std::move(locationMembers);
         }
         else if (registry == Val + ".json")
         {
             fillPrivilegeRegistry(asyncResp, header);
-            return;
         }
         else
         {
             messages::resourceNotFound(asyncResp->res, "MessageRegistryFile",
                                        registry);
-            return;
         }
+        return;
     }
-    else if (registry == "CertificateService" ||
-             registryName == "CertificateService")
-    {
-        header = &registries::certificate::header;
-        Val = std::format("{}.{}.{}.{}", header->registryPrefix,
-                          header->versionMajor, header->versionMinor,
-                          header->versionPatch);
-        if (registry == "CertificateService")
-        {
-            registryVal = false;
-        }
-        else if (registry == Val + ".json")
-        {
-            for (const registries::MessageEntry& entry :
-                 registries::certificate::registry)
-            {
-                registryEntries.emplace_back(&entry);
-            }
-#ifdef ONETREE_RTP
-            header = &registries::ami::certificate::header;
-            for (const registries::MessageEntry& entry :
-                 registries::ami::certificate::registry)
-            {
-                registryEntries.emplace_back(&entry);
-            }
-#endif
-            registryVal = true;
-        }
-        else
-        {
-            messages::resourceNotFound(asyncResp->res, "MessageRegistryFile",
-                                       registry);
-            return;
-        }
-    }
-#ifdef ONETREE_ACD
-    else if (registry == "ACD" || registryName == "ACD")
-    {
-        header = &registries::acd::header;
-        dmtf.clear();
 
-        Val = std::format("{}.{}.{}.{}", header->registryPrefix,
-                          header->versionMajor, header->versionMinor,
-                          header->versionPatch);
-        if (registry == "ACD")
+    // CertificateService merges base entries + AMI extension entries
+    // (ONETREE_RTP)
+    {
+        size_t dotPos = registry.find('.');
+        std::string rName = (dotPos != std::string::npos)
+                                ? registry.substr(0, dotPos)
+                                : registry;
+        if (registry == "CertificateService" || rName == "CertificateService")
         {
-            registryVal = false;
-        }
-        else if (registry == Val + ".json")
-        {
-            for (const registries::MessageEntry& entry :
-                 registries::acd::registry)
+            header = &registries::CertificateService::header;
+            std::string Val = std::format(
+                "{}.{}.{}.{}", header->registryPrefix, header->versionMajor,
+                header->versionMinor, header->versionPatch);
+            if (registry == "CertificateService")
             {
-                registryEntries.emplace_back(&entry);
+                asyncResp->res.jsonValue["@odata.id"] =
+                    boost::urls::format("/redfish/v1/Registries/{}", registry);
+                asyncResp->res.jsonValue["@odata.type"] =
+                    json_util::odataType("MessageRegistryFile");
+                asyncResp->res.jsonValue["Name"] =
+                    registry + " Message Registry File";
+                asyncResp->res.jsonValue["Description"] =
+                    dmtf + registry + " Message Registry File Location";
+                asyncResp->res.jsonValue["Id"] = header->registryPrefix;
+                asyncResp->res.jsonValue["Registry"] =
+                    std::format("{}.{}.{}", header->registryPrefix,
+                                header->versionMajor, header->versionMinor);
+                nlohmann::json::array_t languages;
+                languages.emplace_back(header->language);
+                asyncResp->res.jsonValue["Languages@odata.count"] =
+                    languages.size();
+                asyncResp->res.jsonValue["Languages"] = std::move(languages);
+                nlohmann::json::array_t locationMembers;
+                nlohmann::json::object_t location;
+                location["Language"] = header->language;
+                location["Uri"] = "/redfish/v1/Registries/" + Val + ".json";
+                locationMembers.emplace_back(std::move(location));
+                asyncResp->res.jsonValue["Location@odata.count"] =
+                    locationMembers.size();
+                asyncResp->res.jsonValue["Location"] =
+                    std::move(locationMembers);
             }
-            registryVal = true;
+            else if (registry == Val + ".json")
+            {
+                std::vector<const registries::MessageEntry*> certEntries;
+                for (const registries::MessageEntry& entry :
+                     registries::CertificateService::registry)
+                {
+                    certEntries.emplace_back(&entry);
+                }
+#ifdef ONETREE_RTP
+                header = &registries::ami::certificate::header;
+                for (const registries::MessageEntry& entry :
+                     registries::ami::certificate::registry)
+                {
+                    certEntries.emplace_back(&entry);
+                }
+#endif
+                std::vector<std::string> split;
+                bmcweb::split(split, header->type, '.');
+                asyncResp->res.jsonValue["@Redfish.Copyright"] =
+                    header->copyright;
+                asyncResp->res.jsonValue["@odata.type"] =
+                    json_util::odataType(split[2]);
+                asyncResp->res.jsonValue["Id"] = std::format(
+                    "{}.{}.{}.{}", header->registryPrefix, header->versionMajor,
+                    header->versionMinor, header->versionPatch);
+                asyncResp->res.jsonValue["Name"] = header->name;
+                asyncResp->res.jsonValue["Language"] = header->language;
+                asyncResp->res.jsonValue["Description"] = header->description;
+                asyncResp->res.jsonValue["RegistryPrefix"] =
+                    header->registryPrefix;
+                asyncResp->res.jsonValue["RegistryVersion"] =
+                    std::format("{}.{}.{}", header->versionMajor,
+                                header->versionMinor, header->versionPatch);
+                asyncResp->res.jsonValue["OwningEntity"] = header->owningEntity;
+                nlohmann::json& messageObj =
+                    asyncResp->res.jsonValue["Messages"];
+                for (const registries::MessageEntry* message : certEntries)
+                {
+                    nlohmann::json& obj = messageObj[message->first];
+                    obj["Description"] = message->second.description;
+                    obj["Message"] = message->second.message;
+                    obj["Severity"] = message->second.messageSeverity;
+                    obj["MessageSeverity"] = message->second.messageSeverity;
+                    obj["NumberOfArgs"] = message->second.numberOfArgs;
+                    obj["Resolution"] = message->second.resolution;
+                    if (message->second.numberOfArgs > 0)
+                    {
+                        nlohmann::json& arr = obj["ParamTypes"];
+                        arr = nlohmann::json::array();
+                        for (const char* str : message->second.paramTypes)
+                        {
+                            if (str == nullptr)
+                            {
+                                break;
+                            }
+                            arr.push_back(str);
+                        }
+                    }
+                }
+            }
+            else
+            {
+                messages::resourceNotFound(asyncResp->res,
+                                           "MessageRegistryFile", registry);
+            }
+            return;
         }
-        else
+    }
+
+#ifdef ONETREE_ACD
+    {
+        size_t dotPos = registry.find('.');
+        std::string rName = (dotPos != std::string::npos)
+                                ? registry.substr(0, dotPos)
+                                : registry;
+        if (registry == "ACD" || rName == "ACD")
         {
-            messages::resourceNotFound(asyncResp->res, "MessageRegistryFile",
-                                       registry);
+            dmtf.clear();
+            header = &registries::acd::header;
+            std::string Val = std::format(
+                "{}.{}.{}.{}", header->registryPrefix, header->versionMajor,
+                header->versionMinor, header->versionPatch);
+            if (registry == "ACD")
+            {
+                asyncResp->res.jsonValue["@odata.id"] =
+                    boost::urls::format("/redfish/v1/Registries/{}", registry);
+                asyncResp->res.jsonValue["@odata.type"] =
+                    json_util::odataType("MessageRegistryFile");
+                asyncResp->res.jsonValue["Name"] =
+                    registry + " Message Registry File";
+                asyncResp->res.jsonValue["Description"] =
+                    dmtf + registry + " Message Registry File Location";
+                asyncResp->res.jsonValue["Id"] = header->registryPrefix;
+                asyncResp->res.jsonValue["Registry"] =
+                    std::format("{}.{}.{}", header->registryPrefix,
+                                header->versionMajor, header->versionMinor);
+                nlohmann::json::array_t languages;
+                languages.emplace_back(header->language);
+                asyncResp->res.jsonValue["Languages@odata.count"] =
+                    languages.size();
+                asyncResp->res.jsonValue["Languages"] = std::move(languages);
+                nlohmann::json::array_t locationMembers;
+                nlohmann::json::object_t location;
+                location["Language"] = header->language;
+                location["Uri"] = "/redfish/v1/Registries/" + Val + ".json";
+                locationMembers.emplace_back(std::move(location));
+                asyncResp->res.jsonValue["Location@odata.count"] =
+                    locationMembers.size();
+                asyncResp->res.jsonValue["Location"] =
+                    std::move(locationMembers);
+            }
+            else if (registry == Val + ".json")
+            {
+                std::vector<std::string> split;
+                bmcweb::split(split, header->type, '.');
+                asyncResp->res.jsonValue["@Redfish.Copyright"] =
+                    header->copyright;
+                asyncResp->res.jsonValue["@odata.type"] =
+                    json_util::odataType(split[2]);
+                asyncResp->res.jsonValue["Id"] = std::format(
+                    "{}.{}.{}.{}", header->registryPrefix, header->versionMajor,
+                    header->versionMinor, header->versionPatch);
+                asyncResp->res.jsonValue["Name"] = header->name;
+                asyncResp->res.jsonValue["Language"] = header->language;
+                asyncResp->res.jsonValue["Description"] = header->description;
+                asyncResp->res.jsonValue["RegistryPrefix"] =
+                    header->registryPrefix;
+                asyncResp->res.jsonValue["RegistryVersion"] =
+                    std::format("{}.{}.{}", header->versionMajor,
+                                header->versionMinor, header->versionPatch);
+                asyncResp->res.jsonValue["OwningEntity"] = header->owningEntity;
+                nlohmann::json& messageObj =
+                    asyncResp->res.jsonValue["Messages"];
+                for (const registries::MessageEntry& message :
+                     registries::acd::registry)
+                {
+                    nlohmann::json& obj = messageObj[message.first];
+                    obj["Description"] = message.second.description;
+                    obj["Message"] = message.second.message;
+                    obj["Severity"] = message.second.messageSeverity;
+                    obj["MessageSeverity"] = message.second.messageSeverity;
+                    obj["NumberOfArgs"] = message.second.numberOfArgs;
+                    obj["Resolution"] = message.second.resolution;
+                    if (message.second.numberOfArgs > 0)
+                    {
+                        nlohmann::json& arr = obj["ParamTypes"];
+                        arr = nlohmann::json::array();
+                        for (const char* str : message.second.paramTypes)
+                        {
+                            if (str == nullptr)
+                            {
+                                break;
+                            }
+                            arr.push_back(str);
+                        }
+                    }
+                }
+            }
+            else
+            {
+                messages::resourceNotFound(asyncResp->res,
+                                           "MessageRegistryFile", registry);
+            }
             return;
         }
     }
 #endif
-    else if (registry == "AmiOneTree" || registryName == "AmiOneTree")
-    {
-        header = &registries::amionetree::header;
-        dmtf.clear();
-        Val = std::format("{}.{}.{}.{}", header->registryPrefix,
-                          header->versionMajor, header->versionMinor,
-                          header->versionPatch);
-        if (registry == "AmiOneTree")
-        {
-            registryVal = false;
-        }
-        else if (registry == Val + ".json")
-        {
-            for (const registries::MessageEntry& entry :
-                 registries::amionetree::registry)
-            {
-                registryEntries.emplace_back(&entry);
-            }
-            registryVal = true;
-        }
-        else
-        {
-            messages::resourceNotFound(asyncResp->res, "MessageRegistryFile",
-                                       registry);
-            return;
-        }
-    }
-    else
+
+    // Dynamic lookup for all registered standard and OEM registries
+    std::optional<registries::RegistryEntryRef> registryEntry =
+        registries::getRegistryFromPrefix(registry);
+    if (!registryEntry)
     {
         messages::resourceNotFound(asyncResp->res, "MessageRegistryFile",
                                    registry);
         return;
     }
-    if (!registryVal)
-    {
-        asyncResp->res.jsonValue["@odata.id"] =
-            boost::urls::format("/redfish/v1/Registries/{}", registry);
-        asyncResp->res.jsonValue["@odata.type"] =
-            json_util::odataType("MessageRegistryFile");
-        asyncResp->res.jsonValue["Name"] = registry + " Message Registry File";
-        asyncResp->res.jsonValue["Description"] =
-            dmtf + registry + " Message Registry File Location";
-        asyncResp->res.jsonValue["Id"] = header->registryPrefix;
-        asyncResp->res.jsonValue["Registry"] =
-            (registry == "PrivilegeRegistry")
-                ? Val
-                : std::format("{}.{}.{}", header->registryPrefix,
-                              header->versionMajor, header->versionMinor);
-        nlohmann::json::array_t languages;
-        languages.emplace_back(header->language);
-        asyncResp->res.jsonValue["Languages@odata.count"] = languages.size();
-        asyncResp->res.jsonValue["Languages"] = std::move(languages);
-        nlohmann::json::array_t locationMembers;
-        nlohmann::json::object_t location;
-        location["Language"] = header->language;
-        location["Uri"] = "/redfish/v1/Registries/" + Val + ".json";
 
-        locationMembers.emplace_back(std::move(location));
-        asyncResp->res.jsonValue["Location@odata.count"] =
-            locationMembers.size();
-        asyncResp->res.jsonValue["Location"] = std::move(locationMembers);
+    const registries::Header& regHeader = registryEntry->get().header;
+
+    // OEM registries do not carry the DMTF owner label
+    if (std::string_view(regHeader.owningEntity) != "DMTF")
+    {
+        dmtf.clear();
     }
-    if (registryVal)
+
+    std::string fullVersion = std::format(
+        "{}.{}.{}.{}", regHeader.registryPrefix, regHeader.versionMajor,
+        regHeader.versionMinor, regHeader.versionPatch);
+    asyncResp->res.jsonValue["@odata.id"] =
+        boost::urls::format("/redfish/v1/Registries/{}", registry);
+    asyncResp->res.jsonValue["@odata.type"] =
+        json_util::odataType("MessageRegistryFile");
+    asyncResp->res.jsonValue["Name"] = registry + " Message Registry File";
+    asyncResp->res.jsonValue["Description"] =
+        dmtf + registry + " Message Registry File Location";
+    asyncResp->res.jsonValue["Id"] = regHeader.registryPrefix;
+    asyncResp->res.jsonValue["Registry"] =
+        std::format("{}.{}.{}", regHeader.registryPrefix,
+                    regHeader.versionMajor, regHeader.versionMinor);
+    nlohmann::json::array_t languages;
+    languages.emplace_back(regHeader.language);
+    asyncResp->res.jsonValue["Languages@odata.count"] = languages.size();
+    asyncResp->res.jsonValue["Languages"] = std::move(languages);
+    nlohmann::json::array_t locationMembers;
+    nlohmann::json::object_t location;
+    location["Language"] = regHeader.language;
+    location["Uri"] = "/redfish/v1/Registries/" + fullVersion + ".json";
+    locationMembers.emplace_back(std::move(location));
+    asyncResp->res.jsonValue["Location@odata.count"] = locationMembers.size();
+    asyncResp->res.jsonValue["Location"] = std::move(locationMembers);
+}
+
+// Handle GET /redfish/v1/Registries/<registry>/<registry> (message content)
+inline void handleMessageRegistryGet(
+    crow::App& app, const crow::Request& req,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& registry, const std::string& registryMatch)
+{
+    if (!redfish::setUpRedfishRoute(app, req, asyncResp))
     {
-        std::vector<std::string> split;
-        bmcweb::split(split, header->type, '.');
-        asyncResp->res.jsonValue["@Redfish.Copyright"] = header->copyright;
-        asyncResp->res.jsonValue["@odata.type"] =
-            json_util::odataType(split[2]);
-        asyncResp->res.jsonValue["Id"] = std::format(
-            "{}.{}.{}.{}", header->registryPrefix, header->versionMajor,
-            header->versionMinor, header->versionPatch);
-        asyncResp->res.jsonValue["Name"] = header->name;
-        asyncResp->res.jsonValue["Language"] = header->language;
-        asyncResp->res.jsonValue["Description"] = header->description;
-        asyncResp->res.jsonValue["RegistryPrefix"] = header->registryPrefix;
-        asyncResp->res.jsonValue["RegistryVersion"] =
-            std::format("{}.{}.{}", header->versionMajor, header->versionMinor,
-                        header->versionPatch);
-        asyncResp->res.jsonValue["OwningEntity"] = header->owningEntity;
+        return;
+    }
 
-        nlohmann::json& messageObj = asyncResp->res.jsonValue["Messages"];
+    std::optional<registries::RegistryEntryRef> registryEntry =
+        registries::getRegistryFromPrefix(registry);
+    if (!registryEntry)
+    {
+        messages::resourceNotFound(asyncResp->res, "MessageRegistryFile",
+                                   registry);
+        return;
+    }
 
-        // Go through the Message Registry and populate each Message
-        for (const registries::MessageEntry* message : registryEntries)
+    const registries::Header& regHeader = registryEntry->get().header;
+    if (registry != registryMatch)
+    {
+        messages::resourceNotFound(asyncResp->res, regHeader.type,
+                                   registryMatch);
+        return;
+    }
+
+    asyncResp->res.jsonValue["@Redfish.Copyright"] = regHeader.copyright;
+    asyncResp->res.jsonValue["@odata.type"] = regHeader.type;
+    asyncResp->res.jsonValue["Id"] = std::format(
+        "{}.{}.{}.{}", regHeader.registryPrefix, regHeader.versionMajor,
+        regHeader.versionMinor, regHeader.versionPatch);
+    asyncResp->res.jsonValue["Name"] = regHeader.name;
+    asyncResp->res.jsonValue["Language"] = regHeader.language;
+    asyncResp->res.jsonValue["Description"] = regHeader.description;
+    asyncResp->res.jsonValue["RegistryPrefix"] = regHeader.registryPrefix;
+    asyncResp->res.jsonValue["RegistryVersion"] =
+        std::format("{}.{}.{}", regHeader.versionMajor, regHeader.versionMinor,
+                    regHeader.versionPatch);
+    asyncResp->res.jsonValue["OwningEntity"] = regHeader.owningEntity;
+
+    nlohmann::json& messageObj = asyncResp->res.jsonValue["Messages"];
+    const registries::MessageEntries registryEntries =
+        registries::getRegistryMessagesFromPrefix(registry);
+    for (const registries::MessageEntry& message : registryEntries)
+    {
+        nlohmann::json& obj = messageObj[message.first];
+        obj["Description"] = message.second.description;
+        obj["Message"] = message.second.message;
+        obj["Severity"] = message.second.messageSeverity;
+        obj["MessageSeverity"] = message.second.messageSeverity;
+        obj["NumberOfArgs"] = message.second.numberOfArgs;
+        obj["Resolution"] = message.second.resolution;
+        if (message.second.numberOfArgs > 0)
         {
-            nlohmann::json& obj = messageObj[message->first];
-            obj["Description"] = message->second.description;
-            obj["Message"] = message->second.message;
-            obj["Severity"] = message->second.messageSeverity;
-            obj["MessageSeverity"] = message->second.messageSeverity;
-            obj["NumberOfArgs"] = message->second.numberOfArgs;
-            obj["Resolution"] = message->second.resolution;
-            if (message->second.numberOfArgs > 0)
+            nlohmann::json& arr = obj["ParamTypes"];
+            arr = nlohmann::json::array();
+            for (const char* str : message.second.paramTypes)
             {
-                nlohmann::json& messageParamArray = obj["ParamTypes"];
-                messageParamArray = nlohmann::json::array();
-                for (const char* str : message->second.paramTypes)
+                if (str == nullptr)
                 {
-                    if (str == nullptr)
-                    {
-                        break;
-                    }
-                    messageParamArray.push_back(str);
+                    break;
                 }
+                arr.push_back(str);
             }
         }
     }
+}
+
+inline void requestRoutesMessageRegistry(App& app)
+{
+    BMCWEB_ROUTE(app, "/redfish/v1/Registries/<str>/<str>/")
+        .privileges(redfish::privileges::getMessageRegistryFile)
+        .methods(boost::beast::http::verb::get)(
+            std::bind_front(handleMessageRegistryGet, std::ref(app)));
 }
 
 inline void requestRoutesMessageRegistryFile(App& app)

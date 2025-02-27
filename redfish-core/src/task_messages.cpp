@@ -34,16 +34,16 @@ namespace messages
 {
 
 static nlohmann::json::object_t getLog(
-    redfish::registries::task_event::Index name,
+    redfish::registries::TaskEvent::Index name,
     std::span<const std::string_view> args)
 {
     size_t index = static_cast<size_t>(name);
-    if (index >= redfish::registries::task_event::registry.size())
+    if (index >= redfish::registries::TaskEvent::registry.size())
     {
         return {};
     }
-    return getLogFromRegistry(redfish::registries::task_event::header,
-                              redfish::registries::task_event::registry, index,
+    return getLogFromRegistry(redfish::registries::TaskEvent::header,
+                              redfish::registries::TaskEvent::registry, index,
                               args);
 }
 
@@ -56,7 +56,7 @@ static nlohmann::json::object_t getLog(
  */
 nlohmann::json::object_t taskStarted(std::string_view arg1)
 {
-    return getLog(redfish::registries::task_event::Index::taskStarted,
+    return getLog(redfish::registries::TaskEvent::Index::taskStarted,
                   std::to_array({arg1}));
 }
 
@@ -69,7 +69,7 @@ nlohmann::json::object_t taskStarted(std::string_view arg1)
  */
 nlohmann::json::object_t taskCompletedOK(std::string_view arg1)
 {
-    return getLog(redfish::registries::task_event::Index::taskCompletedOK,
+    return getLog(redfish::registries::TaskEvent::Index::taskCompletedOK,
                   std::to_array({arg1}));
 }
 
@@ -82,7 +82,7 @@ nlohmann::json::object_t taskCompletedOK(std::string_view arg1)
  */
 nlohmann::json::object_t taskCompletedWarning(std::string_view arg1)
 {
-    return getLog(redfish::registries::task_event::Index::taskCompletedWarning,
+    return getLog(redfish::registries::TaskEvent::Index::taskCompletedWarning,
                   std::to_array({arg1}));
 }
 
@@ -95,7 +95,7 @@ nlohmann::json::object_t taskCompletedWarning(std::string_view arg1)
  */
 nlohmann::json::object_t taskAborted(std::string_view arg1)
 {
-    return getLog(redfish::registries::task_event::Index::taskAborted,
+    return getLog(redfish::registries::TaskEvent::Index::taskAborted,
                   std::to_array({arg1}));
 }
 
@@ -108,7 +108,7 @@ nlohmann::json::object_t taskAborted(std::string_view arg1)
  */
 nlohmann::json::object_t taskCancelled(std::string_view arg1)
 {
-    return getLog(redfish::registries::task_event::Index::taskCancelled,
+    return getLog(redfish::registries::TaskEvent::Index::taskCancelled,
                   std::to_array({arg1}));
 }
 
@@ -121,7 +121,7 @@ nlohmann::json::object_t taskCancelled(std::string_view arg1)
  */
 nlohmann::json::object_t taskRemoved(std::string_view arg1)
 {
-    return getLog(redfish::registries::task_event::Index::taskRemoved,
+    return getLog(redfish::registries::TaskEvent::Index::taskRemoved,
                   std::to_array({arg1}));
 }
 
@@ -134,7 +134,7 @@ nlohmann::json::object_t taskRemoved(std::string_view arg1)
  */
 nlohmann::json::object_t taskPaused(std::string_view arg1)
 {
-    return getLog(redfish::registries::task_event::Index::taskPaused,
+    return getLog(redfish::registries::TaskEvent::Index::taskPaused,
                   std::to_array({arg1}));
 }
 
@@ -147,7 +147,7 @@ nlohmann::json::object_t taskPaused(std::string_view arg1)
  */
 nlohmann::json::object_t taskResumed(std::string_view arg1)
 {
-    return getLog(redfish::registries::task_event::Index::taskResumed,
+    return getLog(redfish::registries::TaskEvent::Index::taskResumed,
                   std::to_array({arg1}));
 }
 
@@ -162,7 +162,7 @@ nlohmann::json::object_t taskProgressChanged(std::string_view arg1,
                                              uint64_t arg2)
 {
     std::string arg2Str = std::to_string(arg2);
-    return getLog(redfish::registries::task_event::Index::taskProgressChanged,
+    return getLog(redfish::registries::TaskEvent::Index::taskProgressChanged,
                   std::to_array<std::string_view>({arg1, arg2Str}));
 }
 

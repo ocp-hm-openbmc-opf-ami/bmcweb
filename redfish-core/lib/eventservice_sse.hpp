@@ -166,9 +166,9 @@ inline void createSubscription(
                 // Check for Message ID in each of the selected Registry
                 for (const std::string& it : registryPrefix)
                 {
-                    const std::span<const redfish::registries::MessageEntry>
+                    const redfish::registries::MessageEntries
                         registry =
-                            redfish::registries::getRegistryFromPrefix(it);
+                            redfish::registries::getRegistryMessagesFromPrefix(it);
 
                     if (std::any_of(
                             registry.begin(), registry.end(),

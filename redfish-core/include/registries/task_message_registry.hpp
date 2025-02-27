@@ -17,9 +17,11 @@
 
 // clang-format off
 
-namespace redfish::registries::task
+namespace redfish::registries
 {
-const Header header = {
+struct Task
+{
+static constexpr Header header = {
     "Copyright 2023 OpenBMC. All rights reserved.",
     "#MessageRegistry.v1_4_0.MessageRegistry",
     1,
@@ -31,7 +33,8 @@ const Header header = {
     "Task",
     "Task",
 };
-constexpr std::array registry =
+static constexpr const char* url = nullptr;
+static constexpr std::array registry =
 {
 		MessageEntry{
         "New",
@@ -170,4 +173,9 @@ enum class Index
 	suspended = 11,
 	cancelled = 12
 };
-} // namespace redfish::registries::openbmc
+}; // struct Task
+
+[[gnu::constructor]] inline void registerTask()
+{ registerRegistry<Task>(); }
+
+} // namespace redfish::registries

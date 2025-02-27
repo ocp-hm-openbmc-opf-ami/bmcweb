@@ -16,9 +16,11 @@
 #pragma once
 #include <registries.hpp>
 
-namespace redfish::registries::nm
+namespace redfish::registries
 {
-const Header header = {
+struct NodeManager
+{
+static constexpr Header header = {
     "Copyright 2021 Intel. All rights reserved.",
     "#MessageRegistry.v1_4_0.MessageRegistry",
     0,
@@ -30,7 +32,8 @@ const Header header = {
     "NodeManager",
     "Intel",
 };
-constexpr std::array<MessageEntry, 9> registry = {
+static constexpr const char* url = nullptr;
+static constexpr std::array<MessageEntry, 9> registry = {
     MessageEntry{"NmStopping",
                  {
                      "Indicates SPS NodeManager is Enabled.",
@@ -120,4 +123,9 @@ constexpr std::array<MessageEntry, 9> registry = {
                      {"string", "string"},
                      "None.",
                  }}};
-} // namespace redfish::registries::nm
+}; // struct NodeManager
+
+[[gnu::constructor]] inline void registerNodeManager()
+{ registerRegistry<NodeManager>(); }
+
+} // namespace redfish::registries

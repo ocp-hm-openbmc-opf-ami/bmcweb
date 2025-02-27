@@ -591,14 +591,19 @@ inline LogParseError fillMessageEntry(const std::string& logEntry,
         // TODO This RegistryName should be fetched dynamically instead of
         // hardcoded.
         const std::string& registryName = "OpenBMC";
-        const registries::Header* header = nullptr;
-        header = &registries::openbmc::header;
+        auto registryEntryOpt = redfish::registries::getRegistryFromPrefix(registryName);
+        if (!registryEntryOpt)
+        {
+            logEntryIter++;
+            return LogParseError::messageIdNotInRegistry;
+        }
+        const registries::Header& hdr = registryEntryOpt->get().header;
         messageID =
-            std::format("{}.{}.{}.{}", header->registryPrefix,
-                        header->versionMajor, header->versionMinor, messageKey);
+            std::format("{}.{}.{}.{}", hdr.registryPrefix,
+                        hdr.versionMajor, hdr.versionMinor, messageKey);
         const registries::Message* message = registries::getMessageFromRegistry(
             messageKey,
-            redfish::registries::getRegistryFromPrefix(registryName));
+            redfish::registries::getRegistryMessagesFromPrefix(registryName));
         logEntryIter++;
         if (message == nullptr)
         {
