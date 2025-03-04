@@ -883,7 +883,7 @@ inline void afterUpdateErrorMatcher(
 inline void monitorForSoftwareAvailable(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
     const crow::Request& req, const std::string& url,
-    const std::vector<std::string>& imgUriTargets, int timeoutTimeSeconds = 40)
+    const std::vector<std::string>& imgUriTargets, int timeoutTimeSeconds = 50)
 {
     // Only allow one FW update at a time
     if (fwUpdateInProgress)
