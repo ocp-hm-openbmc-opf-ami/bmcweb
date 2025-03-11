@@ -78,6 +78,8 @@ constexpr auto getSensorPaths(){
         "/xyz/openbmc_project/sensors/tach",
         "/xyz/openbmc_project/sensors/pwm",
         "/xyz/openbmc_project/sensors/hours",
+        "/xyz/openbmc_project/sensors/liquidflow",
+        "/xyz/openbmc_project/sensors/pressure",
         "/xyz/openbmc_project/sensors/pressurekpa",
         "/xyz/openbmc_project/sensors/discrete",
 	"/xyz/openbmc_project/sensors/count/"});

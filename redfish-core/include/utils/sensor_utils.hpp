@@ -213,6 +213,14 @@ inline std::string_view toReadingUnits(std::string_view sensorType)
     {
         return "hours";
     }
+    if (sensorType == "liquidflow")
+    {
+        return "L/min";
+    }
+    if (sensorType == "pressure")
+    {
+        return "Pa";
+    }
     return "";
 }
 inline sensor::ReadingType toReadingType(std::string_view sensorType)
@@ -272,6 +280,14 @@ inline sensor::ReadingType toReadingType(std::string_view sensorType)
     if (sensorType == "pressurekpa")
     {
         return sensor::ReadingType::PressurekPa;
+    }
+    if (sensorType == "liquidflow")
+    {
+        return sensor::ReadingType::LiquidFlowLPM;
+    }
+    if (sensorType == "pressure")
+    {
+        return sensor::ReadingType::PressurePa;
     }
     return sensor::ReadingType::Invalid;
 }
