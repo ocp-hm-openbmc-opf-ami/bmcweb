@@ -57,38 +57,59 @@ string_options = [
 
 int_options = ['http-body-limit', 'image-payload-limit', 'local-media-upload-limit','update_timeout', 'watchdog-timeout-seconds']
 
-feature_options_string = '\n//Feature options\n'
+feature_options_string = '\n// Feature options\n'
 string_options_string = '\n// String options\n'
 int_options_string = '\n// Integer options\n'
 
-foreach option_key : feature_options + string_options + int_options
-    option_key_config = 'BMCWEB_' + option_key.to_upper()
-    option_macro_config = option_key_config.replace('-', '_') + '_MACRO'
-    option_key_config = option_key_config.replace('-', '_')
+foreach feature_type, feature_list : {
+    'Feature': feature_options,
+    'Numeric': int_options,
+    'String': string_options,
+}
+    summary_dict = {}
+    foreach option_key : feature_list
+        option_key_config = 'BMCWEB_' + option_key.to_upper()
+        option_key_config = option_key_config.replace('-', '_')
+        option_macro_config = option_key_config + '_MACRO'
 
-    message(option_key_config)
+        opt = get_option(option_key)
+        if feature_type == 'Feature'
+            opt = opt.allowed()
+            feature_options_string += 'constexpr const bool @0@=@1@;\n'.format(
+                option_key_config,
+                opt.to_string(),
+            )
 
-    opt = get_option(option_key)
-    if string_options.contains(option_key)
-        string_options_string += 'constexpr std::string_view  ' + option_key_config + ' = "' + opt + '";\n'
-    elif int_options.contains(option_key)
-        int_options_string += 'constexpr const int         ' + option_key_config + ' = ' + opt.to_string() + ';\n'
-    else
-        feature_options_string += 'constexpr const bool        ' + option_key_config + ' = ' + opt.allowed().to_string() + ';\n'
-        if option_key.contains(
-            'ami-cxl',
-        ) or option_key.contains(
-            'ami-redebug',
-        ) or option_key.contains(
-             'ami-thermalequipment',
-        ) or option_key.contains(
-              'ami-controls',
-        )
-            feature_options_string += '#define ' + option_macro_config + '  ' + opt.allowed().to_string() + '\n'
+            if option_key.contains(
+                'ami-cxl',
+            ) or option_key.contains(
+                'ami-redebug',
+            ) or option_key.contains(
+                 'ami-thermalequipment',
+            ) or option_key.contains(
+                  'ami-controls',
+            )
+                feature_options_string += '#define @0@  @1@\n'.format(
+                    option_macro_config,
+                    opt.to_string(),
+                )
+            endif
         endif
-        opt = opt.allowed().to_string()
-    endif
-    summary(option_key, opt, section: 'Features')
+        if feature_type == 'Numeric'
+            int_options_string += 'constexpr const int @0@=@1@;\n'.format(
+                option_key_config,
+                opt.to_string(),
+            )
+        endif
+        if feature_type == 'String'
+            string_options_string += 'constexpr std::string_view @0@="@1@";\n'.format(
+                option_key_config,
+                opt,
+            )
+        endif
+        summary_dict += {option_key: opt}
+    endforeach
+    summary(summary_dict, section: feature_type + ' Options', bool_yn: true)
 endforeach
 
 # Logging level
@@ -102,7 +123,9 @@ string_options_string += 'constexpr std::string_view  BMCWEB_LOGGING_LEVEL' + ' 
 
 # NBD proxy is disabled due to lack of maintenance.  See meson_options.txt
 opt = get_option('vm-nbdproxy')
-feature_options_string += 'constexpr const bool        BMCWEB_VM_NBDPROXY = ' + opt.allowed().to_string() + ';\n'
+feature_options_string += 'constexpr const bool BMCWEB_VM_NBDPROXY = @0@;\n'.format(
+    opt.allowed().to_string(),
+)
 
 conf_data.set_quoted('REDFISH_AGGREGATION_PREFIX', get_option('redfish-aggregation-prefix'))
 

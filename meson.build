@@ -69,10 +69,6 @@ incdir_cli = include_directories(
   'include'
 )
 
-if (get_option('tests').allowed())
-    summary('unittest', 'NA', section: 'Features')
-endif
-
 # Add compiler arguments
 
 if (cxx.get_id() == 'clang')
