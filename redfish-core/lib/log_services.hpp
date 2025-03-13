@@ -1697,7 +1697,7 @@ static LogParseError fillEventLogEntryJson(
     return LogParseError::success;
 }
 
-inline void fillEventLogLogEntryFromPropertyMap(
+inline bool fillEventLogLogEntryFromPropertyMap(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
     const dbus::utility::DBusPropertiesMap& resp,
     nlohmann::json& objectToFillOut)
@@ -1708,7 +1708,7 @@ inline void fillEventLogLogEntryFromPropertyMap(
     if (!optEntry.has_value())
     {
         messages::internalError(asyncResp->res);
-        return;
+        return false;
     }
     DbusEventLogEntry entry = optEntry.value();
 
@@ -1755,6 +1755,7 @@ inline void fillEventLogLogEntryFromPropertyMap(
             "/redfish/v1/Systems/{}/LogServices/EventLog/Entries/{}/attachment",
             BMCWEB_REDFISH_SYSTEM_URI_NAME, std::to_string(entry.Id));
     }
+    return true;
 }
 
 inline void afterLogEntriesGetManagedObjects(
@@ -1907,15 +1908,15 @@ inline void afterSELLogEntriesGetManagedObjects(
                                             propertyMap.second);
             }
         }
-        fillSELEntryFromPropertyMap(asyncResp, propsFlattened,
-                                    entriesArray.emplace_back());
+        bool success = fillEventLogLogEntryFromPropertyMap(
+            asyncResp, propsFlattened, entriesArray.emplace_back());
+        if (!success)
+        {
+            return;
+        }
     }
 
-    std::ranges::sort(entriesArray, [](const nlohmann::json& left,
-                                       const nlohmann::json& right) {
-        return std::stoi(left["Id"].get<std::string>()) <=
-               std::stoi(right["Id"].get<std::string>());
-    });
+    redfish::json_util::sortJsonArrayByKey(entriesArray, "Id");
     asyncResp->res.jsonValue["Members@odata.count"] = entriesArray.size();
     asyncResp->res.jsonValue["Members"] = std::move(entriesArray);
 }
