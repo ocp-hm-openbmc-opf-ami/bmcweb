@@ -4361,7 +4361,8 @@ inline void validateChannelPrivilegesCreateUser(
                             validChannelPrivFlag = false;
                         }
                         else if (validChannelPrivileges.find(
-                                     entry["ChannelPrivilege"].get<std::string>()) ==
+                                     entry["ChannelPrivilege"]
+                                         .get<std::string>()) ==
                                  validChannelPrivileges.end())
                         {
                             messages::propertyValueNotInList(
@@ -5963,7 +5964,8 @@ inline void handleAccountPatch(
                 redfish::getUserPrivileges(*reqCopy->session);
             Privileges configureUsers = {"ConfigureUsers"};
             bool userHasConfigureUsers =
-                effectiveUserPrivileges.isSupersetOf(configureUsers);
+                effectiveUserPrivileges.isSupersetOf(configureUsers) &&
+                !req.session->isConfigureSelfOnly;
 
             UserUpdateParams userParams;
             std::optional<std::vector<nlohmann::json>>
@@ -6151,7 +6153,8 @@ inline void handleAccountPatch(
             // updating user properties other then username. If username
             // provided doesn't match the URI, then we are treating this as
             // user rename request.
-            userParams.session = reqCopy->session; // Pass session for ConfigureSelf
+            userParams.session =
+                reqCopy->session; // Pass session for ConfigureSelf
 
             // If Username is same as current user name skip rename
             if (userParams.username && *userParams.username != username)
@@ -6170,9 +6173,9 @@ inline void handleAccountPatch(
                 else
                 {
                     crow::connections::systemBus->async_method_call(
-                        [asyncResp, username, userParams, extUserParams](
-                            const boost::system::error_code& ec,
-                              sdbusplus::message_t& m) mutable {
+                        [asyncResp, username, userParams,
+                         extUserParams](const boost::system::error_code& ec,
+                                        sdbusplus::message_t& m) mutable {
                             std::string newUser =
                                 userParams.username.value_or("");
 
