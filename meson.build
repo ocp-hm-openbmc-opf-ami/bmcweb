@@ -208,7 +208,7 @@ snmp = cxx.find_library('snmp', required: true)
 bmcweb_dependencies += [pam, atomic, snmp]
 
 openssl = dependency('openssl', required: false, version: '>=3.0.0')
-if not openssl.found() or get_option('b_sanitize') != 'none'
+if not openssl.found()
     openssl_proj = subproject(
         'openssl',
         required: true,
