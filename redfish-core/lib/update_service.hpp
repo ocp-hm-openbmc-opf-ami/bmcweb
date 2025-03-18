@@ -2799,7 +2799,7 @@ inline void handleUpdateServiceFirmwareInventoryGet(
     constexpr std::array<std::string_view, 1> interfaces = {
         "xyz.openbmc_project.Software.Version"};
     dbus::utility::getSubTree(
-        "/", 0, interfaces,
+        "/xyz/openbmc_project/software/", 0, interfaces,
         [asyncResp,
          swId](const boost::system::error_code& ec,
                const dbus::utility::MapperGetSubTreeResponse& subtree) {
@@ -2817,7 +2817,15 @@ inline void handleUpdateServiceFirmwareInventoryGet(
                                      std::string, std::vector<std::string>>>>&
                      obj : subtree)
             {
-                if (!obj.first.ends_with(*swId))
+                sdbusplus::message::object_path path(obj.first);
+                std::string id = path.filename();
+                if (id.empty())
+                {
+                    BMCWEB_LOG_DEBUG("Failed to find software id in {}",
+                                     obj.first);
+                    continue;
+                }
+                if (id != *swId)
                 {
                     continue;
                 }
