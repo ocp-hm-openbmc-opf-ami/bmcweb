@@ -2618,13 +2618,13 @@ inline void handleAccountServiceClientCertificatesGet(
     {
         return;
     }
-    asyncResp->res.jsonValue["@odata.id"] =
+
+    nlohmann::json& json = asyncResp->res.jsonValue;
+    json["@odata.id"] =
         "/redfish/v1/AccountService/MultiFactorAuth/ClientCertificate/Certificates";
-    asyncResp->res.jsonValue["@odata.type"] =
-        "#CertificateCollection.CertificateCollection";
-    asyncResp->res.jsonValue["Name"] = "Client Certificate Collection";
-    asyncResp->res.jsonValue["Description"] =
-        "A Collection of Client Certificate instances";
+    json["@odata.type"] = "#CertificateCollection.CertificateCollection";
+    json["Name"] = "Client Certificates Collection";
+    json["Description"] = "Multi-factor Authentication Client Certificates";
     getClientCertificates(asyncResp, "/Members"_json_pointer);
 }
 
