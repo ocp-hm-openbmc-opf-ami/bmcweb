@@ -70,8 +70,7 @@ inline void asyncPopulatePid(
                 messages::internalError(asyncResp->res);
                 return;
             }
-            nlohmann::json& configRoot =
-                asyncResp->res.jsonValue["Oem"]["OpenBmc"]["Fan"];
+            nlohmann::json& configRoot = asyncResp->res.jsonValue["Fan"];
             nlohmann::json& fans = configRoot["FanControllers"];
             fans["@odata.type"] = json_util::odataType(
                 "OpenBMCManager", "Manager", "FanControllers");
