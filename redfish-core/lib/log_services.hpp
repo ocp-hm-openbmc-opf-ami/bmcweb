@@ -1702,21 +1702,9 @@ static LogParseError fillEventLogEntryJson(
     return LogParseError::success;
 }
 
-inline bool fillEventLogLogEntryFromPropertyMap(
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    const dbus::utility::DBusPropertiesMap& resp,
-    nlohmann::json& objectToFillOut)
+inline void fillEventLogLogEntryFromDbusLogEntry(
+    const DbusEventLogEntry& entry, nlohmann::json& objectToFillOut)
 {
-    std::optional<DbusEventLogEntry> optEntry =
-        fillDbusEventLogEntryFromPropertyMap(resp);
-
-    if (!optEntry.has_value())
-    {
-        messages::internalError(asyncResp->res);
-        return false;
-    }
-    DbusEventLogEntry entry = optEntry.value();
-
     std::string Id = std::to_string(entry.Id);
     objectToFillOut["@odata.id"] = boost::urls::format(
         "/redfish/v1/Systems/{}/LogServices/EventLog/Entries/{}",
@@ -1760,7 +1748,6 @@ inline bool fillEventLogLogEntryFromPropertyMap(
             "/redfish/v1/Systems/{}/LogServices/EventLog/Entries/{}/attachment",
             BMCWEB_REDFISH_SYSTEM_URI_NAME, std::to_string(entry.Id));
     }
-    return true;
 }
 
 inline void afterLogEntriesGetManagedObjects(
@@ -1791,6 +1778,7 @@ inline void afterLogEntriesGetManagedObjects(
         {
             continue;
         }
+
         for (const auto& interfaceMap : objectPath.second)
         {
             for (const auto& propertyMap : interfaceMap.second)
@@ -1799,8 +1787,18 @@ inline void afterLogEntriesGetManagedObjects(
                                             propertyMap.second);
             }
         }
-        auto& entry = entriesArray.emplace_back();
-        fillEventLogLogEntryFromPropertyMap(asyncResp, propsFlattened, entry);
+
+        std::optional<DbusEventLogEntry> optEntry =
+            fillDbusEventLogEntryFromPropertyMap(propsFlattened);
+
+        if (!optEntry.has_value())
+        {
+            messages::internalError(asyncResp->res);
+            return;
+        }
+        fillEventLogLogEntryFromDbusLogEntry(*optEntry,
+                                             entriesArray.emplace_back());
+        auto& entry = entriesArray.back();
         entry["@odata.type"] = logEntryOdata; // common for all entries
         entry["Created"] = redfish::time_utils::getDateTimeUintMs(
             entry["Created"].get<uint64_t>(), timeZone);
@@ -1905,6 +1903,7 @@ inline void afterSELLogEntriesGetManagedObjects(
         {
             continue;
         }
+
         for (const auto& interfaceMap : objectPath.second)
         {
             for (const auto& propertyMap : interfaceMap.second)
@@ -1913,12 +1912,16 @@ inline void afterSELLogEntriesGetManagedObjects(
                                             propertyMap.second);
             }
         }
-        bool success = fillEventLogLogEntryFromPropertyMap(
-            asyncResp, propsFlattened, entriesArray.emplace_back());
-        if (!success)
+        std::optional<DbusEventLogEntry> optEntry =
+            fillDbusEventLogEntryFromPropertyMap(propsFlattened);
+
+        if (!optEntry.has_value())
         {
+            messages::internalError(asyncResp->res);
             return;
         }
+        fillEventLogLogEntryFromDbusLogEntry(*optEntry,
+                                             entriesArray.emplace_back());
     }
 
     redfish::json_util::sortJsonArrayByKey(entriesArray, "Id");
@@ -2370,8 +2373,16 @@ inline void afterDBusEventLogEntryGet(
         return;
     }
 
-    fillEventLogLogEntryFromPropertyMap(asyncResp, resp,
-                                        asyncResp->res.jsonValue);
+    std::optional<DbusEventLogEntry> optEntry =
+        fillDbusEventLogEntryFromPropertyMap(resp);
+
+    if (!optEntry.has_value())
+    {
+        messages::internalError(asyncResp->res);
+        return;
+    }
+
+    fillEventLogLogEntryFromDbusLogEntry(*optEntry, asyncResp->res.jsonValue);
     asyncResp->res.jsonValue["@odata.type"] = json_util::odataType("LogEntry");
     std::string timeZone =
         crow::utility::getTimeZone(crow::utility::localTimeZone);
