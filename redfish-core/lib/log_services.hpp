@@ -1802,10 +1802,10 @@ inline void afterLogEntriesGetManagedObjects(
         auto& entry = entriesArray.emplace_back();
         fillEventLogLogEntryFromPropertyMap(asyncResp, propsFlattened, entry);
         entry["@odata.type"] = logEntryOdata; // common for all entries
-        entry["Created"] =
-            redfish::time_utils::getDateTimeUintMs(entry["Created"], timeZone);
-        entry["Modified"] =
-            redfish::time_utils::getDateTimeUintMs(entry["Modified"], timeZone);
+        entry["Created"] = redfish::time_utils::getDateTimeUintMs(
+            entry["Created"].get<uint64_t>(), timeZone);
+        entry["Modified"] = redfish::time_utils::getDateTimeUintMs(
+            entry["Modified"].get<uint64_t>(), timeZone);
     }
 
     std::ranges::sort(entriesArray, [](const nlohmann::json& left,
@@ -2386,10 +2386,12 @@ inline void dBusEventLogEntryGet(
                 crow::utility::getTimeZone(crow::utility::localTimeZone);
             asyncResp->res.jsonValue["Created"] =
                 redfish::time_utils::getDateTimeUintMs(
-                    asyncResp->res.jsonValue["Created"], timeZone);
+                    asyncResp->res.jsonValue["Created"].get<uint64_t>(),
+                    timeZone);
             asyncResp->res.jsonValue["Modified"] =
                 redfish::time_utils::getDateTimeUintMs(
-                    asyncResp->res.jsonValue["Modified"], timeZone);
+                    asyncResp->res.jsonValue["Modified"].get<uint64_t>(),
+                    timeZone);
         });
 }
 

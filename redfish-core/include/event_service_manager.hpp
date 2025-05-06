@@ -826,7 +826,7 @@ class EventServiceManager
         logEntryJson["EventType"] = "Other";
         logEntryJson["Context"] = "Test_Event_Subcription";
 
-        nlohmann::json msg;
+        nlohmann::json::object_t msg;
         msg["@odata.type"] = json_util::odataType("Event");
         msg["Id"] = std::to_string(eventId);
         msg["Name"] = "Event Log";
@@ -834,8 +834,8 @@ class EventServiceManager
         msg["Events"] = std::move(logEntryArray);
         msg["Context"] = "Test_Event_Subcription";
 
-        std::string strMsg =
-            msg.dump(2, ' ', true, nlohmann::json::error_handler_t::replace);
+        std::string strMsg = nlohmann::json(msg).dump(
+            2, ' ', true, nlohmann::json::error_handler_t::replace);
 
         messages.push_back(Event(eventId, msg));
         bool snmpNotified = false;
@@ -914,14 +914,17 @@ class EventServiceManager
             eventMessage["OriginOfCondition"] = origin;
         }
 
-        messages.push_back(Event(eventId, eventMessage));
+        messages.push_back(
+            Event(eventId, eventMessage.get<nlohmann::json::object_t>()));
 
         bool snmpNotified = false;
 
         for (auto& it : subscriptionsMap)
         {
             std::shared_ptr<Subscription>& entry = it.second;
-            if (!eventMatchesFilter(*entry->userSub, eventMessage, resType))
+            if (!eventMatchesFilter(
+                    *entry->userSub,
+                    eventMessage.get<nlohmann::json::object_t>(), resType))
             {
                 BMCWEB_LOG_DEBUG("Filter didn't match");
                 continue;

@@ -907,7 +907,9 @@ inline void patchsnmpcommunitystring(
     dbus::utility::
         getManagedObjects("xyz.openbmc_project.Snmp.Conf", path,
                           [asyncResp, communityStrings, oem_communityStrings](
-                              const boost::system::error_code& ec, const dbus::utility::ManagedObjectType& resp) {
+                              const boost::system::error_code& ec, const dbus::
+                                                                       utility::
+                                                                           ManagedObjectType& resp) {
                               nlohmann::json::array_t communitystr_jsonArray;
                               nlohmann::json::array_t
                                   oem_communitystr_jsonArray;
@@ -1334,13 +1336,15 @@ inline void patchsnmpcommunitystring(
                                                           dbus_communitystr_array
                                                               .size())
                                                   {
-                                                      std::string
-                                                          commstr_objectpath =
-                                                              dbus_communitystr_array
-                                                                  [static_cast<
-                                                                      size_t>(
-                                                                      index)]
-                                                                  ["ObjectPath"];
+                                                      std::string commstr_objectpath =
+                                                          dbus_communitystr_array
+                                                              [static_cast<
+                                                                  size_t>(
+                                                                  index)]
+                                                              ["ObjectPath"]
+                                                                  .get<
+                                                                      std::
+                                                                          string>();
                                                       if (!(commstr_objectpath
                                                                 .empty()))
                                                       {
@@ -1689,13 +1693,15 @@ inline void patchsnmpcommunitystring(
                                                           dbus_communitystr_array
                                                               .size())
                                                   {
-                                                      std::string
-                                                          commstr_objectpath =
-                                                              dbus_communitystr_array
-                                                                  [static_cast<
-                                                                      size_t>(
-                                                                      oem_index)]
-                                                                  ["ObjectPath"];
+                                                      std::string commstr_objectpath =
+                                                          dbus_communitystr_array
+                                                              [static_cast<
+                                                                  size_t>(
+                                                                  oem_index)]
+                                                              ["ObjectPath"]
+                                                                  .get<
+                                                                      std::
+                                                                          string>();
                                                       if (!(commstr_objectpath
                                                                 .empty()))
                                                       {
@@ -1972,11 +1978,14 @@ inline void patchsnmpcommunitystring(
                                               for (const auto& remove_index :
                                                    remove_index_array)
                                               {
-                                                  std::string
-                                                      commstr_objectpath =
-                                                          dbus_communitystr_array
-                                                              [remove_index]
-                                                              ["ObjectPath"];
+                                                  std::string commstr_objectpath =
+                                                      dbus_communitystr_array
+                                                          [remove_index
+                                                               .get<size_t>()]
+                                                          ["ObjectPath"]
+                                                              .get<
+                                                                  std::
+                                                                      string>();
                                                   const boost::urls::url
                                                       commstr_objPath =
                                                           boost::urls::format(

@@ -277,10 +277,10 @@ struct Response
         // include Link from odata-type
         if (jsonValue.contains("@odata.type"))
         {
-            std::string odataType = jsonValue["@odata.type"];
+            std::string odataType = jsonValue["@odata.type"].get<std::string>();
 
             // Remove '#' prefix
-            if (odataType[0] == '#')
+            if (!odataType.empty() && odataType[0] == '#')
             {
                 odataType.erase(0, 1);
             }

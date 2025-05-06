@@ -2318,7 +2318,7 @@ inline void setErrorMessageId(
             auto it = msg.find("MessageId");
             if (it != msg.end() && it->is_string())
             {
-                const std::string& id = *it;
+                const std::string& id = it->get<std::string>();
                 if (id.find(messageId) != std::string::npos)
                 {
                     alreadySet = true;
@@ -4361,7 +4361,7 @@ inline void validateChannelPrivilegesCreateUser(
                             validChannelPrivFlag = false;
                         }
                         else if (validChannelPrivileges.find(
-                                     entry["ChannelPrivilege"]) ==
+                                     entry["ChannelPrivilege"].get<std::string>()) ==
                                  validChannelPrivileges.end())
                         {
                             messages::propertyValueNotInList(

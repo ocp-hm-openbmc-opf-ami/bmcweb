@@ -417,7 +417,8 @@ inline void requestRoutesManagerResetAction(App& app)
                 {
                     resetOperation(asyncResp, resetType);
                     createTimeOutTask(asyncResp, std::move(payload), 1);
-                    std::string index = asyncResp->res.jsonValue["Id"];
+                    std::string index =
+                        asyncResp->res.jsonValue["Id"].get<std::string>();
                     redfish::taskservice::setTaskState(
                         "Completed", static_cast<size_t>(std::stoi(index)));
                     syslog(LOG_INFO, "BMC Immediate Reboot Task Completed\r\n");

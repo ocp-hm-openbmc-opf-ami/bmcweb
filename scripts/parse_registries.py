@@ -541,11 +541,7 @@ namespace messages
         )
         out.write(
             """
-<<<<<<< HEAD
-static nlohmann::json getLog(redfish::registries::{namespace_name}::Index name,
-=======
 static nlohmann::json::object_t getLog(redfish::registries::{struct_name}::Index name,
->>>>>>> 10cf50dc (Make registries return an object_t)
                              std::span<const std::string_view> args)
 {{
     size_t index = static_cast<size_t>(name);

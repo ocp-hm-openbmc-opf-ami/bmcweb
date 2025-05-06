@@ -106,7 +106,7 @@ inline void getAvailableProviders(std::shared_ptr<bmcweb::AsyncResp> aResp)
                 return;
             }
             nlohmann::json::array_t availableProvidersList =
-                nlohmann::json::array();
+                nlohmann::json::array().get<nlohmann::json::array_t>();
             for (std::string val : *value)
             {
                 availableProvidersList.emplace_back(val);

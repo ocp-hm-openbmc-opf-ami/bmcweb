@@ -685,18 +685,18 @@ class SessionStore
             {
                 if (service["name"] == ServiceName)
                 {
-                    std::size_t value = service["max_session_limit"];
+                    std::size_t value = service["max_session_limit"].get<std::size_t>();
                     return value;
                 }
                 else if (ServiceName == "redfish" &&
                          service["name"] == "bmcweb")
                 {
-                    std::size_t value = service["redfish_max_session_limit"];
+                    std::size_t value = service["redfish_max_session_limit"].get<std::size_t>();
                     return value;
                 }
                 else if (ServiceName == "web" && service["name"] == "bmcweb")
                 {
-                    std::size_t value = service["web_max_session_limit"];
+                    std::size_t value = service["web_max_session_limit"].get<std::size_t>();
                     return value;
                 }
             }

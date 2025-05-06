@@ -503,10 +503,10 @@ inline void createMultipleTasks(void)
         file >> taskData;
         for (const auto& local_tasks : taskData["tasks"])
         {
-            int state_pos = local_tasks["TaskState"];
-            int health_pos = local_tasks["TaskHealth"];
-            std::string taskstime = std::string(local_tasks["StartTime"]);
-            std::string tasketime = std::string(local_tasks["EndTime"]);
+            int state_pos = local_tasks["TaskState"].get<int>();
+            int health_pos = local_tasks["TaskHealth"].get<int>();
+            std::string taskstime = local_tasks["StartTime"].get<std::string>();
+            std::string tasketime = local_tasks["EndTime"].get<std::string>();
 
             auto task = TaskData::createTask(
                 [&](boost::system::error_code ec, sdbusplus::message_t& msg,
