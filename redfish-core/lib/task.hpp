@@ -303,8 +303,8 @@ struct TaskData : std::enable_shared_from_this<TaskData>
                 self->messages.emplace_back(
                     messages::taskAborted(std::to_string(self->index)));
                 /*Added for task service */
-                std::string taskMsg =
-                    messages::taskAborted(std::to_string(self->index)).dump();
+                nlohmann::json taskMsgJson = messages::taskAborted(std::to_string(self->index));
+                std::string taskMsg = taskMsgJson.dump();
                 redfish::taskservice::setTaskMessage(taskMsg, self->index);
                 redfish::taskservice::setTaskState("Cancelled", self->index);
                 redfish::taskservice::setTaskStatus("Warning", self->index);
@@ -327,7 +327,7 @@ struct TaskData : std::enable_shared_from_this<TaskData>
         // "Killed" = taskRemoved
         // "Exception" = taskCompletedWarning
         // "Cancelled" = taskCancelled
-        nlohmann::json event;
+        nlohmann::json::object_t event;
         std::string indexStr = std::to_string(index);
         if (!state.empty())
         {
