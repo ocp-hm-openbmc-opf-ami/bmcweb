@@ -511,7 +511,7 @@ inline void requestRoutesManagerResetToDefaults(App& app)
      * BMC code updater factory reset wipes the whole BMC read-write
      * filesystem which includes things like the network settings.
      *
-     * OpenBMC only supports ResetToDefaultsType "ResetAll".
+     * OpenBMC only supports ResetType "ResetAll".
      */
 
     BMCWEB_ROUTE(app,
@@ -531,20 +531,32 @@ inline void requestRoutesManagerResetToDefaults(App& app)
                                                managerId);
                     return;
                 }
+
+                BMCWEB_LOG_DEBUG("Post ResetToDefaults.");
+
                 std::string resetType;
 
-                if (!json_util::readJsonAction(req, asyncResp->res, "ResetType",
-                                               resetType))
+                if (!json_util::readJsonAction( //
+                        req, asyncResp->res,    //
+                        "ResetType", resetType  //
+                        ))
                 {
+                    BMCWEB_LOG_DEBUG("Missing property ResetType.");
+
+                    messages::actionParameterMissing(
+                        asyncResp->res, "ResetToDefaults", "ResetType");
                     return;
                 }
 
                 if (resetType != "ResetAll")
                 {
+                    BMCWEB_LOG_DEBUG("Invalid property value for ResetType: {}",
+                                     resetType);
                     messages::actionParameterNotSupported(
                         asyncResp->res, resetType, "ResetType");
                     return;
                 }
+
                 for (const std::shared_ptr<task::TaskData>& task : task::tasks)
                 {
                     if (task == nullptr)
