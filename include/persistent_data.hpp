@@ -180,8 +180,8 @@ class ConfigFile
 
                             if (!newSub)
                             {
-                                BMCWEB_LOG_ERROR("Problem reading subscription "
-                                                 "from persistent store");
+                                BMCWEB_LOG_ERROR(
+                                    "Problem reading subscription from persistent store");
                                 continue;
                             }
 

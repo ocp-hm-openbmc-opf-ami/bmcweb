@@ -55,18 +55,27 @@ int run()
     sdbusplus::asio::connection systemBus(io);
     crow::connections::systemBus = &systemBus;
     redfish::task::createMultipleTasks();
+    // Load the peristent data
+    persistent_data::getConfig();
     // commented below code due to compilation error
-    /*  std::shared_ptr<sdbusplus::asio::connection> systemBus =
-         std::make_shared<sdbusplus::asio::connection>(*io);
-     crow::connections::systemBus = systemBus.get();
-     auto server = sdbusplus::asio::object_server(systemBus);
-     std::shared_ptr<sdbusplus::asio::dbus_interface> iface =
-         server.add_interface("/xyz/openbmc_project/bmcweb",
-                              "xyz.openbmc_project.bmcweb");
-     iface->register_method("SetLogLevel", setLogLevel);
-     iface->initialize();
-     // Static assets need to be initialized before Authorization, because auth
-     // needs to build the whitelist from the static routes
+    /*    std::shared_ptr<sdbusplus::asio::connection> systemBus =
+        std::make_shared<sdbusplus::asio::connection>(io);
+    crow::connections::systemBus = systemBus.get();
+
+    auto server = sdbusplus::asio::object_server(systemBus);
+
+    std::shared_ptr<sdbusplus::asio::dbus_interface> iface =
+        server.add_interface("/xyz/openbmc_project/bmcweb",
+                             "xyz.openbmc_project.bmcweb");
+
+    iface->register_method("SetLogLevel", setLogLevel);
+
+    iface->initialize();
+
+
+
+    // Static assets need to be initialized before Authorization, because auth
+    // needs to build the whitelist from the static routes
      */
 
     if constexpr (BMCWEB_STATIC_HOSTING)
