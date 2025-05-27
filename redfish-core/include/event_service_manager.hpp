@@ -53,9 +53,6 @@ namespace redfish
 static constexpr const char* eventFormatType = "Event";
 static constexpr const char* metricReportFormatType = "MetricReport";
 
-static constexpr const char* eventServiceFile =
-    "/var/lib/bmcweb/eventservice_config.json";
-
 static std::function<void(const std::string&)> retryExhaustCallback =
     [](const std::string&) {};
 

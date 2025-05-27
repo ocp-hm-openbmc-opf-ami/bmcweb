@@ -25,7 +25,6 @@ extern "C"
 }
 
 #include "logging.hpp"
-#include "mutual_tls_meta.hpp"
 #include "persistent_data.hpp"
 
 #include <boost/asio/ip/address.hpp>
@@ -145,18 +144,6 @@ std::string getUPNFromCert(X509* peerCert, std::string_view hostname)
     return ret;
 }
 
-std::string getMetaUserNameFromCert(X509* cert)
-{
-    // Meta Inc. CommonName parsing
-    std::optional<std::string_view> sslUserMeta =
-        mtlsMetaParseSslUser(getCommonNameFromCert(cert));
-    if (!sslUserMeta)
-    {
-        return "";
-    }
-    return std::string{*sslUserMeta};
-}
-
 std::string getUsernameFromCert(X509* cert)
 {
     const persistent_data::AuthConfigMethods& authMethodsConfig =
@@ -183,12 +170,9 @@ std::string getUsernameFromCert(X509* cert)
         {
             return getCommonNameFromCert(cert);
         }
-        case persistent_data::MTLSCommonNameParseMode::Meta:
+        default:
         {
-            if constexpr (BMCWEB_META_TLS_COMMON_NAME_PARSING)
-            {
-                return getMetaUserNameFromCert(cert);
-            }
+            return "";
         }
     }
     return "";
