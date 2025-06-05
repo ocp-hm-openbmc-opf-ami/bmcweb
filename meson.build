@@ -101,6 +101,15 @@ if (cxx.get_id() == 'clang')
         '-Wno-weak-vtables',
         language: 'cpp',
     )
+    if (cxx.version().version_compare('>=21.0'))
+        # TODO(Ed) These warnings look valid and need cleaned up.
+        add_project_arguments(
+            '-Wno-unique-object-duplication',
+            '-Wno-nrvo',
+            language: 'cpp',
+        )
+    endif
+
 endif
 add_project_arguments('-Wno-error=deprecated-declarations', language: 'cpp')
 
