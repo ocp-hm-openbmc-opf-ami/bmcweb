@@ -2315,7 +2315,6 @@ inline void handleLogServicesSELEntryDelete(
         "xyz.openbmc_project.Collection.DeleteLogType", "DeleteLogType", "ipmi",
         static_cast<uint32_t>(std::stoi(entryID)));
 }
-
 inline void handleLogServicesSELEntryPatch(
     crow::App& app, const crow::Request& req,
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
@@ -2354,6 +2353,36 @@ inline void handleLogServicesSELEntryPatch(
                     resolved.value_or(false));
 }
 
+inline void afterDBusEventLogEntryGet(
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& entryID, const boost::system::error_code& ec,
+    const dbus::utility::DBusPropertiesMap& resp)
+{
+    if (ec.value() == EBADR)
+    {
+        messages::resourceNotFound(asyncResp->res, "LogEntry", entryID);
+        return;
+    }
+    if (ec)
+    {
+        BMCWEB_LOG_ERROR("EventLogEntry (DBus) resp_handler got error {}", ec);
+        messages::internalError(asyncResp->res);
+        return;
+    }
+
+    fillEventLogLogEntryFromPropertyMap(asyncResp, resp,
+                                        asyncResp->res.jsonValue);
+    asyncResp->res.jsonValue["@odata.type"] = json_util::odataType("LogEntry");
+    std::string timeZone =
+        crow::utility::getTimeZone(crow::utility::localTimeZone);
+    asyncResp->res.jsonValue["Created"] =
+        redfish::time_utils::getDateTimeUintMs(
+            asyncResp->res.jsonValue["Created"].get<uint64_t>(), timeZone);
+    asyncResp->res.jsonValue["Modified"] =
+        redfish::time_utils::getDateTimeUintMs(
+            asyncResp->res.jsonValue["Modified"].get<uint64_t>(), timeZone);
+}
+
 inline void dBusEventLogEntryGet(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp, std::string entryID)
 {
@@ -2364,35 +2393,7 @@ inline void dBusEventLogEntryGet(
     dbus::utility::getAllProperties(
         "xyz.openbmc_project.Logging",
         "/xyz/openbmc_project/logging/entry/" + entryID, "",
-        [asyncResp, entryID](const boost::system::error_code& ec,
-                             const dbus::utility::DBusPropertiesMap& resp) {
-            if (ec.value() == EBADR)
-            {
-                messages::resourceNotFound(asyncResp->res, "LogEntry", entryID);
-                return;
-            }
-            if (ec)
-            {
-                BMCWEB_LOG_ERROR(
-                    "Event LogEntry (DBus) resp_handler got error {}", ec);
-                messages::internalError(asyncResp->res);
-                return;
-            }
-            fillEventLogLogEntryFromPropertyMap(asyncResp, resp,
-                                                asyncResp->res.jsonValue);
-            asyncResp->res.jsonValue["@odata.type"] =
-                json_util::odataType("LogEntry");
-            std::string timeZone =
-                crow::utility::getTimeZone(crow::utility::localTimeZone);
-            asyncResp->res.jsonValue["Created"] =
-                redfish::time_utils::getDateTimeUintMs(
-                    asyncResp->res.jsonValue["Created"].get<uint64_t>(),
-                    timeZone);
-            asyncResp->res.jsonValue["Modified"] =
-                redfish::time_utils::getDateTimeUintMs(
-                    asyncResp->res.jsonValue["Modified"].get<uint64_t>(),
-                    timeZone);
-        });
+        std::bind_front(afterDBusEventLogEntryGet, asyncResp, entryID));
 }
 
 inline void dBusEventLogEntryPatch(
