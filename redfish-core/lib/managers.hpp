@@ -24,6 +24,7 @@
 #include "update_service.hpp"
 #include "utils/dbus_utils.hpp"
 #include "utils/json_utils.hpp"
+#include "utils/manager_utils.hpp"
 #include "utils/sw_utils.hpp"
 #include "utils/systemd_utils.hpp"
 #include "utils/time_utils.hpp"
@@ -1209,6 +1210,8 @@ inline void handleManagersInstanceGet(
     asyncResp->res.jsonValue["NetworkProtocol"]["@odata.id"] =
         boost::urls::format("/redfish/v1/Managers/{}/NetworkProtocol",
                             BMCWEB_REDFISH_MANAGER_URI_NAME);
+    manager_utils::getServiceIdentification(asyncResp, false);
+
 #if (!defined(ONETREE_RM)) && (!defined(ONETREE_PSM))
     asyncResp->res.jsonValue["SerialInterfaces"]["@odata.id"] =
         boost::urls::format("/redfish/v1/Managers/{}/SerialInterfaces/",
@@ -1412,6 +1415,7 @@ inline void requestRoutesManager(App& app)
             std::optional<nlohmann::json::object_t> fanZones;
             std::optional<nlohmann::json::object_t> stepwiseControllers;
             std::optional<std::string> profile;
+            std::optional<std::string> serviceIdentification;
 
             // clang-format off
         if (!json_util::readJsonPatch(//
@@ -1425,7 +1429,8 @@ inline void requestRoutesManager(App& app)
               "Oem/OpenBmc/Fan/StepwiseControllers", stepwiseControllers, // */
               "Id", vId, //
               "TimeZoneName", timeZoneName, //
-              "LocationIndicatorActive", locationIndicatorActive //
+              "LocationIndicatorActive", locationIndicatorActive, //
+              "ServiceIdentification", serviceIdentification    //
         ))
         {
             return;
@@ -1454,6 +1459,11 @@ inline void requestRoutesManager(App& app)
             {
                 setSystemLocationIndicatorActive(asyncResp,
                                                  *locationIndicatorActive);
+            }
+            if (serviceIdentification)
+            {
+                manager_utils::setServiceIdentification(
+                    asyncResp, serviceIdentification.value());
             }
             // We are not using the controllers and profile. So, commenting the
             // SubRout call.
