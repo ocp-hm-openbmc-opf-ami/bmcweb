@@ -1183,11 +1183,14 @@ inline void setApplyTime(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                     "RequestedApplyTime", applyTimeNewVal);
 }
 
-struct MultiPartUpdateParameters
+struct MultiPartUpdate
 {
-    std::optional<std::string> applyTime;
     std::string uploadData;
-    std::vector<std::string> targets;
+    struct UpdateParameters
+    {
+        std::optional<std::string> applyTime;
+        std::vector<std::string> targets;
+    } params;
 };
 
 inline std::optional<std::string> processUrl(
@@ -1257,9 +1260,80 @@ inline void isValidTarget(const std::string& fwId,
         });
 }
 
+inline std::optional<std::string> parseFormPartName(
+    const boost::beast::http::fields::const_iterator& contentDisposition)
+{
+    size_t semicolonPos = contentDisposition->value().find(';');
+    if (semicolonPos == std::string::npos)
+    {
+        return std::nullopt;
+    }
+
+    for (const auto& param : boost::beast::http::param_list{
+             contentDisposition->value().substr(semicolonPos)})
+    {
+        if (param.first == "name" && !param.second.empty())
+        {
+            return std::string(param.second);
+        }
+    }
+    return std::nullopt;
+}
+
+inline std::optional<MultiPartUpdate::UpdateParameters> processUpdateParameters(
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    std::string_view content)
+{
+    MultiPartUpdate::UpdateParameters multiRet;
+    nlohmann::json jsonContent = nlohmann::json::parse(content, nullptr, false);
+    if (jsonContent.is_discarded())
+    {
+        return std::nullopt;
+    }
+    nlohmann::json::object_t* obj =
+        jsonContent.get_ptr<nlohmann::json::object_t*>();
+    if (obj == nullptr)
+    {
+        messages::propertyValueTypeError(asyncResp->res, content,
+                                         "UpdateParameters");
+        return std::nullopt;
+    }
+
+    std::vector<std::string> tempTargets;
+    if (!json_util::readJsonObject(                            //
+            *obj, asyncResp->res,                              //
+            "@Redfish.OperationApplyTime", multiRet.applyTime, //
+            "Targets", tempTargets                             //
+            ))
+    {
+        return std::nullopt;
+    }
+
+    for (size_t urlIndex = 0; urlIndex < tempTargets.size(); urlIndex++)
+    {
+        const std::string& target = tempTargets[urlIndex];
+        boost::system::result<boost::urls::url_view> url =
+            boost::urls::parse_origin_form(target);
+        auto res = processUrl(url);
+        if (!res.has_value())
+        {
+            messages::propertyValueFormatError(
+                asyncResp->res, target, std::format("Targets/{}", urlIndex));
+            return std::nullopt;
+        }
+        multiRet.targets.emplace_back(res.value());
+    }
+    if (multiRet.targets.size() != 1)
+    {
+        messages::propertyValueFormatError(asyncResp->res, multiRet.targets,
+                                           "Targets");
+        return std::nullopt;
+    }
+    return multiRet;
+}
 inline void extractMultipartUpdateParameters(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp, MultipartParser parser,
-    std::function<void(std::optional<MultiPartUpdateParameters>)> callback)
+    std::function<void(std::optional<MultiPartUpdate>)> callback)
 {
     // Check if another firmware update is already in progress
     if (httpPushUriTargetBusy)
@@ -1270,8 +1344,8 @@ inline void extractMultipartUpdateParameters(
         callback(std::nullopt);
         return;
     }
-    MultiPartUpdateParameters multiRet;
-    std::string fwId;
+
+    MultiPartUpdate multiRet;
     for (FormPart& formpart : parser.mime_fields)
     {
         boost::beast::http::fields::const_iterator it =
@@ -1284,81 +1358,28 @@ inline void extractMultipartUpdateParameters(
         }
         BMCWEB_LOG_INFO("Parsing value {}", it->value());
 
-        // The construction parameters of param_list must start with `;`
-        size_t index = it->value().find(';');
-        if (index == std::string::npos)
+        auto formFieldNameOpt = parseFormPartName(it);
+        if (!formFieldNameOpt.has_value())
         {
             continue;
         }
 
-        for (const auto& param :
-             boost::beast::http::param_list{it->value().substr(index)})
+        const std::string& formFieldName = formFieldNameOpt.value();
+
+        if (formFieldName == "UpdateParameters")
         {
-            if (param.first != "name" || param.second.empty())
+            std::optional<MultiPartUpdate::UpdateParameters> params =
+                processUpdateParameters(asyncResp, formpart.content);
+            if (!params)
             {
-                continue;
+                callback(std::nullopt);
+                return;
             }
-
-            if (param.second == "UpdateParameters")
-            {
-                std::vector<std::string> tempTargets;
-                nlohmann::json content =
-                    nlohmann::json::parse(formpart.content, nullptr, false);
-                if (content.is_discarded())
-                {
-                    callback(std::nullopt);
-                    return;
-                }
-                nlohmann::json::object_t* obj =
-                    content.get_ptr<nlohmann::json::object_t*>();
-                if (obj == nullptr)
-                {
-                    messages::propertyValueTypeError(
-                        asyncResp->res, formpart.content, "UpdateParameters");
-                    callback(std::nullopt);
-                    return;
-                }
-
-                if (!json_util::readJsonObject(                           //
-                        *obj, asyncResp->res,                             //
-                        "Targets", tempTargets,                           //
-                        "@Redfish.OperationApplyTime", multiRet.applyTime //
-                        ))
-                {
-                    callback(std::nullopt);
-                    return;
-                }
-
-                for (size_t urlIndex = 0; urlIndex < tempTargets.size();
-                     urlIndex++)
-                {
-                    const std::string& target = tempTargets[urlIndex];
-                    boost::system::result<boost::urls::url_view> url =
-                        boost::urls::parse_origin_form(target);
-                    auto res = processUrl(url);
-                    if (!res.has_value())
-                    {
-                        messages::propertyValueFormatError(
-                            asyncResp->res, target,
-                            std::format("Targets/{}", urlIndex));
-                        callback(std::nullopt);
-                        return;
-                    }
-                    fwId = res.value();
-                    multiRet.targets.emplace_back(res.value());
-                }
-                if (multiRet.targets.size() != 1)
-                {
-                    messages::propertyValueFormatError(
-                        asyncResp->res, multiRet.targets, "Targets");
-                    callback(std::nullopt);
-                    return;
-                }
-            }
-            else if (param.second == "UpdateFile")
-            {
-                multiRet.uploadData = std::move(formpart.content);
-            }
+            multiRet.params = std::move(*params);
+        }
+        else if (formFieldName == "UpdateFile")
+        {
+            multiRet.uploadData = std::move(formpart.content);
         }
     }
 
@@ -1369,18 +1390,17 @@ inline void extractMultipartUpdateParameters(
         callback(std::nullopt);
         return;
     }
-    if (multiRet.targets.empty())
+    if (multiRet.params.targets.empty())
     {
         messages::propertyMissing(asyncResp->res, "Targets");
         callback(std::nullopt);
         return;
     }
-    const std::string fwIdToCheck = multiRet.targets[0];
+    const std::string fwIdToCheck = multiRet.params.targets[0];
 
     // Move multiRet into a heap object so it can be captured by the async
     // callback safely.
-    auto multiRetPtr =
-        std::make_shared<MultiPartUpdateParameters>(std::move(multiRet));
+    auto multiRetPtr = std::make_shared<MultiPartUpdate>(std::move(multiRet));
 
     isValidTarget(
         fwIdToCheck, asyncResp,
@@ -1403,7 +1423,7 @@ inline void extractMultipartUpdateParameters(
                 "xyz.openbmc_project.Software.BMC.Updater",
                 "/xyz/openbmc_project/software",
                 "xyz.openbmc_project.Software.FirmwareUpdateTarget",
-                "HttpPushUriTargets", multiRetPtr->targets,
+                "HttpPushUriTargets", multiRetPtr->params.targets,
                 [callback, asyncResp,
                  multiRetPtr](const boost::system::error_code& ec) {
                     if (ec)
@@ -1417,7 +1437,7 @@ inline void extractMultipartUpdateParameters(
 
                     BMCWEB_LOG_DEBUG(
                         "HttpPushUriTargets property set successfully");
-                    httpPushUriTargets = multiRetPtr->targets;
+                    httpPushUriTargets = multiRetPtr->params.targets;
 
                     // Now set HttpPushUriTargetsBusy to true
                     sdbusplus::asio::setProperty(
@@ -1445,9 +1465,8 @@ inline void extractMultipartUpdateParameters(
 
                             // Valid target and has upload data — return the
                             // parsed parameters.
-                            callback(
-                                std::make_optional<MultiPartUpdateParameters>(
-                                    std::move(*multiRetPtr)));
+                            callback(std::make_optional<MultiPartUpdate>(
+                                std::move(*multiRetPtr)));
                         });
                 });
         });
@@ -1612,16 +1631,16 @@ inline void updateMultipartContext(
 {
     extractMultipartUpdateParameters(
         asyncResp, std::move(parser),
-        [asyncResp, &req](std::optional<MultiPartUpdateParameters> multipart) {
+        [asyncResp, &req](std::optional<MultiPartUpdate> multipart) {
             if (!multipart)
             {
                 return;
             }
 
             // Ensure applyTime defaults
-            if (!multipart->applyTime)
+            if (!multipart->params.applyTime)
             {
-                multipart->applyTime = "OnReset";
+                multipart->params.applyTime = "OnReset";
             }
 
             // For DBus flow create a payload and continue; extractor already
@@ -1629,7 +1648,8 @@ inline void updateMultipartContext(
             if constexpr (BMCWEB_REDFISH_UPDATESERVICE_USE_DBUS)
             {
                 std::string applyTimeNewVal;
-                if (!convertApplyTime(asyncResp->res, *multipart->applyTime,
+                if (!convertApplyTime(asyncResp->res,
+                                      *multipart->params.applyTime,
                                       applyTimeNewVal))
                 {
                     return;
@@ -1638,11 +1658,11 @@ inline void updateMultipartContext(
 
                 processUpdateRequest(asyncResp, std::move(payload),
                                      multipart->uploadData, applyTimeNewVal,
-                                     multipart->targets);
+                                     multipart->params.targets);
             }
             else
             {
-                setApplyTime(asyncResp, *multipart->applyTime);
+                setApplyTime(asyncResp, *multipart->params.applyTime);
 
                 // Setup callback for when new software detected
                 monitorForSoftwareAvailable(asyncResp, req,
