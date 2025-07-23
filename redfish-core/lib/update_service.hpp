@@ -104,6 +104,9 @@ inline bool isIntelservice = false;
 using PropertyValue = std::variant<uint8_t, uint16_t, uint64_t, std::string,
                                    std::vector<std::string>, bool>;
 
+/* @brief String that indicates the Software Update D-Bus interface */
+constexpr const char* updateInterface = "xyz.openbmc_project.Software.Update";
+
 struct MemoryFileDescriptor
 {
     int fd = -1;
@@ -1189,7 +1192,7 @@ struct MultiPartUpdate
     struct UpdateParameters
     {
         std::optional<std::string> applyTime;
-        std::vector<std::string> targets;
+        std::optional<std::vector<std::string>> targets;
     } params;
 };
 
@@ -1299,36 +1302,39 @@ inline std::optional<MultiPartUpdate::UpdateParameters> processUpdateParameters(
         return std::nullopt;
     }
 
-    std::vector<std::string> tempTargets;
     if (!json_util::readJsonObject(                            //
             *obj, asyncResp->res,                              //
             "@Redfish.OperationApplyTime", multiRet.applyTime, //
-            "Targets", tempTargets                             //
+            "Targets", multiRet.targets                        //
             ))
     {
         return std::nullopt;
     }
 
-    for (size_t urlIndex = 0; urlIndex < tempTargets.size(); urlIndex++)
+    if (multiRet.targets)
     {
-        const std::string& target = tempTargets[urlIndex];
-        boost::system::result<boost::urls::url_view> url =
-            boost::urls::parse_origin_form(target);
-        auto res = processUrl(url);
-        if (!res.has_value())
+        if (multiRet.targets->size() > 1)
         {
-            messages::propertyValueFormatError(
-                asyncResp->res, target, std::format("Targets/{}", urlIndex));
+            messages::propertyValueFormatError(asyncResp->res,
+                                               *multiRet.targets, "Targets");
             return std::nullopt;
         }
-        multiRet.targets.emplace_back(res.value());
+
+        for (auto& target : *multiRet.targets)
+        {
+            boost::system::result<boost::urls::url_view> url =
+                boost::urls::parse_origin_form(target);
+            auto res = processUrl(url);
+            if (!res.has_value())
+            {
+                messages::propertyValueFormatError(asyncResp->res, target,
+                                                   "Targets");
+                return std::nullopt;
+            }
+            target = res.value();
+        }
     }
-    if (multiRet.targets.size() != 1)
-    {
-        messages::propertyValueFormatError(asyncResp->res, multiRet.targets,
-                                           "Targets");
-        return std::nullopt;
-    }
+
     return multiRet;
 }
 inline void extractMultipartUpdateParameters(
@@ -1390,13 +1396,13 @@ inline void extractMultipartUpdateParameters(
         callback(std::nullopt);
         return;
     }
-    if (multiRet.params.targets.empty())
+    if (!multiRet.params.targets || multiRet.params.targets->empty())
     {
-        messages::propertyMissing(asyncResp->res, "Targets");
-        callback(std::nullopt);
+        // No targets specified — allow auto-discovery in processUpdateRequest
+        callback(std::move(multiRet));
         return;
     }
-    const std::string fwIdToCheck = multiRet.params.targets[0];
+    const std::string fwIdToCheck = (*multiRet.params.targets)[0];
 
     // Move multiRet into a heap object so it can be captured by the async
     // callback safely.
@@ -1423,7 +1429,7 @@ inline void extractMultipartUpdateParameters(
                 "xyz.openbmc_project.Software.BMC.Updater",
                 "/xyz/openbmc_project/software",
                 "xyz.openbmc_project.Software.FirmwareUpdateTarget",
-                "HttpPushUriTargets", multiRetPtr->params.targets,
+                "HttpPushUriTargets", *multiRetPtr->params.targets,
                 [callback, asyncResp,
                  multiRetPtr](const boost::system::error_code& ec) {
                     if (ec)
@@ -1437,7 +1443,7 @@ inline void extractMultipartUpdateParameters(
 
                     BMCWEB_LOG_DEBUG(
                         "HttpPushUriTargets property set successfully");
-                    httpPushUriTargets = multiRetPtr->params.targets;
+                    httpPushUriTargets = *multiRetPtr->params.targets;
 
                     // Now set HttpPushUriTargetsBusy to true
                     sdbusplus::asio::setProperty(
@@ -1504,8 +1510,8 @@ inline void startUpdate(
             handleStartUpdate(asyncResp, std::move(payload), objectPath, ec1,
                               retPath);
         },
-        serviceName, objectPath, "xyz.openbmc_project.Software.Update",
-        "StartUpdate", sdbusplus::message::unix_fd(memfd.fd), applyTime);
+        serviceName, objectPath, updateInterface, "StartUpdate",
+        sdbusplus::message::unix_fd(memfd.fd), applyTime);
 }
 
 inline void getSwInfo(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
@@ -1572,10 +1578,48 @@ inline void handleBMCUpdate(
                 functionalSoftware[0], "xyz.openbmc_project.Software.Manager");
 }
 
+inline void handleMultipartManagerUpdate(
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp, task::Payload payload,
+    const MemoryFileDescriptor& memfd, const std::string& applyTime,
+    const boost::system::error_code& ec,
+    const dbus::utility::MapperGetSubTreeResponse& subtree)
+{
+    if (ec)
+    {
+        BMCWEB_LOG_ERROR("error_code = {}", ec);
+        BMCWEB_LOG_ERROR("error msg = {}", ec.message());
+        messages::internalError(asyncResp->res);
+        return;
+    }
+    if (subtree.size() != 1)
+    {
+        BMCWEB_LOG_ERROR("Found {} MultipartUpdate objects, expected exactly 1",
+                         subtree.size());
+        messages::internalError(asyncResp->res);
+        return;
+    }
+
+    const auto& [objectPath, services] = subtree[0];
+    for (const auto& [serviceName, ifaces] : services)
+    {
+        if (std::find(ifaces.begin(), ifaces.end(), updateInterface) !=
+            ifaces.end())
+        {
+            startUpdate(asyncResp, std::move(payload), memfd, applyTime,
+                        objectPath, serviceName);
+            return;
+        }
+    }
+    BMCWEB_LOG_ERROR(
+        "MultipartUpdate object at {} does not implement {} interface",
+        objectPath, updateInterface);
+    messages::internalError(asyncResp->res);
+}
+
 inline void processUpdateRequest(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
     task::Payload&& payload, std::string_view body,
-    const std::string& applyTime, std::vector<std::string>& targets)
+    const std::string& applyTime, const std::vector<std::string>& targets)
 {
     MemoryFileDescriptor memfd("update-image");
     if (memfd.fd == -1)
@@ -1597,7 +1641,23 @@ inline void processUpdateRequest(
         return;
     }
 
-    if (!targets.empty() && targets[0] == BMCWEB_REDFISH_MANAGER_URI_NAME)
+    if (targets.empty())
+    {
+        constexpr std::array<std::string_view, 1> interfaces = {
+            "xyz.openbmc_project.Software.MultipartUpdate"};
+        dbus::utility::getSubTree(
+            "/xyz/openbmc_project/software", 1, interfaces,
+            [asyncResp, payload = std::move(payload), memfd = std::move(memfd),
+             applyTime](const boost::system::error_code& ec,
+                        const dbus::utility::MapperGetSubTreeResponse&
+                            subtree) mutable {
+                handleMultipartManagerUpdate(asyncResp, std::move(payload),
+                                             memfd, applyTime, ec, subtree);
+            });
+        return;
+    }
+
+    if (targets[0] == BMCWEB_REDFISH_MANAGER_URI_NAME)
     {
         dbus::utility::getAssociationEndPoints(
             "/xyz/openbmc_project/software/bmc/updateable",
@@ -1658,7 +1718,8 @@ inline void updateMultipartContext(
 
                 processUpdateRequest(asyncResp, std::move(payload),
                                      multipart->uploadData, applyTimeNewVal,
-                                     multipart->params.targets);
+                                     multipart->params.targets.value_or(
+                                         std::vector<std::string>{}));
             }
             else
             {
