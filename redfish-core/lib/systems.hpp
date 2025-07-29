@@ -4756,8 +4756,6 @@ inline void handleComputerSystemPatch(
         asyncResp->res.result(boost::beast::http::status::bad_request);
         return;
     }
-    // clang-format on
-    asyncResp->res.result(boost::beast::http::status::no_content);
 
     if (assetTag)
     {
