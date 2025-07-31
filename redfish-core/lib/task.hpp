@@ -19,6 +19,7 @@
 #include "task_messages.hpp"
 #include "task_services.hpp"
 #include "utils/dbus_utils.hpp"
+#include "utils/etag_utils.hpp"
 #include "utils/time_utils.hpp"
 
 #include <boost/asio/error.hpp>
@@ -324,7 +325,8 @@ struct TaskData : std::enable_shared_from_this<TaskData>
                 self->messages.emplace_back(
                     messages::taskAborted(std::to_string(self->index)));
                 /*Added for task service */
-                nlohmann::json taskMsgJson = messages::taskAborted(std::to_string(self->index));
+                nlohmann::json taskMsgJson =
+                    messages::taskAborted(std::to_string(self->index));
                 std::string taskMsg = taskMsgJson.dump();
                 redfish::taskservice::setTaskMessage(taskMsg, self->index);
                 redfish::taskservice::setTaskState("Cancelled", self->index);
@@ -1091,6 +1093,8 @@ inline void requestRoutesTaskService(App& app)
                 asyncResp->res.jsonValue["ServiceEnabled"] = true;
                 asyncResp->res.jsonValue["Tasks"]["@odata.id"] =
                     "/redfish/v1/TaskService/Tasks";
+
+                etag_utils::setEtagOmitDateTimeHandler(asyncResp);
             });
 }
 
