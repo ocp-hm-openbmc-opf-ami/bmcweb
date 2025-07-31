@@ -54,6 +54,7 @@ using DbusVariantType = std::variant<
     std::vector<uint64_t>,
     sdbusplus::message::object_path,
     std::tuple<uint64_t, std::vector<std::tuple<std::string, double, uint64_t>>>,
+    std::tuple<uint64_t, std::vector<std::tuple<std::string, std::string, double, uint64_t>>>,
     std::vector<sdbusplus::message::object_path>,
     std::tuple<int32_t, std::string>,
     std::tuple<uint32_t, std::string>,
