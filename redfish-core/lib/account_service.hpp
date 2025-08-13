@@ -5965,7 +5965,7 @@ inline void handleAccountPatch(
             Privileges configureUsers = {"ConfigureUsers"};
             bool userHasConfigureUsers =
                 effectiveUserPrivileges.isSupersetOf(configureUsers) &&
-                !req.session->isConfigureSelfOnly;
+                !reqCopy->session->isConfigureSelfOnly;
 
             UserUpdateParams userParams;
             std::optional<std::vector<nlohmann::json>>
