@@ -198,8 +198,7 @@ inline bool isPropertyUri(std::string_view propertyName)
     {
         return true;
     }
-    return std::binary_search(nonUriProperties.begin(), nonUriProperties.end(),
-                              propertyName);
+    return std::ranges::binary_search(nonUriProperties, propertyName);
 }
 
 inline void addPrefixToStringItem(std::string& strValue,
@@ -258,8 +257,8 @@ inline void addPrefixToStringItem(std::string& strValue,
             return;
         }
 
-        if (std::binary_search(topCollections.begin(), topCollections.end(),
-                               url.buffer()))
+        if (std::ranges::binary_search(topCollections,
+                                       std::string_view(url.buffer())))
         {
             std::string collectionItem(prefix);
             if (!collectionItem.starts_with(""))
@@ -767,8 +766,8 @@ class RedfishAggregator
         it++;
         for (; it != end; it++)
         {
-            if (std::binary_search(topCollections.begin(), topCollections.end(),
-                                   currentUrl.buffer()))
+            if (std::ranges::binary_search(
+                    topCollections, std::string_view(currentUrl.buffer())))
             {
                 // We've matched a resource collection so this current segment
                 // must contain an aggregation prefix
@@ -1369,8 +1368,8 @@ class RedfishAggregator
         for (; it != end; it++)
         {
             const std::string& collectionItem = *it;
-            if (std::binary_search(topCollections.begin(), topCollections.end(),
-                                   currentUrl.buffer()))
+            if (std::ranges::binary_search(
+                    topCollections, std::string_view(currentUrl.buffer())))
             {
                 // We've matched a resource collection so this current segment
                 // might contain an aggregation prefix
@@ -1406,8 +1405,8 @@ class RedfishAggregator
 
         // If we made it here then currentUrl could contain a top level
         // collection URI without a trailing "/", e.g. /redfish/v1/Chassis
-        if (std::binary_search(topCollections.begin(), topCollections.end(),
-                               currentUrl.buffer()))
+        if (std::ranges::binary_search(topCollections,
+                                       std::string_view(currentUrl.buffer())))
         {
             startAggregation(AggregationType::Collection, thisReq, asyncResp);
             return Result::LocalHandle;

@@ -563,7 +563,7 @@ inline void fillSensorIdentity(
     sensorJson["Id"] = std::move(subNodeEscaped);
 
     std::string sensorNameEs(sensorName);
-    std::replace(sensorNameEs.begin(), sensorNameEs.end(), '_', ' ');
+    std::ranges::replace(sensorNameEs, '_', ' ');
     sensorJson["Name"] = std::move(sensorNameEs);
     sensorJson["Description"] = std::string(sensorName) + " Sensor";
     sensorJson["@odata.type"] = json_util::odataType("Sensor");
@@ -655,7 +655,7 @@ inline bool fillPowerThermalIdentity(
         // and PowerControl, those properties have more general values
         // because multiple sensors can be stored in the same JSON object.
         std::string sensorNameEs(sensorName);
-        std::replace(sensorNameEs.begin(), sensorNameEs.end(), '_', ' ');
+        std::ranges::replace(sensorNameEs, '_', ' ');
         sensorJson["Name"] = std::move(sensorNameEs);
     }
 
