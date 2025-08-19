@@ -523,8 +523,7 @@ inline void getNetworkData(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                     std::string("/") + protocolName + "/Port"));
         }
     }
-
-} // namespace redfish
+}
 
 inline void afterSetNTP(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                         const boost::system::error_code& ec)
