@@ -1558,32 +1558,6 @@ inline void handleReportPut(App& app, const crow::Request& req,
         },
         service, reportPath, "xyz.openbmc_project.Object.Delete", "Delete");
 }
-
-inline void handleReportDelete(
-    App& app, const crow::Request& req,
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp, std::string_view id)
-{
-    if (!redfish::setUpRedfishRoute(app, req, asyncResp))
-    {
-        return;
-    }
-
-    const std::string reportPath = getDbusReportPath(id);
-
-    dbus::utility::async_method_call(
-        asyncResp,
-        [asyncResp,
-         reportId = std::string(id)](const boost::system::error_code& ec,
-                                     const sdbusplus::message_t& msg) {
-            ErrorVerificator ev(asyncResp->res, ec, msg);
-            if (!ev.verifyId(reportId) || !ev.verify(reportId))
-            {
-                return;
-            }
-            asyncResp->res.result(boost::beast::http::status::no_content);
-        },
-        service, reportPath, "xyz.openbmc_project.Object.Delete", "Delete");
-}
 } // namespace telemetry
 
 inline void afterRetrieveUriToDbusMap(
