@@ -1168,7 +1168,7 @@ inline void getManagerObject(
             afterGetManagerObject(asyncResp, ec, subtree, callback);
         });
 }
-inline void handleManagersInstanceGet(
+inline void handleManagerGet(
     App& app, const crow::Request& req,
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
     const std::string& managerId)
@@ -1369,55 +1369,40 @@ inline void handleManagersInstanceGet(
                      std::bind_front(getManagerData, asyncResp));
     RedfishService::getInstance(app).handleSubRoute(req, asyncResp);
 }
-
-inline void requestRoutesManager(App& app)
+inline void handleManagerPatch(
+    App& app, const crow::Request& req,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& managerId)
 {
-    BMCWEB_ROUTE(app, "/redfish/v1/Managers/<str>/")
-        .privileges(redfish::privileges::getManager)
-        .methods(boost::beast::http::verb::get)(
-            std::bind_front(handleManagersInstanceGet, std::ref(app)));
-
-    BMCWEB_ROUTE(app, "/redfish/v1/Managers/<str>/")
-        .privileges(redfish::privileges::patchManager)
-        .methods(
-            boost::beast::http::verb::
-                patch)([&app](
-                           const crow::Request& req,
-                           const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-                           const std::string& managerId) {
-            asyncResp->res.clearHeader(boost::beast::http::field::allow);
-
-            if (!redfish::setUpRedfishRoute(app, req, asyncResp))
-            {
-                return;
-            }
-            if (!membersResponseGet(asyncResp, managerId, "ManagerCollection"))
-            {
-                return;
-            }
-            asyncResp->res.addHeader(
-                boost::beast::http::field::link,
-                "</redfish/v1/JsonSchemas/Manager/Manager.json>; rel=describedby");
-
-            if (managerId != BMCWEB_REDFISH_MANAGER_URI_NAME)
-            {
-                messages::resourceNotFound(asyncResp->res, "Manager",
-                                           managerId);
-                return;
-            }
-            std::optional<std::string> activeSoftwareImageOdataId;
-            std::optional<std::string> datetime;
-            std::optional<std::string> timeZoneName;
-            std::optional<bool> locationIndicatorActive;
-            std::optional<std::string> vId;
-            std::optional<nlohmann::json::object_t> pidControllers;
-            std::optional<nlohmann::json::object_t> fanControllers;
-            std::optional<nlohmann::json::object_t> fanZones;
-            std::optional<nlohmann::json::object_t> stepwiseControllers;
-            std::optional<std::string> profile;
-            std::optional<std::string> serviceIdentification;
-
-            // clang-format off
+    asyncResp->res.clearHeader(boost::beast::http::field::allow);
+    if (!redfish::setUpRedfishRoute(app, req, asyncResp))
+    {
+        return;
+    }
+    if (!membersResponseGet(asyncResp, managerId, "ManagerCollection"))
+    {
+        return;
+    }
+    asyncResp->res.addHeader(
+        boost::beast::http::field::link,
+        "</redfish/v1/JsonSchemas/Manager/Manager.json>; rel=describedby");
+    if (managerId != BMCWEB_REDFISH_MANAGER_URI_NAME)
+    {
+        messages::resourceNotFound(asyncResp->res, "Manager", managerId);
+        return;
+    }
+    std::optional<std::string> activeSoftwareImageOdataId;
+    std::optional<std::string> datetime;
+    std::optional<std::string> timeZoneName;
+    std::optional<bool> locationIndicatorActive;
+    std::optional<std::string> vId;
+    std::optional<nlohmann::json::object_t> pidControllers;
+    std::optional<nlohmann::json::object_t> fanControllers;
+    std::optional<nlohmann::json::object_t> fanZones;
+    std::optional<nlohmann::json::object_t> stepwiseControllers;
+    std::optional<std::string> profile;
+    std::optional<std::string> serviceIdentification;
+    // clang-format off
         if (!json_util::readJsonPatch(//
         req, asyncResp->res, //
               "DateTime", datetime, //
@@ -1435,40 +1420,49 @@ inline void requestRoutesManager(App& app)
         {
             return;
         }
-            // clang-format on
-            if (vId)
-            {
-                messages::propertyNotWritable(asyncResp->res, "Id");
-                asyncResp->res.result(boost::beast::http::status::bad_request);
-                return;
-            }
+    // clang-format on
+    if (vId)
+    {
+        messages::propertyNotWritable(asyncResp->res, "Id");
+        asyncResp->res.result(boost::beast::http::status::bad_request);
+        return;
+    }
+    if (activeSoftwareImageOdataId)
+    {
+        setActiveFirmwareImage(asyncResp, *activeSoftwareImageOdataId);
+    }
+    if (timeZoneName.has_value())
+    {
+        setTimeZoneName(asyncResp, *timeZoneName);
+    }
+    if (datetime)
+    {
+        setDateTime(asyncResp, *datetime);
+    }
+    if (locationIndicatorActive)
+    {
+        setSystemLocationIndicatorActive(asyncResp, *locationIndicatorActive);
+    }
+    if (serviceIdentification)
+    {
+        manager_utils::setServiceIdentification(asyncResp,
+                                                serviceIdentification.value());
+    }
+    // We are not using the controllers and profile. So, commenting the
+    // SubRout call.
+    // RedfishService::getInstance(app).handleSubRoute(req, asyncResp);
+}
+inline void requestRoutesManager(App& app)
+{
+    BMCWEB_ROUTE(app, "/redfish/v1/Managers/<str>/")
+        .privileges(redfish::privileges::getManager)
+        .methods(boost::beast::http::verb::get)(
+            std::bind_front(handleManagerGet, std::ref(app)));
 
-            if (activeSoftwareImageOdataId)
-            {
-                setActiveFirmwareImage(asyncResp, *activeSoftwareImageOdataId);
-            }
-            if (timeZoneName.has_value())
-            {
-                setTimeZoneName(asyncResp, *timeZoneName);
-            }
-            if (datetime)
-            {
-                setDateTime(asyncResp, *datetime);
-            }
-            if (locationIndicatorActive)
-            {
-                setSystemLocationIndicatorActive(asyncResp,
-                                                 *locationIndicatorActive);
-            }
-            if (serviceIdentification)
-            {
-                manager_utils::setServiceIdentification(
-                    asyncResp, serviceIdentification.value());
-            }
-            // We are not using the controllers and profile. So, commenting the
-            // SubRout call.
-            // RedfishService::getInstance(app).handleSubRoute(req, asyncResp);
-        });
+    BMCWEB_ROUTE(app, "/redfish/v1/Managers/<str>/")
+        .privileges(redfish::privileges::patchManager)
+        .methods(boost::beast::http::verb::patch)(
+            std::bind_front(handleManagerPatch, std::ref(app)));
 
     BMCWEB_ROUTE(app, "/redfish/v1/Managers/<str>/")
         .privileges(redfish::privileges::getManager)
