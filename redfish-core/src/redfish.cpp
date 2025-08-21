@@ -240,13 +240,10 @@ RedfishService::RedfishService(App& app)
         requestRoutesFan(app);
         requestRoutesFanCollection(app);
     }
-    requestRoutesManagerCollection(app);
     requestRoutesManager(app);
     requestRoutesManagerSerialInterface(app);
     requestRoutesSerialConsoleLog(app);
     requestRoutesManagerResetAction(app);
-    requestRoutesManagerResetActionInfo(app);
-    requestRoutesManagerResetToDefaults(app);
     requestRoutesManagerDiagnosticData(app);
 #ifndef ONETREE_EVB_NUVOTON_NPCM845
     requestRoutesBsodjpeg(app);
