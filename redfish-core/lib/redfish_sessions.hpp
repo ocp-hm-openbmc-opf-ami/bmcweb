@@ -625,9 +625,8 @@ inline void handleSessionDelete(
 
         // Unregister session
         crow::connections::systemBus->async_method_call(
-            [asyncResp, sessType, SessId,
-             currentSession = req.session](const boost::system::error_code& ec,
-                                           bool value) {
+            [asyncResp, sessType, SessId, currentSession = req.session](
+                const boost::system::error_code& ec, bool value) {
                 if (ec)
                 {
                     BMCWEB_LOG_DEBUG("Failed to unRegister: {}", ec);
@@ -923,10 +922,10 @@ inline void processAfterSessionCreation(
     if (session->isConfigureSelfOnly)
     {
         asyncResp->res.result(boost::beast::http::status::forbidden);
-        messages::passwordChangeRequired(
-            asyncResp->res,
-            boost::urls::format("/redfish/v1/AccountService/Accounts/{}",
-                                session->username));
+        boost::urls::url url = boost::urls::format(
+            "/redfish/v1/AccountService/Accounts/{}", session->username);
+        messages::addMessageToJsonRoot(asyncResp->res.jsonValue,
+                                       messages::passwordChangeRequired(url));
         return;
     }
     asyncResp->res.result(boost::beast::http::status::created);
