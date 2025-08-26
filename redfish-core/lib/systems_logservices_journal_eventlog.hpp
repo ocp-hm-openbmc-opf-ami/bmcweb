@@ -59,8 +59,10 @@ inline void handleSystemsLogServiceEventLogLogEntryCollection(
         return;
     }
 
-    eventlog_utils::handleRequestSystemsLogServiceEventLogLogEntryCollection(
-        asyncResp, delegatedQuery, eventlog_utils::LogServiceParent::Systems);
+    eventlog_utils::
+        handleSystemsAndManagersLogServiceEventLogLogEntryCollection(
+            asyncResp, delegatedQuery,
+            eventlog_utils::LogServiceParent::Systems);
 }
 
 inline void handleSystemsLogServiceEventLogEntriesGet(
@@ -88,7 +90,8 @@ inline void handleSystemsLogServiceEventLogEntriesGet(
         return;
     }
     asyncResp->res.addHeader("Allow", "GET");
-    eventlog_utils::handleRequestSystemsLogServiceEventLogEntriesGet(
+
+    eventlog_utils::handleSystemsAndManagersLogServiceEventLogEntriesGet(
         asyncResp, param, eventlog_utils::LogServiceParent::Systems);
 }
 
@@ -105,7 +108,8 @@ inline void handleSystemsLogServicesEventLogActionsClearPost(
     {
         return;
     }
-    eventlog_utils::handleRequestSystemsLogServicesEventLogActionsClearPost(
+
+    eventlog_utils::handleSystemsAndManagersLogServicesEventLogActionsClearPost(
         asyncResp);
 }
 
