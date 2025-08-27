@@ -342,21 +342,8 @@ inline void dBusEventLogEntryPatch(
 
 inline void downloadEventLogEntry(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    const std::string& systemName, const std::string& entryID,
-    const std::string& dumpType)
+    const std::string& entryID, const std::string& downloadEntryType)
 {
-    if constexpr (BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM)
-    {
-        // Option currently returns no systems.  TBD
-        messages::resourceNotFound(asyncResp->res, "ComputerSystem",
-                                   systemName);
-        return;
-    }
-    if (!system_utils::validateSystemName(asyncResp, systemName))
-    {
-        return;
-    }
-
     std::string entryPath =
         sdbusplus::message::object_path("/xyz/openbmc_project/logging/entry") /
         entryID;
@@ -364,7 +351,7 @@ inline void downloadEventLogEntry(
     dbus::utility::getProperty<std::map<std::string, std::string>>(
         "xyz.openbmc_project.Logging", entryPath,
         "xyz.openbmc_project.Logging.Entry", "AdditionalData",
-        [asyncResp, dumpType,
+        [asyncResp, downloadEntryType,
          entryID](const boost::system::error_code& ec,
                   const std::map<std::string, std::string>& additionalData) {
             if (ec.value() == EBADR)
@@ -376,7 +363,7 @@ inline void downloadEventLogEntry(
             {
                 BMCWEB_LOG_DEBUG(
                     "Got DBUS response error while getting AdditionalData in {}",
-                    dumpType);
+                    downloadEntryType);
                 return;
             }
             nlohmann::json jsonData = nlohmann::json::object();
@@ -393,10 +380,10 @@ inline void downloadEventLogEntry(
         });
 }
 
-inline void handleDBusEventLogEntryDownloadGet(
-    crow::App& app, const std::string& dumpType, const crow::Request& req,
+inline void handleSystemsDBusEventLogEntryDownloadGet(
+    crow::App& app, const crow::Request& req,
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    const std::string& systemName, const std::string& entryID)
+    const std::string& systemName, const std::string& entryId)
 {
     if (!redfish::setUpRedfishRoute(app, req, asyncResp))
     {
@@ -411,7 +398,19 @@ inline void handleDBusEventLogEntryDownloadGet(
         asyncResp->res.result(boost::beast::http::status::bad_request);
         return;
     }
-    downloadEventLogEntry(asyncResp, systemName, entryID, dumpType);
+    if constexpr (BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM)
+    {
+        // Option currently returns no systems.  TBD
+        messages::resourceNotFound(asyncResp->res, "ComputerSystem",
+                                   systemName);
+        return;
+    }
+    if (!system_utils::validateSystemName(asyncResp, systemName))
+    {
+        return;
+    }
+
+    downloadEventLogEntry(asyncResp, entryId, "System");
 }
 
 inline void requestRoutesDBusEventLogEntryCollection(App& app)
@@ -640,6 +639,6 @@ inline void requestRoutesDBusEventLogEntryDownload(App& app)
         "/redfish/v1/Systems/<str>/LogServices/EventLog/Entries/<str>/attachment/")
         .privileges(redfish::privileges::getLogEntry)
         .methods(boost::beast::http::verb::get)(std::bind_front(
-            handleDBusEventLogEntryDownloadGet, std::ref(app), "System"));
+            handleSystemsDBusEventLogEntryDownloadGet, std::ref(app)));
 }
 } // namespace redfish
