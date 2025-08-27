@@ -54,8 +54,8 @@ inline void handleSystemsDBusEventLogEntryCollection(
     {
         return;
     }
-
-    eventlog_utils::dBusEventLogEntryCollection(asyncResp);
+    eventlog_utils::dBusEventLogEntryCollection(
+        asyncResp, eventlog_utils::LogServiceParent::Systems);
 }
 
 inline void handleSystemsDBusEventLogEntryGet(
@@ -87,7 +87,9 @@ inline void handleSystemsDBusEventLogEntryGet(
     }
 
     asyncResp->res.addHeader("Allow", "GET, PATCH, DELETE");
-    eventlog_utils::dBusEventLogEntryGet(asyncResp, entryId);
+
+    eventlog_utils::dBusEventLogEntryGet(
+        asyncResp, eventlog_utils::LogServiceParent::Systems, entryId);
 }
 
 inline void handleSystemsDBusEventLogEntryPatch(
