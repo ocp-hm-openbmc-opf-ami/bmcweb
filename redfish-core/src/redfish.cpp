@@ -264,7 +264,8 @@ RedfishService::RedfishService(App& app)
     requestRoutesFruCollection(app);
 
     requestRoutesSystemLogServiceCollection(app);
-    requestRoutesEventLogService(app);
+    requestRoutesSystemsEventLogService(app);
+
     requestRoutesSystemsLogServicesPostCode(app);
     // manager SEL for getting IPMI SEL entry
 
