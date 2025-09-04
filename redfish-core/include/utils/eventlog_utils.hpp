@@ -135,7 +135,7 @@ inline void handleSystemsAndManagersEventLogServiceGet(
         return;
     }
 
-    asyncResp->res.jsonValue["@odata.id"] = std::format(
+    asyncResp->res.jsonValue["@odata.id"] = boost::urls::format(
         "/redfish/v1/{}/{}/LogServices/EventLog", collectionStr, memberId);
     asyncResp->res.jsonValue["@odata.type"] =
         json_util::odataType("LogService");
@@ -152,11 +152,11 @@ inline void handleSystemsAndManagersEventLogServiceGet(
     asyncResp->res.jsonValue["DateTimeLocalOffset"] = offsetStr;
 
     asyncResp->res.jsonValue["Entries"]["@odata.id"] =
-        std::format("/redfish/v1/{}/{}/LogServices/EventLog/Entries",
-                    collectionStr, memberId);
+        boost::urls::format("/redfish/v1/{}/{}/LogServices/EventLog/Entries",
+                            collectionStr, memberId);
     asyncResp->res.jsonValue["Actions"]["#LogService.ClearLog"]["target"]
 
-        = std::format(
+        = boost::urls::format(
             "/redfish/v1/{}/{}/LogServices/EventLog/Actions/LogService.ClearLog",
             collectionStr, memberId);
     etag_utils::setEtagOmitDateTimeHandler(asyncResp);
@@ -335,8 +335,8 @@ inline void handleSystemsAndManagersLogServiceEventLogLogEntryCollection(
     asyncResp->res.jsonValue["@odata.type"] =
         json_util::odataType("LogEntryCollection");
     asyncResp->res.jsonValue["@odata.id"] =
-        std::format("/redfish/v1/{}/{}/LogServices/EventLog/Entries",
-                    collectionStr, memberId);
+        boost::urls::format("/redfish/v1/{}/{}/LogServices/EventLog/Entries",
+                            collectionStr, memberId);
     asyncResp->res.jsonValue["Name"] =
         std::format("{} Event Log Entries", logEntryDescriptor);
     asyncResp->res.jsonValue["Description"] =
@@ -798,8 +798,8 @@ inline void dBusEventLogEntryCollection(
     asyncResp->res.jsonValue["@odata.type"] =
         json_util::odataType("LogEntryCollection");
     asyncResp->res.jsonValue["@odata.id"] =
-        std::format("/redfish/v1/{}/{}/LogServices/EventLog/Entries",
-                    collectionStr, memberId);
+        boost::urls::format("/redfish/v1/{}/{}/LogServices/EventLog/Entries",
+                            collectionStr, memberId);
     asyncResp->res.jsonValue["Name"] =
         std::format("{} Event Log Entries", logEntryDescriptor);
     asyncResp->res.jsonValue["Description"] =
