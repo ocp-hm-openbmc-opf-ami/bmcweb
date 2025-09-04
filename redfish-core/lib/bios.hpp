@@ -18,6 +18,7 @@
 #include "system_utils.hpp"
 
 #include <boost/beast/http/verb.hpp>
+#include <boost/url/format.hpp>
 
 #include <format>
 #include <functional>

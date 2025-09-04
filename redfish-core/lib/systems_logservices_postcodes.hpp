@@ -146,7 +146,8 @@ inline void handleSystemsLogServicesPostCodesGet(
         return;
     }
     asyncResp->res.jsonValue["@odata.id"] =
-        std::format("/redfish/v1/Systems/{}/LogServices/PostCodes", systemName);
+        boost::urls::format("/redfish/v1/Systems/{}/LogServices/PostCodes",
+                            systemName);
     asyncResp->res.jsonValue["@odata.type"] =
         json_util::odataType("LogService");
     asyncResp->res.jsonValue["Name"] = "POST Code Log Service";
@@ -155,7 +156,7 @@ inline void handleSystemsLogServicesPostCodesGet(
     asyncResp->res.jsonValue["OverWritePolicy"] =
         log_service::OverWritePolicy::WrapsWhenFull;
     asyncResp->res.jsonValue["MaxNumberOfRecords"] = 150;
-    asyncResp->res.jsonValue["Entries"]["@odata.id"] = std::format(
+    asyncResp->res.jsonValue["Entries"]["@odata.id"] = boost::urls::format(
         "/redfish/v1/Systems/{}/LogServices/PostCodes/Entries", systemName);
 
     auto [dateTime, offsetStr] = redfish::time_utils::getLocalDateTimeOffset();
@@ -622,7 +623,7 @@ inline void handleSystemsLogServicesPostCodesEntriesGet(
 
     asyncResp->res.jsonValue["@odata.type"] =
         "#LogEntryCollection.LogEntryCollection";
-    asyncResp->res.jsonValue["@odata.id"] = std::format(
+    asyncResp->res.jsonValue["@odata.id"] = boost::urls::format(
         "/redfish/v1/Systems/{}/LogServices/PostCodes/Entries", systemName);
     asyncResp->res.jsonValue["Name"] = "BIOS POST Code Log Entries";
     asyncResp->res.jsonValue["Description"] =
