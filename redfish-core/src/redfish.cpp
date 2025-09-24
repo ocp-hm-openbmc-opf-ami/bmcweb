@@ -27,6 +27,7 @@
 #include "log_services.hpp"
 #include "manager_diagnostic_data.hpp"
 #include "manager_logservices_journal.hpp"
+#include "manager_logservices_journal_eventlog.hpp"
 #include "managers.hpp"
 #include "memory.hpp"
 #include "message_registries.hpp"
@@ -264,7 +265,7 @@ RedfishService::RedfishService(App& app)
     requestRoutesFruCollection(app);
 
     requestRoutesSystemsLogServiceCollection(app);
-    requestRoutesSystemsEventLogService(app);
+    requestRoutesManagersLogServiceCollection(app);
 
     requestRoutesSystemsLogServicesPostCode(app);
     // manager SEL for getting IPMI SEL entry
@@ -274,6 +275,30 @@ RedfishService::RedfishService(App& app)
     requestRoutesBMCSELClear(app);
     requestRoutesBMCSELEntry(app);
     requestRoutesBMCSELEntryDownload(app);
+
+    if constexpr (BMCWEB_REDFISH_EVENTLOG_LOCATION == "systems")
+    {
+        requestRoutesSystemsEventLogService(app);
+        if constexpr (BMCWEB_REDFISH_DBUS_LOG)
+        {
+            requestRoutesDBusLogServiceActionsClear(app);
+            requestRoutesDBusEventLogEntryCollection(app);
+            requestRoutesDBusEventLogEntry(app);
+            requestRoutesDBusEventLogEntryDownload(app);
+        }
+        else
+        {
+            requestRoutesJournalEventLogEntryCollection(app);
+            requestRoutesJournalEventLogEntry(app);
+            requestRoutesJournalEventLogClear(app);
+        }
+    }
+
+    if constexpr (BMCWEB_REDFISH_EVENTLOG_LOCATION == "managers")
+    {
+        requestRoutesManagersEventLogService(app);
+        requestRoutesManagersJournalEventLog(app);
+    }
     if constexpr (BMCWEB_REDFISH_DUMP_LOG)
     {
         requestRoutesSystemDumpService(app);
@@ -294,8 +319,6 @@ RedfishService::RedfishService(App& app)
         requestRoutesFaultLogDumpEntry(app);
         requestRoutesFaultLogDumpClear(app);
     }
-
-    requestRoutesManagersLogServiceCollection(app);
 
     if constexpr (BMCWEB_REDFISH_BMC_JOURNAL)
     {
@@ -334,20 +357,6 @@ RedfishService::RedfishService(App& app)
     if constexpr (BMCWEB_VM_NBDPROXY)
     {
         requestNBDVirtualMediaRoutes(app);
-    }
-
-    if constexpr (BMCWEB_REDFISH_DBUS_LOG)
-    {
-        requestRoutesDBusLogServiceActionsClear(app);
-        requestRoutesDBusEventLogEntryCollection(app);
-        requestRoutesDBusEventLogEntry(app);
-        requestRoutesDBusEventLogEntryDownload(app);
-    }
-    else
-    {
-        requestRoutesJournalEventLogEntryCollection(app);
-        requestRoutesJournalEventLogEntry(app);
-        requestRoutesJournalEventLogClear(app);
     }
 
     if constexpr (BMCWEB_REDFISH_HOST_LOGGER)

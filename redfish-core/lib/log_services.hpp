@@ -1167,11 +1167,16 @@ inline void handleSystemsLogServiceCollectionGet(
         "Collection of LogServices for this Computer System";
     nlohmann::json& logServiceArray = asyncResp->res.jsonValue["Members"];
     logServiceArray = nlohmann::json::array();
-    nlohmann::json::object_t eventLog;
-    eventLog["@odata.id"] =
-        std::format("/redfish/v1/Systems/{}/LogServices/EventLog",
-                    BMCWEB_REDFISH_SYSTEM_URI_NAME);
-    logServiceArray.emplace_back(std::move(eventLog));
+
+    if constexpr (BMCWEB_REDFISH_EVENTLOG_LOCATION == "systems" &&
+                  !BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM)
+    {
+        nlohmann::json::object_t eventLog;
+        eventLog["@odata.id"] =
+            std::format("/redfish/v1/Systems/{}/LogServices/EventLog",
+                        BMCWEB_REDFISH_SYSTEM_URI_NAME);
+        logServiceArray.emplace_back(std::move(eventLog));
+    }
 
 #if (defined(ONETREE_MSCCRAID)) || (defined(ONETREE_BRCMRAID))
     nlohmann::json::object_t raid;
@@ -2146,6 +2151,15 @@ inline void handleManagersLogServicesCollectionGet(
         boost::urls::format("/redfish/v1/Managers/{}/LogServices/SEL",
                             BMCWEB_REDFISH_MANAGER_URI_NAME);
     logServiceArray.emplace_back(std::move(sel));
+
+    if constexpr (BMCWEB_REDFISH_EVENTLOG_LOCATION == "managers")
+    {
+        nlohmann::json::object_t eventLog;
+        eventLog["@odata.id"] =
+            boost::urls::format("/redfish/v1/Managers/{}/LogServices/EventLog",
+                                BMCWEB_REDFISH_MANAGER_URI_NAME);
+        logServiceArray.emplace_back(std::move(eventLog));
+    }
     asyncResp->res.jsonValue["Members@odata.count"] = logServiceArray.size();
 
     if constexpr (BMCWEB_REDFISH_DUMP_LOG)
@@ -2218,6 +2232,25 @@ inline void handleSystemsEventLogServiceGet(
     }
     eventlog_utils::handleSystemsAndManagersEventLogServiceGet(
         asyncResp, eventlog_utils::LogServiceParent::Systems);
+}
+
+inline void handleManagersEventLogServiceGet(
+
+    crow::App& app, const crow::Request& req,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& managerId)
+{
+    if (!redfish::setUpRedfishRoute(app, req, asyncResp))
+    {
+        return;
+    }
+    if (managerId != BMCWEB_REDFISH_MANAGER_URI_NAME)
+    {
+        messages::resourceNotFound(asyncResp->res, "Manager", managerId);
+        return;
+    }
+    eventlog_utils::handleSystemsAndManagersEventLogServiceGet(
+        asyncResp, eventlog_utils::LogServiceParent::Managers);
 }
 
 inline void getDumpServiceInfo(
@@ -4551,4 +4584,11 @@ inline void requestRoutesSystemsEventLogService(App& app)
             std::bind_front(handleSystemsEventLogServiceGet, std::ref(app)));
 }
 
+inline void requestRoutesManagersEventLogService(App& app)
+{
+    BMCWEB_ROUTE(app, "/redfish/v1/Managers/<str>/LogServices/EventLog/")
+        .privileges(redfish::privileges::getLogService)
+        .methods(boost::beast::http::verb::get)(
+            std::bind_front(handleManagersEventLogServiceGet, std::ref(app)));
+}
 } // namespace redfish
