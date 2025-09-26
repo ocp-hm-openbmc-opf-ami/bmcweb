@@ -238,7 +238,6 @@ RedfishService::RedfishService(App& app)
         requestRoutesThermalMetrics(app);
         requestRoutesThermalSubsystem(app);
         requestRoutesFan(app);
-        requestRoutesFanCollection(app);
     }
     requestRoutesManager(app);
     requestRoutesManagerSerialInterface(app);
