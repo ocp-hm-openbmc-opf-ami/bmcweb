@@ -73,6 +73,7 @@ inline void handleServiceRootGetImpl(
 #ifndef ONETREE_PSM
     asyncResp->res.jsonValue["Systems"]["@odata.id"] = "/redfish/v1/Systems";
 #endif
+    asyncResp->res.jsonValue["Fabrics"]["@odata.id"] = "/redfish/v1/Fabrics";
     asyncResp->res.jsonValue["Registries"]["@odata.id"] =
         "/redfish/v1/Registries";
     asyncResp->res.jsonValue["UpdateService"]["@odata.id"] =
