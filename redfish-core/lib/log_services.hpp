@@ -1266,27 +1266,6 @@ inline void requestRoutesSystemLogServiceCollection(App& app)
         });
 }
 
-inline void requestRoutesSystemsEventLogService(App& app)
-{
-    BMCWEB_ROUTE(app, "/redfish/v1/Systems/<str>/LogServices/EventLog/")
-        .privileges(redfish::privileges::getLogService)
-        .methods(boost::beast::http::verb::get)(
-            [&app](const crow::Request& req,
-                   const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-                   const std::string& systemName) {
-                if (!redfish::setUpRedfishRoute(app, req, asyncResp))
-                {
-                    return;
-                }
-                if (!system_utils::validateSystemName(asyncResp, systemName))
-                {
-                    return;
-                }
-                eventlog_utils::handleSystemsAndManagersEventLogServiceGet(
-                    asyncResp, eventlog_utils::LogServiceParent::Systems);
-            });
-}
-
 inline LogParseError fillMessageEntry(const std::string& logEntry,
                                       std::string& messageID, std::string& msg)
 {
@@ -2229,6 +2208,29 @@ inline void handleBMCLogServicesCollectionGet(
                     logServiceArrayLocal.size();
             });
     }
+}
+
+inline void handleSystemsEventLogServiceGet(
+    crow::App& app, const crow::Request& req,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& systemName)
+{
+    if (!redfish::setUpRedfishRoute(app, req, asyncResp))
+    {
+        return;
+    }
+    if constexpr (BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM)
+    {
+        messages::resourceNotFound(asyncResp->res, "ComputerSystem",
+                                   systemName);
+        return;
+    }
+    if (!system_utils::validateSystemName(asyncResp, systemName))
+    {
+        return;
+    }
+    eventlog_utils::handleSystemsAndManagersEventLogServiceGet(
+        asyncResp, eventlog_utils::LogServiceParent::Systems);
 }
 
 inline void requestRoutesBMCLogServiceCollection(App& app)
@@ -4542,4 +4544,13 @@ inline void requestRoutesSystemRsyslog(App& app)
         .methods(boost::beast::http::verb::patch)(
             std::bind_front(handleSyslogCertificatePatch, std::ref(app)));
 }
+
+inline void requestRoutesSystemsEventLogService(App& app)
+{
+    BMCWEB_ROUTE(app, "/redfish/v1/Systems/<str>/LogServices/EventLog/")
+        .privileges(redfish::privileges::getLogService)
+        .methods(boost::beast::http::verb::get)(
+            std::bind_front(handleSystemsEventLogServiceGet, std::ref(app)));
+}
+
 } // namespace redfish
