@@ -263,7 +263,7 @@ RedfishService::RedfishService(App& app)
     requestRoutesFru(app);
     requestRoutesFruCollection(app);
 
-    requestRoutesSystemLogServiceCollection(app);
+    requestRoutesSystemsLogServiceCollection(app);
     requestRoutesSystemsEventLogService(app);
 
     requestRoutesSystemsLogServicesPostCode(app);
@@ -295,7 +295,7 @@ RedfishService::RedfishService(App& app)
         requestRoutesFaultLogDumpClear(app);
     }
 
-    requestRoutesBMCLogServiceCollection(app);
+    requestRoutesManagersLogServiceCollection(app);
 
     if constexpr (BMCWEB_REDFISH_BMC_JOURNAL)
     {
