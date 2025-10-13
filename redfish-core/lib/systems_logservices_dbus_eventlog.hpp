@@ -39,6 +39,7 @@
 #include <algorithm>
 #include <format>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -380,6 +381,160 @@ inline void downloadEventLogEntry(
         });
 }
 
+inline void handleSystemsDBusEventLogEntryCollection(
+    crow::App& app, const crow::Request& req,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& systemName)
+{
+    if (!redfish::setUpRedfishRoute(app, req, asyncResp))
+    {
+        return;
+    }
+    if constexpr (BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM)
+    {
+        // Option currently returns no systems.  TBD
+        messages::resourceNotFound(asyncResp->res, "ComputerSystem",
+                                   systemName);
+        return;
+    }
+    if (!system_utils::validateSystemName(asyncResp, systemName))
+    {
+        return;
+    }
+    dBusEventLogEntryCollection(asyncResp);
+}
+
+inline void handleSystemsDBusEventLogEntryGet(
+    crow::App& app, const crow::Request& req,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& systemName, const std::string& entryId)
+{
+    asyncResp->res.clearHeader(boost::beast::http::field::allow);
+
+    if (!redfish::setUpRedfishRoute(app, req, asyncResp))
+    {
+        return;
+    }
+    if constexpr (BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM)
+    {
+        // Option currently returns no systems.  TBD
+        messages::resourceNotFound(asyncResp->res, "ComputerSystem",
+                                   systemName);
+        return;
+    }
+    if (!system_utils::validateSystemName(asyncResp, systemName))
+    {
+        return;
+    }
+
+    if (!membersResponseGet(asyncResp, entryId, "LogEntryCollection"))
+    {
+        return;
+    }
+
+    asyncResp->res.addHeader("Allow", "GET, PATCH, DELETE");
+    dBusEventLogEntryGet(asyncResp, entryId);
+}
+
+inline void handleSystemsDBusEventLogEntryPatch(
+    crow::App& app, const crow::Request& req,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& systemName, const std::string& entryId)
+{
+    asyncResp->res.clearHeader(boost::beast::http::field::allow);
+
+    if (!redfish::setUpRedfishRoute(app, req, asyncResp))
+    {
+        return;
+    }
+    if constexpr (BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM)
+    {
+        // Option currently returns no systems.  TBD
+        messages::resourceNotFound(asyncResp->res, "ComputerSystem",
+                                   systemName);
+        return;
+    }
+    if (!system_utils::validateSystemName(asyncResp, systemName))
+    {
+        return;
+    }
+
+    if (!membersResponseGet(asyncResp, entryId, "LogEntryCollection"))
+    {
+        return;
+    }
+
+    dbus::utility::getAllProperties(
+        "xyz.openbmc_project.Logging",
+        "/xyz/openbmc_project/logging/entry/" + entryId, "",
+        [asyncResp, entryId,
+         reqCopy = std::make_shared<crow::Request>(req.copy())](
+            const boost::system::error_code& ec,
+            [[maybe_unused]] const dbus::utility::DBusPropertiesMap& resp) {
+            if (ec.value() == EBADR)
+            {
+                messages::resourceNotFound(asyncResp->res, "EventLogEntry",
+                                           entryId);
+                return;
+            }
+            dBusEventLogEntryPatch(*reqCopy, asyncResp, entryId);
+        });
+}
+
+inline void handleSystemsDBusEventLogEntryDelete(
+    crow::App& app, const crow::Request& req,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& systemName, const std::string& entryId)
+{
+    asyncResp->res.clearHeader(boost::beast::http::field::allow);
+
+    if (!redfish::setUpRedfishRoute(app, req, asyncResp))
+    {
+        return;
+    }
+    if constexpr (BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM)
+    {
+        // Option currently returns no systems.  TBD
+        messages::resourceNotFound(asyncResp->res, "ComputerSystem",
+                                   systemName);
+        return;
+    }
+    if (!system_utils::validateSystemName(asyncResp, systemName))
+    {
+        return;
+    }
+
+    if (!membersResponseGet(asyncResp, entryId, "LogEntryCollection"))
+    {
+        return;
+    }
+
+    dBusEntryDelete(asyncResp, "default", entryId);
+}
+
+inline void handleSystemsDBusLogServiceActionsClear(
+    crow::App& app, const crow::Request& req,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& systemName)
+{
+    if (!redfish::setUpRedfishRoute(app, req, asyncResp))
+    {
+        return;
+    }
+    if constexpr (BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM)
+    {
+        // Option currently returns no systems.  TBD
+        messages::resourceNotFound(asyncResp->res, "ComputerSystem",
+                                   systemName);
+        return;
+    }
+    if (!system_utils::validateSystemName(asyncResp, systemName))
+    {
+        return;
+    }
+    dBusEntryDelete(asyncResp, "default", "0");
+}
+
 inline void handleSystemsDBusEventLogEntryDownloadGet(
     crow::App& app, const crow::Request& req,
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
@@ -417,27 +572,8 @@ inline void requestRoutesDBusEventLogEntryCollection(App& app)
 {
     BMCWEB_ROUTE(app, "/redfish/v1/Systems/<str>/LogServices/EventLog/Entries/")
         .privileges(redfish::privileges::getLogEntryCollection)
-        .methods(boost::beast::http::verb::get)(
-            [&app](const crow::Request& req,
-                   const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-                   const std::string& systemName) {
-                if (!redfish::setUpRedfishRoute(app, req, asyncResp))
-                {
-                    return;
-                }
-                if constexpr (BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM)
-                {
-                    // Option currently returns no systems.  TBD
-                    messages::resourceNotFound(asyncResp->res, "ComputerSystem",
-                                               systemName);
-                    return;
-                }
-                if (!system_utils::validateSystemName(asyncResp, systemName))
-                {
-                    return;
-                }
-                dBusEventLogEntryCollection(asyncResp);
-            });
+        .methods(boost::beast::http::verb::get)(std::bind_front(
+            handleSystemsDBusEventLogEntryCollection, std::ref(app)));
 }
 
 inline void requestRoutesDBusEventLogEntry(App& app)
@@ -446,114 +582,21 @@ inline void requestRoutesDBusEventLogEntry(App& app)
         app, "/redfish/v1/Systems/<str>/LogServices/EventLog/Entries/<str>/")
         .privileges(redfish::privileges::getLogEntry)
         .methods(boost::beast::http::verb::get)(
-            [&app](const crow::Request& req,
-                   const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-                   const std::string& systemName, const std::string& entryId) {
-                asyncResp->res.clearHeader(boost::beast::http::field::allow);
-
-                if (!redfish::setUpRedfishRoute(app, req, asyncResp))
-                {
-                    return;
-                }
-                if constexpr (BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM)
-                {
-                    // Option currently returns no systems.  TBD
-                    messages::resourceNotFound(asyncResp->res, "ComputerSystem",
-                                               systemName);
-                    return;
-                }
-                if (!system_utils::validateSystemName(asyncResp, systemName))
-                {
-                    return;
-                }
-                if (!membersResponseGet(asyncResp, entryId,
-                                        "LogEntryCollection"))
-                {
-                    return;
-                }
-                asyncResp->res.addHeader("Allow", "GET, PATCH, DELETE");
-                dBusEventLogEntryGet(asyncResp, entryId);
-            });
+            std::bind_front(handleSystemsDBusEventLogEntryGet, std::ref(app)));
 
     BMCWEB_ROUTE(
         app, "/redfish/v1/Systems/<str>/LogServices/EventLog/Entries/<str>/")
         .privileges(redfish::privileges::patchLogEntry)
-        .methods(boost::beast::http::verb::patch)(
-            [&app](const crow::Request& req,
-                   const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-                   const std::string& systemName, const std::string& entryId) {
-                asyncResp->res.clearHeader(boost::beast::http::field::allow);
-
-                if (!redfish::setUpRedfishRoute(app, req, asyncResp))
-                {
-                    return;
-                }
-                if constexpr (BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM)
-                {
-                    // Option currently returns no systems.  TBD
-                    messages::resourceNotFound(asyncResp->res, "ComputerSystem",
-                                               systemName);
-                    return;
-                }
-                if (!system_utils::validateSystemName(asyncResp, systemName))
-                {
-                    return;
-                }
-                if (!membersResponseGet(asyncResp, entryId,
-                                        "LogEntryCollection"))
-                {
-                    return;
-                }
-                dbus::utility::getAllProperties(
-                    "xyz.openbmc_project.Logging",
-                    "/xyz/openbmc_project/logging/entry/" + entryId, "",
-                    [asyncResp, entryId,
-                     reqCopy = std::make_shared<crow::Request>(req.copy())](
-                        const boost::system::error_code& ec,
-                        [[maybe_unused]] const dbus::utility::DBusPropertiesMap&
-                            resp) {
-                        if (ec.value() == EBADR)
-                        {
-                            messages::resourceNotFound(
-                                asyncResp->res, "EventLogEntry", entryId);
-                            return;
-                        }
-                        dBusEventLogEntryPatch(*reqCopy, asyncResp, entryId);
-                    });
-            });
+        .methods(boost::beast::http::verb::patch)(std::bind_front(
+            handleSystemsDBusEventLogEntryPatch, std::ref(app)));
 
     BMCWEB_ROUTE(
         app, "/redfish/v1/Systems/<str>/LogServices/EventLog/Entries/<str>/")
         .privileges(
             redfish::privileges::
                 deleteLogEntrySubOverComputerSystemLogServiceCollectionLogServiceLogEntryCollection)
-        .methods(boost::beast::http::verb::delete_)(
-            [&app](const crow::Request& req,
-                   const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-                   const std::string& systemName, const std::string& param) {
-                asyncResp->res.clearHeader(boost::beast::http::field::allow);
-
-                if (!redfish::setUpRedfishRoute(app, req, asyncResp))
-                {
-                    return;
-                }
-                if constexpr (BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM)
-                {
-                    // Option currently returns no systems.  TBD
-                    messages::resourceNotFound(asyncResp->res, "ComputerSystem",
-                                               systemName);
-                    return;
-                }
-                if (!system_utils::validateSystemName(asyncResp, systemName))
-                {
-                    return;
-                }
-                if (!membersResponseGet(asyncResp, param, "LogEntryCollection"))
-                {
-                    return;
-                }
-                dBusEntryDelete(asyncResp, "default", param);
-            });
+        .methods(boost::beast::http::verb::delete_)(std::bind_front(
+            handleSystemsDBusEventLogEntryDelete, std::ref(app)));
 
     BMCWEB_ROUTE(
         app, "/redfish/v1/Systems/<str>/LogServices/EventLog/Entries/<str>/")
@@ -609,27 +652,8 @@ inline void requestRoutesDBusLogServiceActionsClear(App& app)
         "/redfish/v1/Systems/<str>/LogServices/EventLog/Actions/LogService.ClearLog/")
         .privileges(redfish::privileges::
                         postLogServiceSubOverComputerSystemLogServiceCollection)
-        .methods(boost::beast::http::verb::post)(
-            [&app](const crow::Request& req,
-                   const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-                   const std::string& systemName) {
-                if (!redfish::setUpRedfishRoute(app, req, asyncResp))
-                {
-                    return;
-                }
-                if constexpr (BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM)
-                {
-                    // Option currently returns no systems.  TBD
-                    messages::resourceNotFound(asyncResp->res, "ComputerSystem",
-                                               systemName);
-                    return;
-                }
-                if (!system_utils::validateSystemName(asyncResp, systemName))
-                {
-                    return;
-                }
-                dBusEntryDelete(asyncResp, "default", "0");
-            });
+        .methods(boost::beast::http::verb::post)(std::bind_front(
+            handleSystemsDBusLogServiceActionsClear, std::ref(app)));
 }
 
 inline void requestRoutesDBusEventLogEntryDownload(App& app)
