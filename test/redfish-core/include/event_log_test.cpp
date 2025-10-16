@@ -136,7 +136,8 @@ TEST(RedfishEventLog, FormatEventLogEntrySuccess)
 
     nlohmann::json::object_t logEntryJson;
     status = formatEventLogEntry(eventId, logEntryID, messageID, messageArgs,
-                                 timestamp, customText, logEntryJson);
+                                 timestamp, customText, "", "", "OpenBMC",
+                                 logEntryJson);
 
     ASSERT_EQ(status, 0);
 
@@ -147,7 +148,7 @@ TEST(RedfishEventLog, FormatEventLogEntrySuccess)
     ASSERT_EQ(logEntryJson["Message"], "Power supply PSU 1 fan FAN 2 failed.");
 
     ASSERT_TRUE(logEntryJson.contains("MessageId"));
-    ASSERT_EQ(logEntryJson["MessageId"], "OpenBMC.0.1.PowerSupplyFanFailed");
+    ASSERT_EQ(logEntryJson["MessageId"], "OpenBMC.0.5.PowerSupplyFanFailed");
 
     ASSERT_TRUE(logEntryJson.contains("MessageArgs"));
     ASSERT_EQ(logEntryJson["MessageArgs"].size(), 2);
@@ -174,8 +175,9 @@ TEST(RedfishEventLog, FormatEventLogEntryFail)
     std::string customText;
 
     nlohmann::json::object_t logEntryJson;
-    status = formatEventLogEntry(eventId, logEntryID, messageID, messageArgs,
-                                 timestamp, customText, logEntryJson);
+    status =
+        formatEventLogEntry(eventId, logEntryID, messageID, messageArgs,
+                            timestamp, customText, "", "", "", logEntryJson);
 
     ASSERT_EQ(status, -1);
 }

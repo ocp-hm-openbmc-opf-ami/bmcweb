@@ -14,7 +14,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
+#include <format>
 #include <iomanip>
+#include <optional>
 #include <span>
 #include <sstream>
 #include <string>
@@ -150,40 +152,39 @@ int getEventLogParams(const std::string& logEntry, std::string& timestamp,
     return 0;
 }
 
-inline std::string removeSpaces(const std::string& input)
-{
-    std::string output;
-    std::copy_if(input.begin(), input.end(), std::back_inserter(output),
-                 [](char c) { return !std::isspace(c); });
-    return output;
-}
-
 int formatEventLogEntry(
     uint64_t eventId, const std::string& logEntryID,
     const std::string& messageID, const std::span<std::string_view> messageArgs,
     std::string timestamp, const std::string& customText,
     const std::string& origin, const std::string& memberId,
-    const std::string& registryName, nlohmann::json::object_t& logEntryJson)
+    [[maybe_unused]] const std::string& registryName,
+    nlohmann::json::object_t& logEntryJson)
 {
-    // Get the MessageRegistry Version
-    const registries::Header* header = nullptr;
-    std::string registryVersion;
-    if (registryName == "OpenBMC")
+    std::optional<registries::MessageId> msgComponents =
+        registries::getMessageComponents(messageID);
+    if (msgComponents == std::nullopt)
     {
-        header = &registries::Openbmc::header;
-        registryVersion = std::format(
-            "{}.{}.{}.{}", header->registryPrefix, header->versionMajor,
-            header->versionMinor, header->versionPatch);
+        BMCWEB_LOG_DEBUG("Could not get Message components");
+        return -1;
     }
 
-    // Get the Message from the MessageRegistry
-    const registries::Message* message = registries::formatMessage(messageID);
+    std::optional<registries::RegistryEntryRef> registry =
+        registries::getRegistryFromPrefix(msgComponents->registryName);
+    if (!registry)
+    {
+        BMCWEB_LOG_DEBUG("Could not get registry from prefix");
+        return -1;
+    }
+
+    // Get the Message from the MessageKey and RegistryEntries
+    const registries::Message* message = registries::getMessageFromRegistry(
+        msgComponents->messageKey, registry->get().entries);
 
     if (message == nullptr)
     {
         BMCWEB_LOG_DEBUG(
-            "{}: could not find messageID '{}' for log entry {} in registry",
-            __func__, messageID, logEntryID);
+            "Could not find MessageKey '{}' for log entry {} in registry",
+            msgComponents->messageKey, logEntryID);
         return -1;
     }
 
@@ -191,8 +192,7 @@ int formatEventLogEntry(
         redfish::registries::fillMessageArgs(messageArgs, message->message);
     if (msg.empty())
     {
-        BMCWEB_LOG_DEBUG("{}: message is empty after filling fillMessageArgs",
-                         __func__);
+        BMCWEB_LOG_DEBUG("Message is empty after filling fillMessageArgs");
         return -1;
     }
 
@@ -206,13 +206,17 @@ int formatEventLogEntry(
         timestamp.erase(dot, plus - dot);
     }
 
+    const unsigned int& versionMajor = registry->get().header.versionMajor;
+    const unsigned int& versionMinor = registry->get().header.versionMinor;
     nlohmann::json originMsg;
     // Fill in the log entry with the gathered data
     logEntryJson["EventId"] = std::to_string(eventId);
 
     logEntryJson["Severity"] = message->messageSeverity;
     logEntryJson["Message"] = std::move(msg);
-    logEntryJson["MessageId"] = registryVersion + "." + removeSpaces(messageID);
+    logEntryJson["MessageId"] =
+        std::format("{}.{}.{}.{}", msgComponents->registryName, versionMajor,
+                    versionMinor, msgComponents->messageKey);
     logEntryJson["MessageArgs"] = messageArgs;
     logEntryJson["EventTimestamp"] = std::move(timestamp);
     logEntryJson["Context"] = customText;

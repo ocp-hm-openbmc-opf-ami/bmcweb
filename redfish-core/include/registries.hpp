@@ -46,6 +46,15 @@ struct Message
     std::array<const char*, 6> paramTypes;
     const char* resolution;
 };
+
+struct MessageId
+{
+    std::string registryName;
+    std::string majorVersion;
+    std::string minorVersion;
+    std::string messageKey;
+};
+
 using MessageEntry = std::pair<const char*, const Message>;
 using MessageEntries = std::span<const MessageEntry>;
 
@@ -140,5 +149,6 @@ const Message* getMessageFromRegistry(const std::string& messageKey,
                                       std::span<const MessageEntry> registry);
 
 const Message* formatMessage(std::string messageID);
+std::optional<MessageId> getMessageComponents(std::string_view message);
 
 } // namespace redfish::registries
