@@ -3348,7 +3348,8 @@ inline void handleComputerSystemCollectionGet(
     asyncResp->res.jsonValue["@odata.id"] = "/redfish/v1/Systems";
     asyncResp->res.jsonValue["Name"] = "Computer System Collection";
     asyncResp->res.jsonValue["Description"] = "Collection of Computer Systems";
-    getSystemCollectionMembers(asyncResp);
+
+    systems_utils::getSystemCollectionMembers(asyncResp);
 }
 
 const PropertyValue getHostTransitionTimeOut(

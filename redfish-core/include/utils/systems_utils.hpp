@@ -27,6 +27,9 @@
 namespace redfish
 {
 
+namespace systems_utils
+{
+
 inline void handleSystemCollectionMembers(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
     const boost::system::error_code& ec,
@@ -318,4 +321,5 @@ inline std::string getChassisStateServiceName(
 
     return chassisStateService;
 }
+} // namespace systems_utils
 } // namespace redfish
