@@ -60,6 +60,8 @@
 #include "sensors.hpp"
 #include "service_root.hpp"
 #include "storage.hpp"
+#include "storage_chassis.hpp"
+#include "storage_controller.hpp"
 #include "switch_port.hpp"
 #include "systems.hpp"
 #include "systems_logservices_dbus_eventlog.hpp"
@@ -257,14 +259,13 @@ RedfishService::RedfishService(App& app)
     requestRoutesChassisResetAction(app);
     requestRoutesChassisResetActionInfo(app);
     requestRoutesChassisNetworkAdapter(app);
-    requestRoutesChassisDrive(app);
-    requestRoutesChassisDriveName(app);
 #if (!defined(ONETREE_RM))
     requestRoutesUpdateService(app);
 #endif
-    // requestRoutesStorageCollection(app);
     // requestRoutesStorage(app);
 
+    // requestRoutesStorageController(app);
+    requestRoutesChassisDrive(app);
     requestRoutesCable(app);
     requestRoutesCableCollection(app);
     requestRoutesFabrics(app);
