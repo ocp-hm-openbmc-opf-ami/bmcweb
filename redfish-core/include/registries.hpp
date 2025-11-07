@@ -94,21 +94,9 @@ inline nlohmann::json::object_t getLogFromRegistry(
     {
         jArgs.push_back(arg);
     }
-
-    std::string msgId;
-    if (BMCWEB_REDFISH_USE_3_DIGIT_MESSAGEID)
-    {
-        msgId = std::format("{}.{}.{}.{}.{}", header.registryPrefix,
-                            header.versionMajor, header.versionMinor,
-                            header.versionPatch, entry.first);
-    }
-    else
-    {
-        msgId =
-            std::format("{}.{}.{}.{}", header.registryPrefix,
-                        header.versionMajor, header.versionMinor, entry.first);
-    }
-
+    std::string msgId =
+        std::format("{}.{}.{}.{}", header.registryPrefix, header.versionMajor,
+                    header.versionMinor, entry.first);
     nlohmann::json::object_t response;
     response["@odata.type"] = json_util::odataType("Message");
     response["MessageId"] = std::move(msgId);

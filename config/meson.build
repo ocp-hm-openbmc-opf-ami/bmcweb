@@ -34,7 +34,6 @@ feature_options = [
     'redfish-oem-manager-fan-data',
     'redfish-provisioning-feature',
     'redfish-updateservice-use-dbus',
-    'redfish-use-3-digit-messageid',
     'rest',
     'session-auth',
     'static-hosting',
