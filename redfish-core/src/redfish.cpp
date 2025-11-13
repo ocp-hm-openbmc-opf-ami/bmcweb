@@ -318,7 +318,6 @@ RedfishService::RedfishService(App& app)
     requestRoutesProcessor(app);
     requestRoutesOperatingConfigCollection(app);
     requestRoutesOperatingConfig(app);
-    requestRoutesMemoryCollection(app);
     requestRoutesMemory(app);
 
 #ifndef ONETREE_PSM
