@@ -106,8 +106,8 @@ inline void doThermalSubsystemCollection(
     if (chassisId != "Cpld" && chassisId != "CDU" &&
         chassisId != "PowerShelf" && chassisId != "Rack")
     {
-        getFanPaths(asyncResp, *validChassisPath,
-                    std::bind_front(getFanRedundancy, asyncResp, chassisId));
+        fan_utils::getFanPaths(asyncResp, *validChassisPath,
+                               std::bind_front(getFanRedundancy, asyncResp, chassisId));
     }
 }
 
