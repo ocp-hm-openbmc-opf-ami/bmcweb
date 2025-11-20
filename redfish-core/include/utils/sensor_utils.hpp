@@ -527,58 +527,17 @@ inline sensor::ImplementationType dBusSensorImplementationToRedfish(
 
     return sensor::ImplementationType::Invalid;
 }
-/**
- * @brief Builds a json sensor representation of a sensor.
- * @param sensorName  The name of the sensor to be built
- * @param sensorType  The type (temperature, fan_tach, etc) of the sensor to
- * build
- * @param chassisSubNode The subnode (thermal, sensor, etc) of the sensor
- * @param propertiesDict A dictionary of the properties to build the sensor
- * from.
- * @param sensorJson  The json object to fill
- * @param inventoryItem D-Bus inventory item associated with the sensor.  Will
- * be nullptr if no associated inventory item was found.
- */
-inline void objectPropertiesToJson(
-    std::string_view sensorName, std::string_view sensorType,
-    ChassisSubNode chassisSubNode,
+
+inline void fillSensorStatus(
     const dbus::utility::DBusPropertiesMap& propertiesDict,
     nlohmann::json& sensorJson, InventoryItem* inventoryItem)
 {
-    if (chassisSubNode == ChassisSubNode::sensorsNode)
-    {
-        std::string subNodeEscaped =
-            redfish::sensor_utils::getSensorId(sensorName, sensorType);
-        // For sensors in SensorCollection we set Id instead of MemberId,
-        // including power sensors.
-        sensorJson["Id"] = std::move(subNodeEscaped);
-
-        std::string sensorNameEs(sensorName);
-        std::replace(sensorNameEs.begin(), sensorNameEs.end(), '_', ' ');
-        sensorJson["Name"] = std::move(sensorNameEs);
-    }
-    else if (sensorType != "power")
-    {
-        // Set MemberId and Name for non-power sensors.  For PowerSupplies and
-        // PowerControl, those properties have more general values because
-        // multiple sensors can be stored in the same JSON object.
-        std::string sensorNameEs(sensorName);
-        std::replace(sensorNameEs.begin(), sensorNameEs.end(), '_', ' ');
-        sensorJson["Name"] = std::move(sensorNameEs);
-    }
-
     const bool* checkAvailable = nullptr;
     bool available = true;
-    std::optional<std::string> readingBasis;
-    std::optional<std::string> implementation;
-    std::optional<Statistics> statistics;
-    std::optional<ReadingParameters> readingParameters;
 
     const bool success = sdbusplus::unpackPropertiesNoThrow(
         dbus_utils::UnpackErrorPrinter(), propertiesDict, "Available",
-        checkAvailable, "ReadingBasis", readingBasis, "Implementation",
-        implementation, "Readings", statistics, "ReadingParameters",
-        readingParameters);
+        checkAvailable);
     if (!success)
     {
         messages::internalError();
@@ -591,111 +550,153 @@ inline void objectPropertiesToJson(
     sensorJson["Status"]["State"] = getState(inventoryItem, available);
     sensorJson["Status"]["Health"] =
         getHealth(sensorJson, propertiesDict, inventoryItem);
+}
 
-    // Parameter to set to override the type we get from dbus, and force it to
-    // int, regardless of what is available.  This is used for schemas like fan,
-    // that require integers, not floats.
-    bool forceToInt = false;
+inline void fillSensorIdentity(
+    std::string_view sensorName, std::string_view sensorType,
+    const dbus::utility::DBusPropertiesMap& propertiesDict,
+    nlohmann::json& sensorJson)
+{
+    std::string subNodeEscaped = getSensorId(sensorName, sensorType);
+    // For sensors in SensorCollection we set Id instead of MemberId,
+    // including power sensors.
+    sensorJson["Id"] = std::move(subNodeEscaped);
 
-    nlohmann::json::json_pointer unit("/Reading");
-    if (chassisSubNode == ChassisSubNode::sensorsNode)
+    std::string sensorNameEs(sensorName);
+    std::replace(sensorNameEs.begin(), sensorNameEs.end(), '_', ' ');
+    sensorJson["Name"] = std::move(sensorNameEs);
+    sensorJson["Description"] = std::string(sensorName) + " Sensor";
+    sensorJson["@odata.type"] = json_util::odataType("Sensor");
+
+    sensor::ReadingType readingType = sensors::toReadingType(sensorType);
+    if (readingType == sensor::ReadingType::Invalid)
     {
-        sensorJson["@odata.type"] = json_util::odataType("Sensor");
-        sensorJson["Description"] = std::string(sensorName) + " Sensor";
-
-        sensor::ReadingType readingType = sensors::toReadingType(sensorType);
-        if (readingType == sensor::ReadingType::Invalid)
-        {
-            BMCWEB_LOG_ERROR("Redfish cannot map reading type for {}",
-                             sensorType);
-        }
-        else
-        {
-            sensorJson["ReadingType"] = readingType;
-            if (readingType == sensor::ReadingType::Temperature)
-            {
-                if (sensorName.find("CPU") != std::string::npos)
-                {
-                    sensorJson["PhysicalContext"] = "CPU";
-                }
-                else if (sensorName.find("Inlet") != std::string::npos)
-                {
-                    sensorJson["PhysicalContext"] = "Intake";
-                }
-                else if (sensorName.find("HSBP") != std::string::npos)
-                {
-                    sensorJson["PhysicalContext"] = "Backplane";
-                }
-                else
-                {
-                    sensorJson["PhysicalContext"] = "SystemBoard";
-                }
-            }
-        }
-
-        std::string_view readingUnits = sensors::toReadingUnits(sensorType);
-        if (readingUnits.empty())
-        {
-            BMCWEB_LOG_ERROR("Redfish cannot map reading unit for {}",
-                             sensorType);
-        }
-        else
-        {
-            sensorJson["ReadingUnits"] = readingUnits;
-        }
-
-        if (readingBasis.has_value())
-        {
-            sensor::ReadingBasisType readingBasisOpt =
-                dBusSensorReadingBasisToRedfish(*readingBasis);
-            if (readingBasisOpt != sensor::ReadingBasisType::Invalid)
-            {
-                sensorJson["ReadingBasis"] = readingBasisOpt;
-            }
-        }
-
-        if (implementation.has_value())
-        {
-            sensor::ImplementationType implementationOpt =
-                dBusSensorImplementationToRedfish(*implementation);
-            if (implementationOpt != sensor::ImplementationType::Invalid)
-            {
-                sensorJson["Implementation"] = implementationOpt;
-            }
-        }
-
-        updateSensorStatistics(sensorJson, statistics, readingParameters);
+        BMCWEB_LOG_ERROR("Redfish cannot map reading type for {}", sensorType);
     }
-    else if (sensorType == "temperature")
+    else
+    {
+        sensorJson["ReadingType"] = readingType;
+        if (readingType == sensor::ReadingType::Temperature)
+        {
+            if (sensorName.find("CPU") != std::string::npos)
+            {
+                sensorJson["PhysicalContext"] = "CPU";
+            }
+            else if (sensorName.find("Inlet") != std::string::npos)
+            {
+                sensorJson["PhysicalContext"] = "Intake";
+            }
+            else if (sensorName.find("HSBP") != std::string::npos)
+            {
+                sensorJson["PhysicalContext"] = "Backplane";
+            }
+            else
+            {
+                sensorJson["PhysicalContext"] = "SystemBoard";
+            }
+        }
+    }
+
+    std::string_view readingUnits = sensors::toReadingUnits(sensorType);
+    if (readingUnits.empty())
+    {
+        BMCWEB_LOG_ERROR("Redfish cannot map reading unit for {}", sensorType);
+    }
+    else
+    {
+        sensorJson["ReadingUnits"] = readingUnits;
+    }
+
+    std::optional<std::string> readingBasis;
+    std::optional<std::string> implementation;
+    std::optional<Statistics> statistics;
+    std::optional<ReadingParameters> readingParameters;
+
+    const bool success = sdbusplus::unpackPropertiesNoThrow(
+        dbus_utils::UnpackErrorPrinter(), propertiesDict, "ReadingBasis",
+        readingBasis, "Implementation", implementation, "Readings", statistics,
+        "ReadingParameters", readingParameters);
+    if (!success)
+    {
+        messages::internalError();
+    }
+
+    if (readingBasis.has_value())
+    {
+        sensor::ReadingBasisType readingBasisOpt =
+            dBusSensorReadingBasisToRedfish(*readingBasis);
+        if (readingBasisOpt != sensor::ReadingBasisType::Invalid)
+        {
+            sensorJson["ReadingBasis"] = readingBasisOpt;
+        }
+    }
+
+    if (implementation.has_value())
+    {
+        sensor::ImplementationType implementationOpt =
+            dBusSensorImplementationToRedfish(*implementation);
+        if (implementationOpt != sensor::ImplementationType::Invalid)
+        {
+            sensorJson["Implementation"] = implementationOpt;
+        }
+    }
+
+    updateSensorStatistics(sensorJson, statistics, readingParameters);
+}
+
+inline bool fillPowerThermalIdentity(
+    std::string_view sensorName, std::string_view sensorType,
+    nlohmann::json& sensorJson, InventoryItem* inventoryItem,
+    nlohmann::json::json_pointer& unit, bool& forceToInt)
+{
+    if (sensorType != "power")
+    {
+        // Set MemberId and Name for non-power sensors.  For PowerSupplies
+        // and PowerControl, those properties have more general values
+        // because multiple sensors can be stored in the same JSON object.
+        std::string sensorNameEs(sensorName);
+        std::replace(sensorNameEs.begin(), sensorNameEs.end(), '_', ' ');
+        sensorJson["Name"] = std::move(sensorNameEs);
+    }
+
+    if (sensorType == "temperature")
     {
         unit = "/ReadingCelsius"_json_pointer;
         sensorJson["@odata.type"] =
             json_util::odataType("Thermal", "Temperature");
         // TODO(ed) Documentation says that path should be type fan_tach,
         // implementation seems to implement fan
+        return true;
     }
-    else if (sensorType == "fan" || sensorType == "fan_tach")
+
+    if (sensorType == "fan" || sensorType == "fan_tach")
     {
         unit = "/Reading"_json_pointer;
         sensorJson["ReadingUnits"] = thermal::ReadingUnits::RPM;
         sensorJson["@odata.type"] = json_util::odataType("Thermal", "Fan");
         setLedState(sensorJson, inventoryItem);
         forceToInt = true;
+        return true;
     }
-    else if (sensorType == "fan_pwm")
+
+    if (sensorType == "fan_pwm")
     {
         unit = "/Reading"_json_pointer;
         sensorJson["ReadingUnits"] = thermal::ReadingUnits::Percent;
         sensorJson["@odata.type"] = json_util::odataType("Thermal", "Fan");
         setLedState(sensorJson, inventoryItem);
         forceToInt = true;
+        return true;
     }
-    else if (sensorType == "voltage")
+
+    if (sensorType == "voltage")
     {
         unit = "/ReadingVolts"_json_pointer;
         sensorJson["@odata.type"] = json_util::odataType("Power", "Voltage");
+        return true;
     }
-    else if (sensorType == "power")
+
+    if (sensorType == "power")
     {
         std::string lower;
         std::ranges::transform(sensorName, std::back_inserter(lower),
@@ -716,20 +717,37 @@ inline void objectPropertiesToJson(
         }
         else if (!(boost::ifind_first(sensorName, "output").empty()))
         {
-            return;
+            return false;
         }
+        else
+        {
+            unit = "/PowerOutputWatts"_json_pointer;
+        }
+        return true;
     }
-    else
+
+    BMCWEB_LOG_ERROR("Redfish cannot map object type for {}", sensorName);
+    return false;
+}
+
+// Map of dbus interface name, dbus property name and redfish property_name
+using SensorPropertyMap = std::tuple<std::string_view, std::string_view,
+                                     nlohmann::json::json_pointer>;
+using SensorPropertyList = std::vector<SensorPropertyMap>;
+
+inline void mapPropertiesBySubnode(
+    std::string_view sensorType, ChassisSubNode chassisSubNode,
+    SensorPropertyList& properties, nlohmann::json::json_pointer& unit,
+    bool isExcerpt)
+{
+    // unit contains the redfish property_name based on the sensor type/node
+    properties.emplace_back("xyz.openbmc_project.Sensor.Value", "Value", unit);
+
+    if (isExcerpt)
     {
-        BMCWEB_LOG_ERROR("Redfish cannot map object type for {}", sensorName);
+        // Excerpts don't have any of these extended properties
         return;
     }
-    // Map of dbus interface name, dbus property name and redfish property_name
-    std::vector<
-        std::tuple<const char*, const char*, nlohmann::json::json_pointer>>
-        properties;
-
-    properties.emplace_back("xyz.openbmc_project.Sensor.Value", "Value", unit);
 
     if (chassisSubNode == ChassisSubNode::sensorsNode)
     {
@@ -807,9 +825,64 @@ inline void objectPropertiesToJson(
         properties.emplace_back("xyz.openbmc_project.Sensor.Value", "MaxValue",
                                 "/MaxReadingRange"_json_pointer);
     }
+}
 
-    for (const std::tuple<const char*, const char*,
-                          nlohmann::json::json_pointer>& p : properties)
+/**
+ * @brief Builds a json sensor representation of a sensor.
+ * @param sensorName  The name of the sensor to be built
+ * @param sensorType  The type (temperature, fan_tach, etc) of the sensor to
+ * build
+ * @param chassisSubNode The subnode (thermal, sensor, etc) of the sensor
+ * @param propertiesDict A dictionary of the properties to build the sensor
+ * from.
+ * @param sensorJson  The json object to fill
+ * @param inventoryItem D-Bus inventory item associated with the sensor.  Will
+ * be nullptr if no associated inventory item was found.
+ */
+inline void objectPropertiesToJson(
+    std::string_view sensorName, std::string_view sensorType,
+    ChassisSubNode chassisSubNode,
+    const dbus::utility::DBusPropertiesMap& propertiesDict,
+    nlohmann::json& sensorJson, InventoryItem* inventoryItem)
+{
+    // Parameter to set to override the type we get from dbus, and force it to
+    // int, regardless of what is available.  This is used for schemas like fan,
+    // that require integers, not floats.
+    bool forceToInt = false;
+
+    nlohmann::json::json_pointer unit("/Reading");
+    if (chassisSubNode == ChassisSubNode::sensorsNode)
+    {
+        if (chassisSubNode == ChassisSubNode::sensorsNode)
+        {
+            fillSensorIdentity(sensorName, sensorType, propertiesDict,
+                               sensorJson);
+        }
+        else
+        {
+            bool filledOk = fillPowerThermalIdentity(
+                sensorName, sensorType, sensorJson, inventoryItem, unit,
+                std::ref(forceToInt));
+            if (!filledOk)
+            {
+                return;
+            }
+        }
+
+        fillSensorStatus(propertiesDict, sensorJson, inventoryItem);
+    }
+    else
+    {
+        BMCWEB_LOG_ERROR("Redfish cannot map object type for {}", sensorName);
+        return;
+    }
+    // Map of dbus interface name, dbus property name and redfish property_name
+    SensorPropertyList properties;
+
+    // Add additional property mappings based on the sensor type/node
+    mapPropertiesBySubnode(sensorType, chassisSubNode, properties, unit, false);
+
+    for (const SensorPropertyMap& p : properties)
     {
         for (const auto& [valueName, valueVariant] : propertiesDict)
         {
