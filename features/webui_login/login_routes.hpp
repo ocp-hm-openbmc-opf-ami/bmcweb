@@ -9,7 +9,6 @@
 #include "http_request.hpp"
 #include "http_response.hpp"
 #include "logging.hpp"
-#include "multipart_parser.hpp"
 #include "pam_authenticate.hpp"
 #include "sessions.hpp"
 #include "user_info_utils.hpp"
@@ -41,341 +40,229 @@ namespace login_routes
 inline void handleLogin(const crow::Request& req,
                         const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
 {
-    MultipartParser parser;
-    std::string_view contentType = req.getHeaderValue("content-type");
-    std::string_view username;
-    std::string_view password;
-
     // This object needs to be declared at this scope so the strings
     // within it are not destroyed before we can use them
     nlohmann::json loginCredentials;
-    // Check if auth was provided by a payload
-    if (contentType.starts_with("application/json"))
+    if (parseRequestAsJson(req, loginCredentials) != JsonParseResult::Success)
     {
-        loginCredentials = nlohmann::json::parse(req.body(), nullptr, false);
-        if (loginCredentials.is_discarded())
-        {
-            BMCWEB_LOG_DEBUG("Bad json in request");
-            asyncResp->res.result(boost::beast::http::status::bad_request);
-            return;
-        }
-        const nlohmann::json::object_t* obj =
-            loginCredentials.get_ptr<const nlohmann::json::object_t*>();
-        if (obj != nullptr)
-        {
-            // check for username/password in the root object
-            // This method is how intel APIs authenticate
-            auto userIt = obj->find("username");
-            auto passIt = obj->find("password");
-            if (userIt != obj->end() && passIt != obj->end())
-            {
-                const std::string* userStr =
-                    userIt->second.get_ptr<const std::string*>();
-                const std::string* passStr =
-                    passIt->second.get_ptr<const std::string*>();
-                if (userStr != nullptr && passStr != nullptr)
-                {
-                    username = *userStr;
-                    password = *passStr;
-                }
-            }
-            else
-            {
-                // Openbmc appears to push a data object that contains the
-                // same keys (username and password), attempt to use that
-                auto dataIt = obj->find("data");
-                if (dataIt != obj->end())
-                {
-                    // Some apis produce an array of value ["username",
-                    // "password"]
-                    const nlohmann::json::array_t* arr =
-                        dataIt->second
-                            .get_ptr<const nlohmann::json::array_t*>();
-                    if (arr != nullptr)
-                    {
-                        if (arr->size() == 2)
-                        {
-                            nlohmann::json::array_t::const_iterator userIt2 =
-                                arr->begin();
-                            nlohmann::json::array_t::const_iterator passIt2 =
-                                arr->begin() + 1;
-                            if (userIt2 != arr->end() && passIt2 != arr->end())
-                            {
-                                const std::string* userStr =
-                                    userIt2->get_ptr<const std::string*>();
-                                const std::string* passStr =
-                                    passIt2->get_ptr<const std::string*>();
-                                if (userStr != nullptr && passStr != nullptr)
-                                {
-                                    username = *userStr;
-                                    password = *passStr;
-                                }
-                            }
-                        }
-                    }
-                    const nlohmann::json::object_t* obj2 =
-                        dataIt->second
-                            .get_ptr<const nlohmann::json::object_t*>();
-
-                    if (obj2 != nullptr)
-                    {
-                        nlohmann::json::object_t::const_iterator userIt2 =
-                            obj2->find("username");
-                        nlohmann::json::object_t::const_iterator passIt2 =
-                            obj2->find("password");
-                        if (userIt2 != obj2->end() && passIt2 != obj2->end())
-                        {
-                            const std::string* userStr =
-                                userIt2->second.get_ptr<const std::string*>();
-                            const std::string* passStr =
-                                passIt2->second.get_ptr<const std::string*>();
-                            if (userStr != nullptr && passStr != nullptr)
-                            {
-                                username = *userStr;
-                                password = *passStr;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    else if (contentType.starts_with("multipart/form-data"))
-    {
-        ParserError ec = parser.parse(req);
-        if (ec != ParserError::PARSER_SUCCESS)
-        {
-            // handle error
-            BMCWEB_LOG_ERROR("MIME parse failed, ec : {}",
-                             static_cast<int>(ec));
-            asyncResp->res.result(boost::beast::http::status::bad_request);
-            return;
-        }
-
-        for (const FormPart& formpart : parser.mime_fields)
-        {
-            boost::beast::http::fields::const_iterator it =
-                formpart.fields.find("Content-Disposition");
-            if (it == formpart.fields.end())
-            {
-                BMCWEB_LOG_ERROR("Couldn't find Content-Disposition");
-                asyncResp->res.result(boost::beast::http::status::bad_request);
-                continue;
-            }
-
-            BMCWEB_LOG_INFO("Parsing value {}", it->value());
-
-            if (it->value() == "form-data; name=\"username\"")
-            {
-                username = formpart.content;
-            }
-            else if (it->value() == "form-data; name=\"password\"")
-            {
-                password = formpart.content;
-            }
-            else
-            {
-                BMCWEB_LOG_INFO("Extra format, ignore it.{}", it->value());
-            }
-        }
-    }
-    else
-    {
-        // check if auth was provided as a headers
-        username = req.getHeaderValue("username");
-        password = req.getHeaderValue("password");
+        asyncResp->res.result(boost::beast::http::status::bad_request);
+        return;
     }
 
-    if (!username.empty() && !password.empty())
+    const nlohmann::json::object_t* obj =
+        loginCredentials.get_ptr<const nlohmann::json::object_t*>();
+    if (obj == nullptr)
     {
-        // Check for special characters before proceeding
-        const std::regex usernameRegex("^[a-zA-Z0-9_]+$");
-        if (!std::regex_match(username.begin(), username.end(), usernameRegex))
-        {
-            BMCWEB_LOG_ERROR("Username contains invalid special characters");
-            asyncResp->res.result(boost::beast::http::status::unauthorized);
-            return;
-        }
-
-        int pamrc = pamAuthenticateUser(username, password, std::nullopt,
-                                        req.ipAddress);
-        bool isConfigureSelfOnly = pamrc == PAM_NEW_AUTHTOK_REQD;
-        if (pamrc == PAM_MAXTRIES)
-        {
-            // return the API error code as Locked 423
-            asyncResp->res.result(boost::beast::http::status::locked);
-        }
-        else if ((pamrc != PAM_SUCCESS) && !isConfigureSelfOnly)
-        {
-            asyncResp->res.result(boost::beast::http::status::unauthorized);
-        }
-        else
-        {
-            auto session =
-                persistent_data::SessionStore::getInstance()
-                    .generateUserSession(username, req.ipAddress, std::nullopt,
-                                         persistent_data::SessionType::Session,
-                                         isConfigureSelfOnly, "WebUI");
-
-            bool maxSessionReached =
-                persistent_data::SessionStore::getInstance()
-                    .getWebSessionReached();
-            if (session == nullptr)
-            {
-                if (maxSessionReached)
-                {
-                    redfish::messages::sessionLimitExceeded(asyncResp->res);
-                }
-                else
-                {
-                    asyncResp->res.result(
-                        boost::beast::http::status::internal_server_error);
-                }
-                return;
-            }
-
-            std::string ipAddr = redfish::ip_util::stripIPv6ZoneId(
-                redfish::ip_util::extractIPv4FromMappedIPv6(
-                    req.serverIPAddress));
-
-            // Fetch user info asynchronously from D-Bus
-            std::string user(username);
-            user_info_utils::getUserInfo(
-                user, ipAddr,
-                [asyncResp, session, user,
-                 ipAddr](const user_info_utils::UserInfoData& info) {
-                    if (session->userRole.empty())
-                    {
-                        if (info.userPrivilege.empty())
-                        {
-                            redfish::messages::insufficientPrivilege(
-                                asyncResp->res);
-                            return;
-                        }
-                        session->userRole = info.userPrivilege;
-                        BMCWEB_LOG_ERROR("Fetched userRole: {}",
-                                         session->userRole);
-                    }
-
-                    bmcweb::setSessionCookies(asyncResp->res, *session);
-
-                    asyncResp->res.jsonValue["token"] = session->sessionToken;
-
-                    int userId = session->userId;
-                    uint8_t sessionId = 0;
-                    uint8_t sessionType = 1;
-
-                    std::unordered_map<std::string, uint8_t> roleToPriv = {
-                        {"Callback", 1},
-                        {"priv-user", 2},
-                        {"priv-operator", 3},
-                        {"OEM Proprietary", 5}};
-                    uint8_t priv = roleToPriv.contains(session->userRole)
-                                       ? roleToPriv[session->userRole]
-                                       : 4;
-
-                    crow::connections::systemBus->async_method_call(
-                        [asyncResp, session, user, info](
-                            const boost::system::error_code& ec1, bool result) {
-                            if (ec1)
-                            {
-                                BMCWEB_LOG_ERROR("SessionRegister failed: {}",
-                                                 ec1.message());
-                                return;
-                            }
-                            if (!result)
-                            {
-                                BMCWEB_LOG_DEBUG("SessionRegister failed: {}",
-                                                 result);
-                                return;
-                            }
-
-                            // Get session ID
-                            sdbusplus::asio::getProperty<std::vector<
-                                std::tuple<uint8_t, std::string, std::string,
-                                           uint8_t, uint8_t, uint8_t>>>(
-                                *crow::connections::systemBus,
-                                "xyz.openbmc_project.SessionManager",
-                                "/xyz/openbmc_project/SessionManager/web",
-                                "xyz.openbmc_project.SessionManager.WebSessionInfo",
-                                "WebSessionInfo",
-                                [asyncResp, session, user,
-                                 info](const boost::system::error_code& ec2,
-                                       const std::vector<std::tuple<
-                                           uint8_t, std::string, std::string,
-                                           uint8_t, uint8_t, uint8_t>>&
-                                           sessionArray) {
-                                    if (ec2)
-                                    {
-                                        BMCWEB_LOG_ERROR(
-                                            "Failed to fetch WebSessionInfo: {}",
-                                            ec2.message());
-                                        return;
-                                    }
-
-                                    if (!sessionArray.empty())
-                                    {
-                                        const auto& lastSession =
-                                            sessionArray.back();
-                                        uint8_t sid = std::get<0>(lastSession);
-                                        persistent_data::sessionMap
-                                            [session->uniqueId] = sid;
-                                        asyncResp->res.jsonValue["Session_ID"] =
-                                            "session_" + std::to_string(sid);
-                                    }
-                                    else
-                                    {
-                                        BMCWEB_LOG_ERROR(
-                                            "No active session found!");
-                                    }
-
-                                    asyncResp->res.jsonValue["RoleId"] =
-                                        info.roleId;
-                                    asyncResp->res.jsonValue["RemoteUser"] =
-                                        info.remoteUser;
-                                    asyncResp->res.jsonValue["UserType"] =
-                                        info.userType;
-
-#ifdef ONETREE_2FA
-#ifdef ONETREE_RTP
-                                    dbus::utility::getProperty<bool>(
-                                        "xyz.openbmc_project.User.Manager",
-                                        "/xyz/openbmc_project/user/" + user,
-                                        "xyz.openbmc_project.User.Attributes",
-                                        "TwoFacEnableStatus",
-                                        [asyncResp](
-                                            const boost::system::error_code&
-                                                ec3,
-                                            bool ServiceEnabled) {
-                                            if (ec3)
-                                            {
-                                                return;
-                                            }
-                                            asyncResp->res.jsonValue
-                                                ["TwoFacEnableStatus"] =
-                                                ServiceEnabled;
-                                        });
-#else
-                                    asyncResp->res
-                                        .jsonValue["TwoFacEnableStatus"] =
-                                        "N/A";
-#endif
-#endif
-                                });
-                        },
-                        "xyz.openbmc_project.SessionManager",
-                        "/xyz/openbmc_project/SessionManager/web",
-                        "xyz.openbmc_project.SessionManager.WebSessionInfo",
-                        "WebSessionRegister", sessionId, session->clientIp,
-                        session->username, sessionType, priv,
-                        static_cast<uint8_t>(userId));
-                });
-        }
+        BMCWEB_LOG_DEBUG("Received json was not an object");
+        asyncResp->res.result(boost::beast::http::status::bad_request);
+        return;
     }
-    else
+
+    // check for username/password in the root object
+    auto userIt = obj->find("username");
+    if (userIt == obj->end())
+    {
+        BMCWEB_LOG_DEBUG("Couldn't interpret username");
+        asyncResp->res.result(boost::beast::http::status::bad_request);
+        return;
+    }
+    const std::string* userStr = userIt->second.get_ptr<const std::string*>();
+    if (userStr == nullptr)
+    {
+        BMCWEB_LOG_DEBUG("Couldn't interpret username");
+        asyncResp->res.result(boost::beast::http::status::bad_request);
+        return;
+    }
+    auto passIt = obj->find("password");
+    if (passIt == obj->end())
     {
         BMCWEB_LOG_DEBUG("Couldn't interpret password");
         asyncResp->res.result(boost::beast::http::status::bad_request);
+        return;
+    }
+    const std::string* passStr = passIt->second.get_ptr<const std::string*>();
+    if (passStr == nullptr)
+    {
+        BMCWEB_LOG_DEBUG("Couldn't interpret password");
+        asyncResp->res.result(boost::beast::http::status::bad_request);
+        return;
+    }
+
+    const std::string& username = *userStr;
+    const std::string& password = *passStr;
+
+    // Reject usernames with characters outside the allowed set
+    const std::regex usernameRegex("^[a-zA-Z0-9_]+$");
+    if (!std::regex_match(username.begin(), username.end(), usernameRegex))
+    {
+        BMCWEB_LOG_ERROR("Username contains invalid special characters");
+        asyncResp->res.result(boost::beast::http::status::unauthorized);
+        return;
+    }
+
+    int pamrc =
+        pamAuthenticateUser(username, password, std::nullopt, req.ipAddress);
+    bool isConfigureSelfOnly = pamrc == PAM_NEW_AUTHTOK_REQD;
+    if (pamrc == PAM_MAXTRIES)
+    {
+        asyncResp->res.result(boost::beast::http::status::locked);
+    }
+    else if ((pamrc != PAM_SUCCESS) && !isConfigureSelfOnly)
+    {
+        asyncResp->res.result(boost::beast::http::status::unauthorized);
+    }
+    else
+    {
+        auto session =
+            persistent_data::SessionStore::getInstance().generateUserSession(
+                username, req.ipAddress, std::nullopt,
+                persistent_data::SessionType::Session, isConfigureSelfOnly,
+                "WebUI");
+
+        bool maxSessionReached =
+            persistent_data::SessionStore::getInstance().getWebSessionReached();
+        if (session == nullptr)
+        {
+            if (maxSessionReached)
+            {
+                redfish::messages::sessionLimitExceeded(asyncResp->res);
+            }
+            else
+            {
+                asyncResp->res.result(
+                    boost::beast::http::status::internal_server_error);
+            }
+            return;
+        }
+
+        std::string ipAddr = redfish::ip_util::stripIPv6ZoneId(
+            redfish::ip_util::extractIPv4FromMappedIPv6(req.serverIPAddress));
+
+        std::string user(username);
+        user_info_utils::getUserInfo(
+            user, ipAddr,
+            [asyncResp, session, user,
+             ipAddr](const user_info_utils::UserInfoData& info) {
+                if (session->userRole.empty())
+                {
+                    if (info.userPrivilege.empty())
+                    {
+                        redfish::messages::insufficientPrivilege(
+                            asyncResp->res);
+                        return;
+                    }
+                    session->userRole = info.userPrivilege;
+                    BMCWEB_LOG_ERROR("Fetched userRole: {}", session->userRole);
+                }
+
+                bmcweb::setSessionCookies(asyncResp->res, *session);
+                asyncResp->res.jsonValue["token"] = session->sessionToken;
+
+                int userId = session->userId;
+                uint8_t sessionId = 0;
+                uint8_t sessionType = 1;
+
+                std::unordered_map<std::string, uint8_t> roleToPriv = {
+                    {"Callback", 1},
+                    {"priv-user", 2},
+                    {"priv-operator", 3},
+                    {"OEM Proprietary", 5}};
+                uint8_t priv = roleToPriv.contains(session->userRole)
+                                   ? roleToPriv[session->userRole]
+                                   : 4;
+
+                crow::connections::systemBus->async_method_call(
+                    [asyncResp, session, user,
+                     info](const boost::system::error_code& ec1, bool result) {
+                        if (ec1)
+                        {
+                            BMCWEB_LOG_ERROR("SessionRegister failed: {}",
+                                             ec1.message());
+                            return;
+                        }
+                        if (!result)
+                        {
+                            BMCWEB_LOG_DEBUG("SessionRegister failed: {}",
+                                             result);
+                            return;
+                        }
+
+                        sdbusplus::asio::getProperty<std::vector<
+                            std::tuple<uint8_t, std::string, std::string,
+                                       uint8_t, uint8_t, uint8_t>>>(
+                            *crow::connections::systemBus,
+                            "xyz.openbmc_project.SessionManager",
+                            "/xyz/openbmc_project/SessionManager/web",
+                            "xyz.openbmc_project.SessionManager.WebSessionInfo",
+                            "WebSessionInfo",
+                            [asyncResp, session, user, info](
+                                const boost::system::error_code& ec2,
+                                const std::vector<std::tuple<
+                                    uint8_t, std::string, std::string, uint8_t,
+                                    uint8_t, uint8_t>>& sessionArray) {
+                                if (ec2)
+                                {
+                                    BMCWEB_LOG_ERROR(
+                                        "Failed to fetch WebSessionInfo: {}",
+                                        ec2.message());
+                                    return;
+                                }
+
+                                if (!sessionArray.empty())
+                                {
+                                    const auto& lastSession =
+                                        sessionArray.back();
+                                    uint8_t sid = std::get<0>(lastSession);
+                                    persistent_data::sessionMap
+                                        [session->uniqueId] = sid;
+                                    asyncResp->res.jsonValue["Session_ID"] =
+                                        "session_" + std::to_string(sid);
+                                }
+                                else
+                                {
+                                    BMCWEB_LOG_ERROR(
+                                        "No active session found!");
+                                }
+
+                                asyncResp->res.jsonValue["RoleId"] =
+                                    info.roleId;
+                                asyncResp->res.jsonValue["RemoteUser"] =
+                                    info.remoteUser;
+                                asyncResp->res.jsonValue["UserType"] =
+                                    info.userType;
+
+#ifdef ONETREE_2FA
+#ifdef ONETREE_RTP
+                                dbus::utility::getProperty<bool>(
+                                    "xyz.openbmc_project.User.Manager",
+                                    "/xyz/openbmc_project/user/" + user,
+                                    "xyz.openbmc_project.User.Attributes",
+                                    "TwoFacEnableStatus",
+                                    [asyncResp](
+                                        const boost::system::error_code& ec3,
+                                        bool ServiceEnabled) {
+                                        if (ec3)
+                                        {
+                                            return;
+                                        }
+                                        asyncResp->res
+                                            .jsonValue["TwoFacEnableStatus"] =
+                                            ServiceEnabled;
+                                    });
+#else
+                                asyncResp->res.jsonValue["TwoFacEnableStatus"] =
+                                    "N/A";
+#endif
+#endif
+                            });
+                    },
+                    "xyz.openbmc_project.SessionManager",
+                    "/xyz/openbmc_project/SessionManager/web",
+                    "xyz.openbmc_project.SessionManager.WebSessionInfo",
+                    "WebSessionRegister", sessionId, session->clientIp,
+                    session->username, sessionType, priv,
+                    static_cast<uint8_t>(userId));
+            });
     }
 }
 
