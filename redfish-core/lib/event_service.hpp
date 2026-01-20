@@ -1392,7 +1392,7 @@ inline void requestRoutesEventService(App& app)
                 anySuccess = false;
                 anyFailure = false;
                 std::optional<bool> serviceEnabled;
-                std::optional<uint32_t> retryAttemps;
+                std::optional<uint32_t> retryAttempts;
                 std::optional<uint32_t> retryInterval;
                 SmtpPatchParams primarySmtpConfig;
                 SmtpPatchParams secondarySmtpConfig;
@@ -1400,7 +1400,7 @@ inline void requestRoutesEventService(App& app)
                 if (!json_util::readJsonPatch(                         //
                         req, asyncResp->res,                           //
                         "ServiceEnabled", serviceEnabled,              //
-                        "DeliveryRetryAttempts", retryAttemps,         //
+                        "DeliveryRetryAttempts", retryAttempts,        //
                         "DeliveryRetryIntervalSeconds", retryInterval, //
                         "Oem/Ami/SMTP/PrimaryConfiguration/Authentication",
                         primarySmtpConfig.authentication,              //
@@ -1459,19 +1459,19 @@ inline void requestRoutesEventService(App& app)
                     eventServiceConfig.enabled = *serviceEnabled;
                 }
 
-                if (retryAttemps)
+                if (retryAttempts)
                 {
                     // Supported range [1-3]
-                    if ((*retryAttemps < 1) || (*retryAttemps > 3))
+                    if ((*retryAttempts < 1) || (*retryAttempts > 3))
                     {
                         anyFailure = true;
                         messages::queryParameterOutOfRange(
-                            asyncResp->res, std::to_string(*retryAttemps),
+                            asyncResp->res, std::to_string(*retryAttempts),
                             "DeliveryRetryAttempts", "[1-3]");
                     }
                     else
                     {
-                        eventServiceConfig.retryAttempts = *retryAttemps;
+                        eventServiceConfig.retryAttempts = *retryAttempts;
                     }
                 }
 
