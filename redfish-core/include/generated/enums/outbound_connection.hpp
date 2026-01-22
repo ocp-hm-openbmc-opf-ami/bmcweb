@@ -2,10 +2,10 @@
 // SPDX-FileCopyrightText: Copyright OpenBMC Authors#pragma once
 #include <nlohmann/json.hpp>
 
-namespace outbound_connection
-{
 // clang-format off
 
+namespace outbound_connection
+{
 enum class OutboundConnectionRetryPolicyType{
     Invalid,
     None,
