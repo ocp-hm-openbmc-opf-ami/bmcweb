@@ -3,10 +3,10 @@
 #pragma once
 #include <nlohmann/json.hpp>
 
-// clang-format off
-
 namespace log_service
 {
+// clang-format off
+
 enum class OverWritePolicy{
     Invalid,
     Unknown,
@@ -193,5 +193,13 @@ NLOHMANN_JSON_SERIALIZE_ENUM(TransferProtocolType, {
     {TransferProtocolType::OEM, "OEM"},
 });
 
-}
+NLOHMANN_JSON_SERIALIZE_ENUM(AutoClearResolvedEntries, {
+    {AutoClearResolvedEntries::Invalid, "Invalid"},
+    {AutoClearResolvedEntries::ClearEventGroup, "ClearEventGroup"},
+    {AutoClearResolvedEntries::RetainCauseResolutionEntries, "RetainCauseResolutionEntries"},
+    {AutoClearResolvedEntries::UpdateCauseEntry, "UpdateCauseEntry"},
+    {AutoClearResolvedEntries::None, "None"},
+});
+
 // clang-format on
+} // namespace log_service
