@@ -84,6 +84,28 @@ inline std::string getBMCUpdateServicePath()
     return "/xyz/openbmc_project/software";
 }
 
+inline void setBMCTransition(
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& transitionValue)
+{
+    // Set success before the async call because the BMC may start
+    // rebooting immediately, causing the D-Bus reply to never arrive.
+    (void)asyncResp;
+    sdbusplus::asio::setProperty(
+        *crow::connections::systemBus, "xyz.openbmc_project.State.BMC",
+        "/xyz/openbmc_project/state/bmc0", "xyz.openbmc_project.State.BMC",
+        "RequestedBMCTransition", transitionValue,
+        [asyncResp](const boost::system::error_code& ec) {
+            if (ec)
+            {
+                BMCWEB_LOG_ERROR("[doBMCRestart] D-Bus error (may be expected "
+                                 "during reboot): {}",
+                                 ec.message());
+                return;
+            }
+        });
+}
+
 /**
  * Function reboots the BMC.
  *
@@ -236,47 +258,18 @@ inline const managerPropertyValue getProperty(
     return value;
 }
 
-void doBMCGracefulRestart(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
+inline void doBMCGracefulRestart(
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
 {
-    // Set success before the async call because the BMC may start
-    // rebooting immediately, causing the D-Bus reply to never arrive.
-    (void)asyncResp;
-    sdbusplus::asio::setProperty(
-        *crow::connections::systemBus, "xyz.openbmc_project.State.BMC",
-        "/xyz/openbmc_project/state/bmc0", "xyz.openbmc_project.State.BMC",
-        "RequestedBMCTransition",
-        std::string("xyz.openbmc_project.State.BMC.Transition.Reboot"),
-        [](const boost::system::error_code& ec) {
-            if (ec)
-            {
-                BMCWEB_LOG_ERROR(
-                    "[doBMCGracefulRestart] D-Bus error (may be expected "
-                    "during reboot): {}",
-                    ec.message());
-            }
-        });
+    setBMCTransition(asyncResp,
+                     "xyz.openbmc_project.State.BMC.Transition.Reboot");
 }
 
 inline void doBMCForceRestart(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
 {
-    // Set success before the async call because the BMC may start
-    // rebooting immediately, causing the D-Bus reply to never arrive.
-    (void)asyncResp;
-    sdbusplus::asio::setProperty(
-        *crow::connections::systemBus, "xyz.openbmc_project.State.BMC",
-        "/xyz/openbmc_project/state/bmc0", "xyz.openbmc_project.State.BMC",
-        "RequestedBMCTransition",
-        std::string("xyz.openbmc_project.State.BMC.Transition.HardReboot"),
-        [](const boost::system::error_code& ec) {
-            if (ec)
-            {
-                BMCWEB_LOG_ERROR(
-                    "[doBMCForceRestart] D-Bus error (may be expected "
-                    "during reboot): {}",
-                    ec.message());
-            }
-        });
+    setBMCTransition(asyncResp,
+                     "xyz.openbmc_project.State.BMC.Transition.HardReboot");
 }
 
 /**
