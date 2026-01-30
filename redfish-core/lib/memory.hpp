@@ -184,7 +184,7 @@ inline void getPersistentMemoryProperties(
     const uint64_t* pmSizeInKiB = nullptr;
     const uint64_t* logicalSizeInKiB = nullptr;
     const uint64_t* cacheSizeInKB = nullptr;
-    const uint64_t* voltaileRegionMaxSizeInKib = nullptr;
+    const uint64_t* volatileRegionMaxSizeInKiB = nullptr;
     const uint64_t* pmRegionMaxSizeInKiB = nullptr;
     const uint64_t* allocationIncrementInKiB = nullptr;
     const uint64_t* allocationAlignmentInKiB = nullptr;
@@ -212,7 +212,7 @@ inline void getPersistentMemoryProperties(
         pmRegionSizeLimitInKiB, "VolatileSizeInKiB", volatileSizeInKiB,
         "PmSizeInKiB", pmSizeInKiB, "LogicalSizeInKiB", logicalSizeInKiB,
         "CacheSizeInKiB", cacheSizeInKB, "VolatileRegionMaxSizeInKiB",
-        voltaileRegionMaxSizeInKib, "PmRegionMaxSizeInKiB",
+        volatileRegionMaxSizeInKiB, "PmRegionMaxSizeInKiB",
         pmRegionMaxSizeInKiB, "AllocationIncrementInKiB",
         allocationIncrementInKiB, "AllocationAlignmentInKiB",
         allocationAlignmentInKiB, "VolatileRegionNumberLimit",
@@ -276,10 +276,10 @@ inline void getPersistentMemoryProperties(
             (*cacheSizeInKB >> 10);
     }
 
-    if (voltaileRegionMaxSizeInKib != nullptr)
+    if (volatileRegionMaxSizeInKiB != nullptr)
     {
         asyncResp->res.jsonValue[jsonPtr]["VolatileRegionSizeMaxMiB"] =
-            (*voltaileRegionMaxSizeInKib) >> 10;
+            (*volatileRegionMaxSizeInKiB) >> 10;
     }
 
     if (pmRegionMaxSizeInKiB != nullptr)
