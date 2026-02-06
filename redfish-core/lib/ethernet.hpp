@@ -2165,8 +2165,6 @@ inline bool validateIPv4Json(
                     "Gateway", gateway            //
                     ))
             {
-                messages::propertyValueFormatError(asyncResp->res, thisJson,
-                                                   pathString);
                 return false;
             }
             if (address && gateway && subnetMask)
