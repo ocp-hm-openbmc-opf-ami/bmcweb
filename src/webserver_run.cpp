@@ -64,9 +64,6 @@ int runWebserver()
     redfish::task::createMultipleTasks();
 #endif
 
-    // Load the persistent data
-    persistent_data::getConfig();
-
     auto server = sdbusplus::asio::object_server(systemBus);
 
     std::shared_ptr<sdbusplus::asio::dbus_interface> iface =
@@ -75,6 +72,9 @@ int runWebserver()
 
     iface->register_method("SetLogLevel", setLogLevel);
     iface->initialize();
+
+    // Load the persistent data
+    persistent_data::getConfig();
 
     // Static assets need to be initialized before Authorization, because auth
     // needs to build the whitelist from the static routes
