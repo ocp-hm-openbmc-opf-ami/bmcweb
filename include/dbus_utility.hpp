@@ -65,6 +65,7 @@ using DbusVariantType = std::variant<
     std::vector<std::tuple<uint16_t, uint16_t>>,
     std::vector<std::tuple<std::string, bool>>,
     std::vector<std::tuple<std::string, std::string>>,
+    std::vector<std::tuple<uint16_t, std::vector<uint16_t>>>,
     std::vector<std::tuple<uint32_t, bool, std::string>>,
     std::vector<std::tuple<uint32_t, std::vector<uint32_t>>>,
     std::vector<std::tuple<std::string, int32_t>>,
