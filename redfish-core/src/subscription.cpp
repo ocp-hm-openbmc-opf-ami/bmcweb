@@ -335,7 +335,8 @@ bool Subscription::sendTestSNMPTrap(uint64_t eventId)
 
     try
     {
-        this->sendSNMPTrap(static_cast<uint32_t>(eventId), timeString, "Ok", msg);
+        this->sendSNMPTrap(static_cast<uint32_t>(eventId), timeString, "Ok",
+                           msg);
     }
     catch (const std::exception& e)
     {
@@ -510,7 +511,7 @@ std::string Subscription::getOrigin(const int& sensorTypeCode)
     {
         return "/redfish/v1/Systems/system/Processors";
     }
-    else if (sensorTypeCode == 6  || sensorTypeCode == 10 ||
+    else if (sensorTypeCode == 6 || sensorTypeCode == 10 ||
              sensorTypeCode == 11 || sensorTypeCode == 13 ||
              sensorTypeCode == 14 || sensorTypeCode == 16 ||
              sensorTypeCode == 17 || sensorTypeCode == 19 ||

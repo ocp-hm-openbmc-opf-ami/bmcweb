@@ -7,6 +7,9 @@
 #include "registries/privilege_registry.hpp"
 #include "utils/sw_utils.hpp"
 
+// Validate multi-host vs single-host system name
+#include "system_utils.hpp"
+
 #include <boost/url/format.hpp>
 
 namespace redfish
@@ -205,8 +208,8 @@ static std::string getBiosDefaultSettingsMode(const std::string& biosMode)
  *
  * @return None.
  */
-static void
-    getResetBiosSettings(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
+static void getResetBiosSettings(
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
 {
     BMCWEB_LOG_DEBUG("Get Reset Bios Settings to Defaults Pending Status");
     crow::connections::systemBus->async_method_call(
@@ -280,8 +283,8 @@ static void
  *
  * @return None.
  */
-static void
-    getBiosAttributes(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
+static void getBiosAttributes(
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
 {
     crow::connections::systemBus->async_method_call(
         [asyncResp](const boost::system::error_code ec,
@@ -406,8 +409,8 @@ static void
  *
  * @return None.
  */
-static void
-    getBiosSettingsAttr(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
+static void getBiosSettingsAttr(
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
 {
     crow::connections::systemBus->async_method_call(
         [asyncResp](const boost::system::error_code ec,
@@ -532,9 +535,9 @@ static void
  *
  * @return None.
  */
-static void
-    setBiosPendingAttr(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-                       const nlohmann::json& pendingAttrJson)
+static void setBiosPendingAttr(
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const nlohmann::json& pendingAttrJson)
 {
     crow::connections::systemBus->async_method_call(
         [asyncResp, pendingAttrJson](const boost::system::error_code ec,
@@ -768,26 +771,35 @@ static void
  * BiosService class supports handle get method for bios.
  */
 inline void handleBiosServiceGet(
-    crow::App& app, const crow::Request& req, const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
+    crow::App& app, const crow::Request& req,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& systemName)
 {
     if (!redfish::setUpRedfishRoute(app, req, asyncResp))
     {
         return;
     }
 
-    asyncResp->res.jsonValue["@odata.id"] = "/redfish/v1/Systems/system/Bios";
+    asyncResp->res.jsonValue["@odata.id"] =
+        boost::urls::format("/redfish/v1/Systems/{}/Bios", systemName);
     asyncResp->res.jsonValue["@odata.type"] = json_util::odataType("Bios");
     asyncResp->res.jsonValue["Name"] = "BIOS Configuration";
     asyncResp->res.jsonValue["Description"] = "BIOS Configuration Service";
     asyncResp->res.jsonValue["Id"] = "BIOS";
     asyncResp->res.jsonValue["Actions"]["#Bios.ResetBios"] = {
-        {"target", "/redfish/v1/Systems/system/Bios/Actions/Bios.ResetBios"}};
+        {"target", boost::urls::format(
+                       "/redfish/v1/Systems/{}/Bios/Actions/Bios.ResetBios",
+                       systemName)}};
     asyncResp->res.jsonValue["Actions"]["#Bios.ChangePassword"] = {
-        {"target", "/redfish/v1/Systems/system/Bios/Actions/"
-                   "Bios.ChangePassword"}};
-    asyncResp->res.jsonValue["@Redfish.Settings"]["@odata.type"] = json_util::odataType("Settings");
+        {"target",
+         boost::urls::format(
+             "/redfish/v1/Systems/{}/Bios/Actions/Bios.ChangePassword",
+             systemName)}};
+    asyncResp->res.jsonValue["@Redfish.Settings"]["@odata.type"] =
+        json_util::odataType("Settings");
     asyncResp->res.jsonValue["@Redfish.Settings"]["SettingsObject"] = {
-        {"@odata.id", "/redfish/v1/Systems/system/Bios/Settings"}};
+        {"@odata.id", boost::urls::format(
+                          "/redfish/v1/Systems/{}/Bios/Settings", systemName)}};
     // Get the ActiveSoftwareImage and SoftwareImages
     sw_util::populateSoftwareInformation(asyncResp, sw_util::biosPurpose, "",
                                          true);
@@ -799,22 +811,23 @@ inline void handleBiosServiceGet(
 }
 inline void requestRoutesBiosService(App& app)
 {
-    BMCWEB_ROUTE(app, "/redfish/v1/Systems/system/Bios/")
+    BMCWEB_ROUTE(app, "/redfish/v1/Systems/<str>/Bios/")
         .privileges(redfish::privileges::getBios)
-        .methods(boost::beast::http::verb::get)(std::bind_front(
-            handleBiosServiceGet, std::ref(app)));
+        .methods(boost::beast::http::verb::get)(
+            std::bind_front(handleBiosServiceGet, std::ref(app)));
 }
 /**
  * BiosSetting class supports handle patch method for Bios Settings.
  */
-inline void
-    handleBiosSettingsPatch(const crow::Request& req,
-                            const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
+inline void handleBiosSettingsPatch(
+    const crow::Request& req,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& systemName [[maybe_unused]])
 {
     nlohmann::json pendingAttrJson;
     if (!redfish::json_util::readJsonPatch( //
-            req, asyncResp->res, //
-            "Attributes", pendingAttrJson //
+            req, asyncResp->res,            //
+            "Attributes", pendingAttrJson   //
             ))
     {
         BMCWEB_LOG_ERROR("No 'Attributes' found");
@@ -834,7 +847,9 @@ inline void
  * BiosSetting class supports handle get method for Bios Settings.
  */
 inline void handleBiosSettingsGet(
-    crow::App& app, const crow::Request& req, const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
+    crow::App& app, const crow::Request& req,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& systemName)
 {
     if (!redfish::setUpRedfishRoute(app, req, asyncResp))
     {
@@ -842,7 +857,7 @@ inline void handleBiosSettingsGet(
     }
 
     asyncResp->res.jsonValue["@odata.id"] =
-        "/redfish/v1/Systems/system/Bios/Settings";
+        boost::urls::format("/redfish/v1/Systems/{}/Bios/Settings", systemName);
     asyncResp->res.jsonValue["@odata.type"] = json_util::odataType("Bios");
     asyncResp->res.jsonValue["Name"] = "BIOS Configuration";
     asyncResp->res.jsonValue["Description"] = "BIOS Settings";
@@ -853,12 +868,12 @@ inline void handleBiosSettingsGet(
 }
 inline void requestRoutesBiosSettings(App& app)
 {
-    BMCWEB_ROUTE(app, "/redfish/v1/Systems/system/Bios/Settings/")
+    BMCWEB_ROUTE(app, "/redfish/v1/Systems/<str>/Bios/Settings/")
         .privileges(redfish::privileges::getBios)
-        .methods(boost::beast::http::verb::get)(std::bind_front(
-            handleBiosSettingsGet, std::ref(app)));
-        
-    BMCWEB_ROUTE(app, "/redfish/v1/Systems/system/Bios/Settings/")
+        .methods(boost::beast::http::verb::get)(
+            std::bind_front(handleBiosSettingsGet, std::ref(app)));
+
+    BMCWEB_ROUTE(app, "/redfish/v1/Systems/<str>/Bios/Settings/")
         .privileges(redfish::privileges::patchBios)
         .methods(boost::beast::http::verb::patch)(handleBiosSettingsPatch);
 }
@@ -869,17 +884,22 @@ inline void requestRoutesBiosSettings(App& app)
 inline void requestRoutesBiosChangePassword(App& app)
 {
     BMCWEB_ROUTE(app,
-                 "/redfish/v1/Systems/system/Bios/Actions/Bios.ChangePassword/")
+                 "/redfish/v1/Systems/<str>/Bios/Actions/Bios.ChangePassword/")
         .privileges(redfish::privileges::postBios)
         .methods(boost::beast::http::verb::post)(
             [](const crow::Request& req,
-               const std::shared_ptr<bmcweb::AsyncResp>& asyncResp) {
+               const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+               const std::string& systemName) {
+                if (!system_utils::validateSystemName(asyncResp, systemName))
+                {
+                    return;
+                }
                 std::string currentPassword, newPassword, userName;
-                if (!json_util::readJsonPatch( //
-                        req, asyncResp->res, //
-                        "NewPassword", newPassword, //
+                if (!json_util::readJsonPatch(          //
+                        req, asyncResp->res,            //
+                        "NewPassword", newPassword,     //
                         "OldPassword", currentPassword, //
-                        "PasswordName", userName //
+                        "PasswordName", userName        //
                         ))
                 {
                     return;
@@ -934,12 +954,17 @@ inline void requestRoutesBiosChangePassword(App& app)
  * Function handles POST method request.
  * Analyzes POST body message before sends Reset request data to D-Bus.
  */
-inline void
-    handleBiosResetPost(crow::App& app, const crow::Request& req,
-                        const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-                        const std::string& systemName)
+inline void handleBiosResetPost(
+    crow::App& app, const crow::Request& req,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& systemName)
 {
     if (!redfish::setUpRedfishRoute(app, req, asyncResp))
+    {
+        return;
+    }
+
+    if (!system_utils::validateSystemName(asyncResp, systemName))
     {
         return;
     }
@@ -948,24 +973,10 @@ inline void
     {
         nlohmann::json jsonBody = nlohmann::json::parse(req.body());
         std::string key = jsonBody.begin().key();
-        messages::actionParameterUnknown(
-            asyncResp->res,
-            "/redfish/v1/Systems/system/Bios/Actions/Bios.ResetBios/", key);
-        return;
-    }
-
-    /*if constexpr (bmcwebEnableMultiHost)
-    {
-        // Option currently returns no systems.  TBD
-        messages::resourceNotFound(asyncResp->res, "ComputerSystem",
-                                   systemName);
-        return;
-    }*/
-
-    if (systemName != "system")
-    {
-        messages::resourceNotFound(asyncResp->res, "ComputerSystem",
-                                   systemName);
+        auto actionUrl = boost::urls::format(
+            "/redfish/v1/Systems/{}/Bios/Actions/Bios.ResetBios/", systemName);
+        std::string actionTarget(actionUrl.buffer());
+        messages::actionParameterUnknown(asyncResp->res, actionTarget, key);
         return;
     }
 

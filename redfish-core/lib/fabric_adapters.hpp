@@ -7,6 +7,7 @@
 #include "generated/enums/resource.hpp"
 #include "query.hpp"
 #include "registries/privilege_registry.hpp"
+#include "system_utils.hpp"
 #include "utils/collection.hpp"
 #include "utils/dbus_utils.hpp"
 #include "utils/json_utils.hpp"
@@ -114,8 +115,8 @@ inline void getFabricAdapterState(
     const std::string& serviceName, const std::string& fabricAdapterPath)
 {
     dbus::utility::getProperty<bool>(
-        serviceName, fabricAdapterPath,
-        "xyz.openbmc_project.Inventory.Item", "Present",
+        serviceName, fabricAdapterPath, "xyz.openbmc_project.Inventory.Item",
+        "Present",
         [asyncResp](const boost::system::error_code& ec, const bool present) {
             if (ec)
             {
@@ -170,7 +171,8 @@ inline void doAdapterGet(
     asyncResp->res.addHeader(
         boost::beast::http::field::link,
         "</redfish/v1/JsonSchemas/FabricAdapter/FabricAdapter.json>; rel=describedby");
-    asyncResp->res.jsonValue["@odata.type"] = json_util::odataType("FabricAdapter");
+    asyncResp->res.jsonValue["@odata.type"] =
+        json_util::odataType("FabricAdapter");
     asyncResp->res.jsonValue["Name"] = "Fabric Adapter";
     asyncResp->res.jsonValue["Id"] = adapterId;
     asyncResp->res.jsonValue["@odata.id"] = boost::urls::format(
@@ -273,10 +275,8 @@ inline void handleFabricAdapterGet(
                                    systemName);
         return;
     }
-    if (systemName != BMCWEB_REDFISH_SYSTEM_URI_NAME)
+    if (!system_utils::validateSystemName(asyncResp, systemName))
     {
-        messages::resourceNotFound(asyncResp->res, "ComputerSystem",
-                                   systemName);
         return;
     }
     getValidFabricAdapterPath(
@@ -300,10 +300,8 @@ inline void handleFabricAdapterCollectionGet(
                                    systemName);
         return;
     }
-    if (systemName != BMCWEB_REDFISH_SYSTEM_URI_NAME)
+    if (!system_utils::validateSystemName(asyncResp, systemName))
     {
-        messages::resourceNotFound(asyncResp->res, "ComputerSystem",
-                                   systemName);
         return;
     }
 
@@ -343,10 +341,8 @@ inline void handleFabricAdapterCollectionHead(
                                    systemName);
         return;
     }
-    if (systemName != BMCWEB_REDFISH_SYSTEM_URI_NAME)
+    if (!system_utils::validateSystemName(asyncResp, systemName))
     {
-        messages::resourceNotFound(asyncResp->res, "ComputerSystem",
-                                   systemName);
         return;
     }
     asyncResp->res.addHeader(
@@ -400,10 +396,8 @@ inline void handleFabricAdapterHead(
                                    systemName);
         return;
     }
-    if (systemName != BMCWEB_REDFISH_SYSTEM_URI_NAME)
+    if (!system_utils::validateSystemName(asyncResp, systemName))
     {
-        messages::resourceNotFound(asyncResp->res, "ComputerSystem",
-                                   systemName);
         return;
     }
     getValidFabricAdapterPath(

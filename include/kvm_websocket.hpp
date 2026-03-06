@@ -3,6 +3,7 @@
 #pragma once
 #include "app.hpp"
 #include "async_resp.hpp"
+#include "system_utils.hpp"
 #include "websocket.hpp"
 
 #include <sys/socket.h>
@@ -15,17 +16,17 @@ namespace crow
 namespace obmc_kvm
 {
 
-static constexpr const uint maxSessions = 2;
 std::vector<std::string> csrfTokenlist;
+
 using PropertyValue = std::variant<uint8_t, uint16_t, std::string,
                                    std::vector<std::string>, bool>;
 
-using KvmSessionInfoEntry = std::tuple<uint8_t, std::string, std::string, uint8_t, uint8_t, uint8_t, std::string>;
+using KvmSessionInfoEntry = std::tuple<uint8_t, std::string, std::string,
+                                       uint8_t, uint8_t, uint8_t, std::string>;
 using KvmSessionInfoType = std::vector<KvmSessionInfoEntry>;
 
 uint16_t getPortNumberFromDBus()
 {
-
     PropertyValue property;
     uint16_t portNumber = 5900; // Default port number
     try
@@ -100,30 +101,31 @@ uint16_t getActiveKVMSessionsFromDBus()
 class KvmSession : public std::enable_shared_from_this<KvmSession>
 {
   public:
-    explicit KvmSession(crow::websocket::Connection& connIn) :
+    explicit KvmSession(crow::websocket::Connection& connIn,
+                        const std::uint16_t portIn = 5900) :
         conn(connIn), hostSocket(conn.getIoContext()),
         timeoutInSeconds(
             persistent_data::SessionStore::getInstance().getTimeoutInSeconds())
     {
-        uint16_t port = getPortNumberFromDBus();
+        uint16_t port = (portIn == 5900) ? getPortNumberFromDBus() : portIn;
         boost::asio::ip::tcp::endpoint endpoint(
             boost::asio::ip::make_address("127.0.0.1"), port);
         hostSocket.async_connect(
             endpoint, [this, &connIn](const boost::system::error_code& ec) {
-            if (ec)
-            {
-                BMCWEB_LOG_ERROR(
-                    "conn:{}, Couldn't connect to KVM socket port: {}",
-                    logPtr(&conn), ec);
-                if (ec != boost::asio::error::operation_aborted)
+                if (ec)
                 {
-                    connIn.close("Error in connecting to KVM port");
+                    BMCWEB_LOG_ERROR(
+                        "conn:{}, Couldn't connect to KVM socket port: {}",
+                        logPtr(&conn), ec);
+                    if (ec != boost::asio::error::operation_aborted)
+                    {
+                        connIn.close("Error in connecting to KVM port");
+                    }
+                    return;
                 }
-                return;
-            }
 
-            doRead();
-        });
+                doRead();
+            });
         startTimeoutTimer(); // Invoke the timer function when the KVM WebSocket
                              // is opened.
     }
@@ -168,41 +170,41 @@ class KvmSession : public std::enable_shared_from_this<KvmSession>
             outputBuffer.prepare(outputBuffer.capacity() - outputBuffer.size()),
             [this, weak(weak_from_this())](const boost::system::error_code& ec,
                                            std::size_t bytesRead) {
-            auto self = weak.lock();
-            if (self == nullptr)
-            {
-                return;
-            }
-            BMCWEB_LOG_DEBUG("conn:{}, read done.  Read {} bytes",
-                             logPtr(&conn), bytesRead);
-            if (ec)
-            {
-                BMCWEB_LOG_ERROR(
-                    "conn:{}, Couldn't read from KVM socket port: {}",
-                    logPtr(&conn), ec);
-                if (ec != boost::asio::error::operation_aborted)
+                auto self = weak.lock();
+                if (self == nullptr)
                 {
-                    conn.close("Error in connecting to KVM port");
+                    return;
                 }
-                return;
-            }
+                BMCWEB_LOG_DEBUG("conn:{}, read done.  Read {} bytes",
+                                 logPtr(&conn), bytesRead);
+                if (ec)
+                {
+                    BMCWEB_LOG_ERROR(
+                        "conn:{}, Couldn't read from KVM socket port: {}",
+                        logPtr(&conn), ec);
+                    if (ec != boost::asio::error::operation_aborted)
+                    {
+                        conn.close("Error in connecting to KVM port");
+                    }
+                    return;
+                }
 
-            outputBuffer.commit(bytesRead);
-            std::string_view payload(
-                static_cast<const char*>(outputBuffer.data().data()),
-                bytesRead);
-            BMCWEB_LOG_DEBUG("conn:{}, Sending payload size {}", logPtr(&conn),
-                             payload.size());
-            conn.sendBinary(payload);
-            outputBuffer.consume(bytesRead);
+                outputBuffer.commit(bytesRead);
+                std::string_view payload(
+                    static_cast<const char*>(outputBuffer.data().data()),
+                    bytesRead);
+                BMCWEB_LOG_DEBUG("conn:{}, Sending payload size {}",
+                                 logPtr(&conn), payload.size());
+                conn.sendBinary(payload);
+                outputBuffer.consume(bytesRead);
 
-            // closing KVM when web session deleted
-            if (!conn.session->kvmConnections)
-            {
-                closeWebSocket();
-            }
-            doRead();
-        });
+                // closing KVM when web session deleted
+                if (!conn.session->kvmConnections)
+                {
+                    closeWebSocket();
+                }
+                doRead();
+            });
     }
 
     void doWrite()
@@ -225,36 +227,36 @@ class KvmSession : public std::enable_shared_from_this<KvmSession>
             inputBuffer.data(),
             [this, weak(weak_from_this())](const boost::system::error_code& ec,
                                            std::size_t bytesWritten) {
-            auto self = weak.lock();
-            if (self == nullptr)
-            {
-                return;
-            }
-            BMCWEB_LOG_DEBUG("conn:{}, Wrote {}bytes", logPtr(&conn),
-                             bytesWritten);
-            doingWrite = false;
-            inputBuffer.consume(bytesWritten);
-
-            if (ec == boost::asio::error::eof)
-            {
-                conn.close("KVM socket port closed");
-                return;
-            }
-            if (ec)
-            {
-                BMCWEB_LOG_ERROR("conn:{}, Error in KVM socket write {}",
-                                 logPtr(&conn), ec);
-                if (ec != boost::asio::error::operation_aborted)
+                auto self = weak.lock();
+                if (self == nullptr)
                 {
-                    conn.close("Error in reading to host port");
+                    return;
                 }
-                return;
-            }
+                BMCWEB_LOG_DEBUG("conn:{}, Wrote {}bytes", logPtr(&conn),
+                                 bytesWritten);
+                doingWrite = false;
+                inputBuffer.consume(bytesWritten);
 
-            persistent_data::SessionStore::getInstance()
-                .updatelastSessionTime();
-            doWrite();
-        });
+                if (ec == boost::asio::error::eof)
+                {
+                    conn.close("KVM socket port closed");
+                    return;
+                }
+                if (ec)
+                {
+                    BMCWEB_LOG_ERROR("conn:{}, Error in KVM socket write {}",
+                                     logPtr(&conn), ec);
+                    if (ec != boost::asio::error::operation_aborted)
+                    {
+                        conn.close("Error in reading to host port");
+                    }
+                    return;
+                }
+
+                persistent_data::SessionStore::getInstance()
+                    .updatelastSessionTime();
+                doWrite();
+            });
     }
 
     void startTimeoutTimer()
@@ -343,61 +345,99 @@ static SessionMap sessions;
 
 inline void requestRoutes(App& app)
 {
+    const uint maxSessions = redfish::system_utils::isDualHostEnabled() ? 4 : 2;
     sessions.reserve(maxSessions);
 
     BMCWEB_ROUTE(app, "/kvm/0")
         .websocket()
         .privileges(redfish::privileges::privilegeSetConfigureManager)
-        .onopen([](crow::websocket::Connection& conn) {
-        BMCWEB_LOG_DEBUG("Connection {} opened", logPtr(&conn));
+        .onopen([maxSessions](crow::websocket::Connection& conn) {
+            BMCWEB_LOG_DEBUG("Connection {} opened", logPtr(&conn));
 
-        sessions[&conn] = std::make_shared<KvmSession>(conn);
-        conn.session->kvmConnections++;
-        
-	if (conn.session->cookieAuth == 1)
+            sessions[&conn] = std::make_shared<KvmSession>(conn);
+            conn.session->kvmConnections++;
+
+            if (!redfish::system_utils::isDualHostEnabled())
             {
-                auto it = std::find(csrfTokenlist.begin(), csrfTokenlist.end(),
-                                    conn.session->csrfToken);
-                if (it != csrfTokenlist.end())
+                if (conn.session->cookieAuth == 1)
                 {
-                    csrfTokenlist.push_back(conn.session->csrfToken);
-                    conn.close("Already a session is running in this browser");
-                    return;
-                }
-                else
-                {
-                    csrfTokenlist.push_back(conn.session->csrfToken);
+                    auto it =
+                        std::find(csrfTokenlist.begin(), csrfTokenlist.end(),
+                                  conn.session->csrfToken);
+                    if (it != csrfTokenlist.end())
+                    {
+                        csrfTokenlist.push_back(conn.session->csrfToken);
+                        conn.close(
+                            "Already a session is running in this browser");
+                        return;
+                    }
+                    else
+                    {
+                        csrfTokenlist.push_back(conn.session->csrfToken);
+                    }
                 }
             }
-
-        if (getActiveKVMSessionsFromDBus() >= maxSessions)
-        {
-            conn.close("Max sessions are already connected");
-            return;
-        }
-
-    })
+            if (getActiveKVMSessionsFromDBus() >= maxSessions)
+            {
+                conn.close("Max sessions are already connected");
+                return;
+            }
+        })
         .onclose([](crow::websocket::Connection& conn, const std::string&) {
-	if (conn.session->cookieAuth == 1)
+            if (!redfish::system_utils::isDualHostEnabled())
             {
-                auto it =
-                    std::find(csrfTokenlist.rbegin(), csrfTokenlist.rend(),
-                              conn.session->csrfToken);
-                if (it != csrfTokenlist.rend())
+                if (conn.session->cookieAuth == 1)
                 {
-                    csrfTokenlist.erase(std::next(it).base());
+                    auto it =
+                        std::find(csrfTokenlist.rbegin(), csrfTokenlist.rend(),
+                                  conn.session->csrfToken);
+                    if (it != csrfTokenlist.rend())
+                    {
+                        csrfTokenlist.erase(std::next(it).base());
+                    }
                 }
             }
-        sessions.erase(&conn);
-        conn.session->kvmConnections--;
-    })
+            sessions.erase(&conn);
+            conn.session->kvmConnections--;
+        })
         .onmessage([](crow::websocket::Connection& conn,
                       const std::string& data, bool) {
-        if (sessions[&conn])
-        {
-            sessions[&conn]->onMessage(data);
-        }
-    });
+            if (sessions[&conn])
+            {
+                sessions[&conn]->onMessage(data);
+            }
+        });
+
+    if (redfish::system_utils::isDualHostEnabled())
+    {
+        BMCWEB_ROUTE(app, "/kvm/1")
+            .websocket()
+            .privileges(redfish::privileges::privilegeSetConfigureManager)
+            .onopen([maxSessions](crow::websocket::Connection& conn) {
+                BMCWEB_LOG_DEBUG("Connection {} opened", logPtr(&conn));
+
+                const std::uint16_t port = 5901;
+                sessions[&conn] = std::make_shared<KvmSession>(conn, port);
+                conn.session->kvmConnections++;
+
+                if (getActiveKVMSessionsFromDBus() >= maxSessions)
+                {
+                    conn.close("Max sessions are already connected");
+                    return;
+                }
+            })
+            .onclose([](crow::websocket::Connection& conn, const std::string&) {
+                sessions.erase(&conn);
+                conn.session->kvmConnections--;
+            })
+            .onmessage([](crow::websocket::Connection& conn,
+                          const std::string& data, bool) {
+                if (sessions[&conn])
+                {
+                    sessions[&conn]->onMessage(data);
+                }
+            });
+    }
 }
 
 } // namespace obmc_kvm

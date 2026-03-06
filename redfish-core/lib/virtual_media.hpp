@@ -12,7 +12,9 @@
 #include "logging.hpp"
 #include "query.hpp"
 #include "registries/privilege_registry.hpp"
+#include "system_utils.hpp"
 #include "utils/json_utils.hpp"
+#include "websocket.hpp"
 
 #include <boost/url/format.hpp>
 #include <boost/url/url_view.hpp>
@@ -24,7 +26,6 @@
 #include <ranges>
 #include <regex>
 #include <string_view>
-#include "websocket.hpp"
 
 #define POWER_SAVE_MODE_ENABLE 1
 #define POWER_SAVE_MODE_DISABLE 0
@@ -48,6 +49,11 @@ static constexpr const char* rmediaInterfaceName =
 static constexpr const char* rmediaObjPath =
     "/xyz/openbmc_project/VirtualMedia";
 
+static constexpr const char* rmedia1ServiceName =
+    "xyz.openbmc_project.VirtualMedia1";
+static constexpr const char* rmedia1ObjPath =
+    "/xyz/openbmc_project/VirtualMedia1";
+
 inline bool validateImageUrl(const std::string& url)
 {
     std::string::size_type start = url.find("://") + 3;
@@ -61,7 +67,7 @@ inline bool validateImageUrl(const std::string& url)
         address = url.substr(start + 1, bracketEnd - start - 1);
         path = url.substr(bracketEnd + 2); // Skip ']' and ':'
     }
-    else // IPv4 or FQDN
+    else                                   // IPv4 or FQDN
     {
         address = url.substr(start, colonPos - start);
         path = url.substr(colonPos + 1);
@@ -175,7 +181,7 @@ inline VmMode parseObjectPathAndGetMode(
         return VmMode::Invalid;
     }
 
-    if (type.filename() != "VirtualMedia")
+    if (type.filename() != "VirtualMedia" && type.filename() != "VirtualMedia1")
     {
         return VmMode::Invalid;
     }
@@ -197,12 +203,20 @@ using CheckItemHandler =
                        const std::pair<sdbusplus::message::object_path,
                                        dbus::utility::DBusInterfacesMap>&)>;
 
-inline void
-    findAndParseObject(const std::string& service, const std::string& resName,
-                       const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-                       CheckItemHandler&& handler)
+inline void findAndParseObject(
+    const std::string& service, const std::string& resName,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& name, CheckItemHandler&& handler)
 {
-    sdbusplus::message::object_path path("/xyz/openbmc_project/VirtualMedia");
+    std::string path;
+    if (name == "system1")
+    {
+        path = "/xyz/openbmc_project/VirtualMedia1";
+    }
+    else
+    {
+        path = "/xyz/openbmc_project/VirtualMedia";
+    }
     dbus::utility::getManagedObjects(
         service, path,
         [service, resName, asyncResp, handler = std::move(handler)](
@@ -226,17 +240,24 @@ inline void
             }
 
             BMCWEB_LOG_DEBUG("Parent item not found");
-	    messages::resourceNotFound(asyncResp->res, "VirtualMedia",
-                                               resName);
+            messages::resourceNotFound(asyncResp->res, "VirtualMedia", resName);
         });
 }
 
-inline void  findAndParsePostObject(
+inline void findAndParsePostObject(
     const std::string& service, const std::string& resName,
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    CheckItemHandler&& handler)
+    const std::string& name, CheckItemHandler&& handler)
 {
-    sdbusplus::message::object_path path("/xyz/openbmc_project/VirtualMedia");
+    std::string path;
+    if (name == "system1")
+    {
+        path = "/xyz/openbmc_project/VirtualMedia1";
+    }
+    else
+    {
+        path = "/xyz/openbmc_project/VirtualMedia";
+    }
     dbus::utility::getManagedObjects(
         service, path,
         [service, resName, asyncResp, handler = std::move(handler)](
@@ -274,17 +295,37 @@ inline void  findAndParsePostObject(
  *        validation and invokes callback handler on this item.
  *
  */
-inline void
-    findItemAndRunHandler(const std::shared_ptr<bmcweb::AsyncResp>& aResp,
-                          const std::string& name, const std::string& resName,
-                          CheckItemHandler&& handler, const crow::Request& req)
+inline void findItemAndRunHandler(
+    const std::shared_ptr<bmcweb::AsyncResp>& aResp, const std::string& name,
+    const std::string& resName, CheckItemHandler&& handler,
+    const crow::Request& req)
 {
-    if (name != "bmc")
+    if (system_utils::isDualHostEnabled())
     {
-        messages::resourceNotFound(aResp->res, "VirtualMedia.InsertMedia",
-                                   resName);
+        // For dual node, accept system and system1
+        if (name != "system" && name != "system1")
+        {
+            messages::resourceNotFound(aResp->res, "ComputerSystem", name);
+            return;
+        }
+    }
+    else
+    {
+        if (name != "system")
+        {
+            messages::resourceNotFound(aResp->res, "ComputerSystem", name);
+            return;
+        }
+    }
 
-        return;
+    std::string path;
+    if (name == "system1")
+    {
+        path = "/xyz/openbmc_project/VirtualMedia1";
+    }
+    else
+    {
+        path = "/xyz/openbmc_project/VirtualMedia";
     }
 
     if (req.session->username != "root")
@@ -301,9 +342,9 @@ inline void
     }
 
     crow::connections::systemBus->async_method_call(
-        [aResp, resName, handler = std::move(handler)](
-            const boost::system::error_code ec,
-            const dbus::utility::MapperGetObject& getObjectType) mutable {
+        [aResp, resName, handler = std::move(handler),
+         name](const boost::system::error_code ec,
+               const dbus::utility::MapperGetObject& getObjectType) mutable {
             if (ec)
             {
                 BMCWEB_LOG_ERROR("ObjectMapper::GetObject call failed: {}", ec);
@@ -323,12 +364,13 @@ inline void
             std::string service = getObjectType.begin()->first;
             BMCWEB_LOG_DEBUG("GetObjectType: {}", service);
 
-            findAndParseObject(service, resName, aResp, std::move(handler));
+            findAndParseObject(service, resName, aResp, name,
+                               std::move(handler));
         },
         "xyz.openbmc_project.ObjectMapper",
         "/xyz/openbmc_project/object_mapper",
-        "xyz.openbmc_project.ObjectMapper", "GetObject",
-        "/xyz/openbmc_project/VirtualMedia", std::array<const char*, 0>());
+        "xyz.openbmc_project.ObjectMapper", "GetObject", path,
+        std::array<const char*, 0>());
 }
 
 /**
@@ -360,8 +402,22 @@ inline std::string getTransferProtocolTypeFromUri(const std::string& imageUri)
 }
 
 inline void getRmediareconnectValues(
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& name)
 {
+    std::string path;
+    if (name == "system1")
+    {
+        path = "/xyz/openbmc_project/VirtualMedia1";
+    }
+    else
+    {
+        path = "/xyz/openbmc_project/VirtualMedia";
+    }
+
+    std::string serviceName =
+        (name == "system1") ? rmedia1ServiceName : rmediaServiceName;
+
     crow::connections::systemBus->async_method_call(
         [asyncResp](const boost::system::error_code& ec,
                     const std::tuple<uint32_t, uint32_t>& result) {
@@ -376,15 +432,15 @@ inline void getRmediareconnectValues(
             asyncResp->res.jsonValue["Oem"]["Ami"]["RetryInterval"] =
                 std::get<1>(result);
         },
-        rmediaServiceName, rmediaObjPath, rmediaInterfaceName, "GetAll");
+        serviceName, path, rmediaInterfaceName, "GetAll");
 }
 
 /**
  * @brief Read all known properties from VM object interfaces
  */
-inline void
-    vmParseInterfaceObject(const dbus::utility::DBusInterfacesMap& interfaces,
-                           const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
+inline void vmParseInterfaceObject(
+    const dbus::utility::DBusInterfacesMap& interfaces,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
 {
     for (const auto& [interface, values] : interfaces)
     {
@@ -484,8 +540,21 @@ inline void
 
 inline void getBackedUpImageUrl(
     const std::string& resName,
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& name)
 {
+    std::string ObjPath;
+    if (name == "system1")
+    {
+        ObjPath = "/xyz/openbmc_project/VirtualMedia1";
+    }
+    else
+    {
+        ObjPath = "/xyz/openbmc_project/VirtualMedia";
+    }
+    std::string serviceName =
+        (name == "system1") ? rmedia1ServiceName : rmediaServiceName;
+
     if (resName == "Slot_2" || resName == "Slot_3")
     {
         crow::connections::systemBus->async_method_call(
@@ -510,9 +579,7 @@ inline void getBackedUpImageUrl(
                         "";
                 }
             },
-            "xyz.openbmc_project.VirtualMedia",
-            "/xyz/openbmc_project/VirtualMedia",
-            "org.freedesktop.DBus.Properties", "Get",
+            serviceName, ObjPath, "org.freedesktop.DBus.Properties", "Get",
             "xyz.openbmc_project.VirtualMedia.BackupImageURL", resName);
     }
 }
@@ -525,7 +592,7 @@ inline nlohmann::json vmItemTemplate(const std::string& name,
 {
     nlohmann::json item;
     item["@odata.id"] = boost::urls::format(
-        "/redfish/v1/Managers/{}/VirtualMedia/{}", name, resName);
+        "/redfish/v1/Systems/{}/VirtualMedia/{}", name, resName);
 
     item["@odata.type"] = json_util::odataType("VirtualMedia");
     item["Name"] = "Virtual Removable Media";
@@ -535,14 +602,14 @@ inline nlohmann::json vmItemTemplate(const std::string& name,
     item["ConnectedVia"] = virtual_media::ConnectedVia::NotConnected;
     item["MediaTypes"] = nlohmann::json::array_t({"CD", "USBStick"});
     item["TransferMethod"] = virtual_media::TransferMethod::Stream;
-    item["Oem"]["OpenBMC"]["@odata.type"] = json_util::odataType("OpenBMCVirtualMedia", "VirtualMedia");
+    item["Oem"]["OpenBMC"]["@odata.type"] =
+        json_util::odataType("OpenBMCVirtualMedia", "VirtualMedia");
     item["Oem"]["OpenBMC"]["@odata.id"] = boost::urls::format(
-        "/redfish/v1/Managers/{}/VirtualMedia/{}#/Oem/OpenBMC", name, resName);
+        "/redfish/v1/Systems/{}/VirtualMedia/{}#/Oem/OpenBMC", name, resName);
 
-    item["Oem"]["Ami"]["@odata.type"] =
-        json_util::odataType("AmiVirtualMedia");
+    item["Oem"]["Ami"]["@odata.type"] = json_util::odataType("AmiVirtualMedia");
     item["Oem"]["Ami"]["@odata.id"] = boost::urls::format(
-        "/redfish/v1/Managers/{}/VirtualMedia/{}#/Oem/Ami", name, resName);
+        "/redfish/v1/Systems/{}/VirtualMedia/{}#/Oem/Ami", name, resName);
     return item;
 }
 
@@ -554,8 +621,16 @@ inline void getVmResourceList(std::shared_ptr<bmcweb::AsyncResp> asyncResp,
                               const std::string& name)
 {
     BMCWEB_LOG_DEBUG("Get available Virtual Media resources.");
-    sdbusplus::message::object_path objPath(
-        "/xyz/openbmc_project/VirtualMedia");
+    std::string objPath;
+    if (name == "system1")
+    {
+        objPath = "/xyz/openbmc_project/VirtualMedia1";
+    }
+    else
+    {
+        objPath = "/xyz/openbmc_project/VirtualMedia";
+    }
+
     dbus::utility::getManagedObjects(
         service, objPath,
         [name, asyncResp{std::move(asyncResp)}](
@@ -579,19 +654,19 @@ inline void getVmResourceList(std::shared_ptr<bmcweb::AsyncResp> asyncResp,
                 }
 
                 item["@odata.id"] = boost::urls::format(
-                    "/redfish/v1/Managers/{}/VirtualMedia/{}", name, path);
+                    "/redfish/v1/Systems/{}/VirtualMedia/{}", name, path);
                 members.emplace_back(std::move(item));
             }
             asyncResp->res.jsonValue["Members@odata.count"] = members.size();
         });
 }
 
-inline void
-    afterGetVmData(const std::string& name, const std::string& /*service*/,
-                   const std::string& resName,
-                   const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-                   const std::pair<sdbusplus::message::object_path,
-                                   dbus::utility::DBusInterfacesMap>& item)
+inline void afterGetVmData(
+    const std::string& name, const std::string& /*service*/,
+    const std::string& resName,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::pair<sdbusplus::message::object_path,
+                    dbus::utility::DBusInterfacesMap>& item)
 {
     VmMode mode = parseObjectPathAndGetMode(item.first, resName);
     if (mode == VmMode::Invalid)
@@ -600,23 +675,23 @@ inline void
     }
 
     asyncResp->res.jsonValue = vmItemTemplate(name, resName);
-    getBackedUpImageUrl(resName, asyncResp);
+    getBackedUpImageUrl(resName, asyncResp, name);
 
     // Check if dbus path is Legacy type
     if (mode == VmMode::Legacy)
     {
         asyncResp->res.jsonValue["Actions"]["#VirtualMedia.InsertMedia"]
                                 ["target"] = boost::urls::format(
-            "/redfish/v1/Managers/{}/VirtualMedia/{}/Actions/VirtualMedia.InsertMedia",
+            "/redfish/v1/Systems/{}/VirtualMedia/{}/Actions/VirtualMedia.InsertMedia",
             name, resName);
-        getRmediareconnectValues(asyncResp);
+        getRmediareconnectValues(asyncResp, name);
     }
 
     vmParseInterfaceObject(item.second, asyncResp);
 
     asyncResp->res.jsonValue["Actions"]["#VirtualMedia.EjectMedia"]
                             ["target"] = boost::urls::format(
-        "/redfish/v1/Managers/{}/VirtualMedia/{}/Actions/VirtualMedia.EjectMedia",
+        "/redfish/v1/Systems/{}/VirtualMedia/{}/Actions/VirtualMedia.EjectMedia",
         name, resName);
 }
 
@@ -629,7 +704,7 @@ inline void getVmData(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
 {
     BMCWEB_LOG_DEBUG("Get Virtual Media resource data.");
 
-    findAndParseObject(service, resName, asyncResp,
+    findAndParseObject(service, resName, asyncResp, name,
                        std::bind_front(afterGetVmData, name));
 }
 
@@ -637,7 +712,7 @@ inline void getVmPostData(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                           const std::string& service, const std::string& name,
                           const std::string& resName)
 {
-    findAndParsePostObject(service, resName, asyncResp,
+    findAndParsePostObject(service, resName, asyncResp, name,
                            std::bind_front(afterGetVmData, name));
 }
 
@@ -657,8 +732,8 @@ enum class TransferProtocol
  * @brief Function extracts transfer protocol type from URI.
  *
  */
-inline std::optional<TransferProtocol>
-    getTransferProtocolFromUri(const boost::urls::url_view_base& imageUri)
+inline std::optional<TransferProtocol> getTransferProtocolFromUri(
+    const boost::urls::url_view_base& imageUri)
 {
     std::string_view scheme = imageUri.scheme();
     if (scheme == "smb")
@@ -736,32 +811,54 @@ inline std::string getUriWithTransferProtocol(
     return imageUri;
 }
 
-inline void setUserName(std::shared_ptr<bmcweb::AsyncResp> asyncResp, const std::string& userName, const std::string& name)
+inline void setUserName(std::shared_ptr<bmcweb::AsyncResp> asyncResp,
+                        const std::string& userName, const std::string& name,
+                        const std::string& systemName)
 {
-   sdbusplus::message::object_path path;
+    sdbusplus::message::object_path path;
 
-    if (name == "Slot_0" || name == "Slot_1" )
+    std::string serviceName =
+        (systemName == "system1") ? rmedia1ServiceName : rmediaServiceName;
+
+    if (name == "Slot_0" || name == "Slot_1")
     {
-        path = sdbusplus::message::object_path (
-        "/xyz/openbmc_project/VirtualMedia/Proxy");
+        if (systemName == "system")
+        {
+            path = sdbusplus::message::object_path(
+                "/xyz/openbmc_project/VirtualMedia/Proxy");
+        }
+        else if (systemName == "system1")
+        {
+            path = sdbusplus::message::object_path(
+                "/xyz/openbmc_project/VirtualMedia1/Proxy");
+        }
     }
-    else if(name == "Slot_2" || name == "Slot_3" )
+    else if (name == "Slot_2" || name == "Slot_3")
     {
-        path = sdbusplus::message::object_path (
-        "/xyz/openbmc_project/VirtualMedia/Legacy");
+        if (systemName == "system")
+        {
+            path = sdbusplus::message::object_path(
+                "/xyz/openbmc_project/VirtualMedia/Legacy");
+        }
+        else if (systemName == "system1")
+        {
+            path = sdbusplus::message::object_path(
+                "/xyz/openbmc_project/VirtualMedia1/Legacy");
+        }
     }
+
     path /= name;
     sdbusplus::asio::setProperty(
-        *crow::connections::systemBus, rmediaServiceName,
-        path, "xyz.openbmc_project.VirtualMedia.MountPoint", "UserName",
-        userName, [asyncResp](const boost::system::error_code& ec) {
+        *crow::connections::systemBus, serviceName, path,
+        "xyz.openbmc_project.VirtualMedia.MountPoint", "UserName", userName,
+        [asyncResp](const boost::system::error_code& ec) {
             if (ec)
             {
                 BMCWEB_LOG_ERROR("Failed to set UserName property: {}", ec);
                 messages::internalError(asyncResp->res);
                 return;
             }
-        }); 
+        });
 }
 
 struct InsertMediaActionParams
@@ -796,8 +893,9 @@ struct MatchWrapper
 static inline std::shared_ptr<MatchWrapper> doListenForCompletion(
     const std::string& name, const std::string& objectPath,
     const std::string& action, bool legacy,
-    std::shared_ptr<bmcweb::AsyncResp> asyncResp,
-    std::string userName)
+    std::shared_ptr<bmcweb::AsyncResp> asyncResp, std::string userName,
+    const std::string& systemName)
+
 {
     BMCWEB_LOG_DEBUG("Start Listening for completion : {}", action);
     std::string matcherString = sdbusplus::bus::match::rules::type::signal();
@@ -807,14 +905,23 @@ static inline std::shared_ptr<MatchWrapper> doListenForCompletion(
 
     matcherString += sdbusplus::bus::match::rules::interface(interface);
     matcherString += sdbusplus::bus::match::rules::member("Completion");
-    matcherString += sdbusplus::bus::match::rules::sender(
-        "xyz.openbmc_project.VirtualMedia");
+
+    if (systemName == "system1")
+    {
+        matcherString += sdbusplus::bus::match::rules::sender(
+            "xyz.openbmc_project.VirtualMedia1");
+    }
+    else
+    {
+        matcherString += sdbusplus::bus::match::rules::sender(
+            "xyz.openbmc_project.VirtualMedia");
+    }
     matcherString += sdbusplus::bus::match::rules::path(objectPath);
 
     auto matchWrapper = std::make_shared<MatchWrapper>();
     auto matchHandler = [asyncResp = std::move(asyncResp), name, action,
-                         objectPath,
-                         matchWrapper, userName](sdbusplus::message::message& m) {
+                         objectPath, matchWrapper, userName,
+                         systemName](sdbusplus::message::message& m) {
         int errorCode = 0;
         try
         {
@@ -826,7 +933,7 @@ static inline std::shared_ptr<MatchWrapper> doListenForCompletion(
             {
                 case 0: // success
                     BMCWEB_LOG_INFO("Signal received: Success");
-                    setUserName(asyncResp, userName, name);
+                    setUserName(asyncResp, userName, name, systemName);
                     messages::success(asyncResp->res);
                     break;
                 case EPERM:
@@ -890,10 +997,12 @@ static inline std::shared_ptr<MatchWrapper> doListenForCompletion(
  *
  * All BMC state properties will be retrieved before sending reset request.
  */
-inline void doMountVmLegacy(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-                            const std::string& service, const std::string& name,
-                            const std::string& imageUrl, bool rw,
-                            std::string&& userName, std::string&& password,const std::string& sessionId)
+inline void doMountVmLegacy(
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& service, const std::string& name,
+    const std::string& imageUrl, bool rw, std::string&& userName,
+    std::string&& password, const std::string& sessionId,
+    const std::string& systemName)
 {
     std::string userNameCopy = userName;
     int fd = -1;
@@ -927,11 +1036,21 @@ inline void doMountVmLegacy(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                 }
             });
     }
-    const std::string objectPath =
-        "/xyz/openbmc_project/VirtualMedia/Legacy/" + name;
+    std::string objectPath;
+    if (systemName == "system1")
+    {
+        objectPath = "/xyz/openbmc_project/VirtualMedia1/Legacy/" + name;
+        BMCWEB_LOG_DEBUG("Mounting Virtual Media on system1 in Legacy mode");
+    }
+    else
+    {
+        objectPath = "/xyz/openbmc_project/VirtualMedia/Legacy/" + name;
+        BMCWEB_LOG_DEBUG("Mounting Virtual Media in Legacy mode");
+    }
     const std::string action = "VirtualMedia.InsertMedia";
     auto wrapper =
-        doListenForCompletion(name, objectPath, action, true, asyncResp, std::move(userNameCopy));
+        doListenForCompletion(name, objectPath, action, true, asyncResp,
+                              std::move(userNameCopy), systemName);
 
     if (imageUrl.find("nfs://") != 0)
     {
@@ -939,12 +1058,9 @@ inline void doMountVmLegacy(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
             std::in_place_type<sdbusplus::message::unix_fd>, fd);
     }
 
-    sdbusplus::message::object_path path(
-        "/xyz/openbmc_project/VirtualMedia/Legacy");
-    path /= name;
     crow::connections::systemBus->async_method_call(
-        [asyncResp, secretPipe, name, action, wrapper,
-         objectPath,sessionId](const boost::system::error_code& ec, bool success) {
+        [asyncResp, secretPipe, name, action, wrapper, objectPath, sessionId,
+         systemName](const boost::system::error_code& ec, bool success) {
             if (ec)
             {
                 BMCWEB_LOG_ERROR("Bad D-Bus request error: {}", ec);
@@ -957,8 +1073,8 @@ inline void doMountVmLegacy(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                     messages::accessDenied(
                         asyncResp->res,
                         boost::urls::format(
-                            "/redfish/v1/Managers/bmc/VirtualMedia/{}/Actions/{}",
-                            name, action));
+                            "/redfish/v1/Systems/{}/VirtualMedia/{}/Actions/{}",
+                            systemName, name, action));
                 }
                 else
                 {
@@ -973,7 +1089,7 @@ inline void doMountVmLegacy(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
             }
         },
         service, objectPath, "xyz.openbmc_project.VirtualMedia.Legacy", "Mount",
-        imageUrl, rw, unixFd,sessionId);
+        imageUrl, rw, unixFd, sessionId);
 }
 
 /**
@@ -984,7 +1100,7 @@ inline void validateParams(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                            const std::string& service,
                            const std::string& resName,
                            InsertMediaActionParams& actionParams,
-                          const crow::Request& req)
+                           const crow::Request& req, const std::string& name)
 {
     BMCWEB_LOG_DEBUG("Validation started");
     // required param imageUrl must not be empty
@@ -993,7 +1109,7 @@ inline void validateParams(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
         BMCWEB_LOG_ERROR("Request action parameter Image is empty.");
 
         boost::urls::url urlObj = boost::urls::format(
-            "/redfish/v1/Managers/bmc/VirtualMedia/{}/Actions/{}", resName,
+            "/redfish/v1/Systems/{}/VirtualMedia/{}/Actions/{}", resName, name,
             "VirtualMedia.InsertMedia");
         std::string Url = urlObj.buffer();
         messages::actionParameterMissing(asyncResp->res, Url, "Image");
@@ -1012,11 +1128,11 @@ inline void validateParams(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
         return;
     }
     // required to check for correct Mediatype format for param imageUrl
-    else if(actionParams.imageUrl)
+    else if (actionParams.imageUrl)
     {
         // Parse the URI
         boost::system::result<boost::urls::url_view> url =
-            boost::urls::parse_uri(*actionParams.imageUrl); 
+            boost::urls::parse_uri(*actionParams.imageUrl);
         if (!url)
         {
             messages::actionParameterValueFormatError(
@@ -1027,14 +1143,16 @@ inline void validateParams(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
         std::string host = url->host();
         static const std::regex ipv4Pattern(R"(^(\d{1,3}\.){3}\d{1,3}$)");
         static const std::regex ipv6Pattern(R"(^\[?[0-9a-fA-F:]+\]?$)");
-        static const std::regex domainPattern(R"(^([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}$)");
+        static const std::regex domainPattern(
+            R"(^([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}$)");
 
         if (!std::regex_match(host, ipv4Pattern) &&
             !std::regex_match(host, ipv6Pattern) &&
             !std::regex_match(host, domainPattern))
         {
             BMCWEB_LOG_ERROR("Invalid host in URI", host);
-            messages::propertyValueFormatError(asyncResp->res, *actionParams.imageUrl, "Image");
+            messages::propertyValueFormatError(asyncResp->res,
+                                               *actionParams.imageUrl, "Image");
             return;
         }
         // Validate path and extension
@@ -1043,17 +1161,20 @@ inline void validateParams(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
         if (Index == std::string::npos)
         {
             BMCWEB_LOG_ERROR("No file extension found in path");
-            messages::propertyValueFormatError(asyncResp->res, *actionParams.imageUrl, "Image");
+            messages::propertyValueFormatError(asyncResp->res,
+                                               *actionParams.imageUrl, "Image");
             return;
         }
         std::string MediaType = path.substr(Index);
-        std::transform(MediaType.begin(), MediaType.end(), MediaType.begin(), ::tolower);
+        std::transform(MediaType.begin(), MediaType.end(), MediaType.begin(),
+                       ::tolower);
         if ((MediaType != ".iso") && (MediaType != ".ima") &&
             (MediaType != ".img") && (MediaType != ".nrg") &&
             (MediaType != ".vhd") && (MediaType != ".vmdk"))
         {
             BMCWEB_LOG_ERROR("Invalid Media format", MediaType);
-            messages::propertyValueFormatError(asyncResp->res, *actionParams.imageUrl, "Image");
+            messages::propertyValueFormatError(asyncResp->res,
+                                               *actionParams.imageUrl, "Image");
             return;
         }
         std::optional<TransferProtocol> uriTransferProtocolType =
@@ -1151,20 +1272,21 @@ inline void validateParams(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                  actionParams.imageUrl->find("smb://[") == 0))
             {
                 std::size_t startBracket = actionParams.imageUrl->find('[');
-                auto endBracket = actionParams.imageUrl->find(']', startBracket);
+                auto endBracket =
+                    actionParams.imageUrl->find(']', startBracket);
                 auto colon = actionParams.imageUrl->find(':', endBracket);
- 
+
                 if (endBracket != std::string::npos && colon == endBracket + 1)
                 {
                     std::string ipv6 = actionParams.imageUrl->substr(
-                            startBracket + 1, endBracket - (startBracket + 1));
+                        startBracket + 1, endBracket - (startBracket + 1));
                     std::string path = actionParams.imageUrl->substr(colon + 1);
- 
+
                     if (*actionParams.transferProtocolType == "NFS")
                     {
                         *actionParams.imageUrl = "nfs://" + ipv6 + ":" + path;
                     }
-                    else 
+                    else
                     {
                         *actionParams.imageUrl = "smb://" + ipv6 + path;
                     }
@@ -1193,7 +1315,7 @@ inline void validateParams(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
 
         return;
     }
-    
+
     // validate the Username and Password for CIFS and HTTPS
 
     if (actionParams.transferProtocolType == "CIFS" ||
@@ -1232,16 +1354,17 @@ inline void validateParams(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
     }
     std::string sessionId;
     std::string uniqueId = req.session->uniqueId;
-    if (persistent_data::sessionMap.find(uniqueId) !=         
-		    persistent_data::sessionMap.end())
+    if (persistent_data::sessionMap.find(uniqueId) !=
+        persistent_data::sessionMap.end())
     {
-       sessionId = "session_" + std::to_string(persistent_data::sessionMap[uniqueId]);
+        sessionId = "session_" +
+                    std::to_string(persistent_data::sessionMap[uniqueId]);
     }
 
     doMountVmLegacy(asyncResp, service, resName, *actionParams.imageUrl,
                     !(actionParams.writeProtected.value_or(false)),
                     std::move(*actionParams.userName),
-                    std::move(*actionParams.password),sessionId);
+                    std::move(*actionParams.password), sessionId, name);
 }
 
 /**
@@ -1251,20 +1374,28 @@ inline void validateParams(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
  */
 inline void doEjectAction(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                           const std::string& service, const std::string& name,
-                          bool legacy)
+                          const std::string& systemName, bool legacy)
 {
     const std::string vmMode = getModeName(legacy);
-    const std::string objectPath =
-        "/xyz/openbmc_project/VirtualMedia/" + vmMode + "/" + name;
+    std::string objectPath;
+    if (systemName == "system1")
+    {
+        objectPath = "/xyz/openbmc_project/VirtualMedia1/" + vmMode + "/" +
+                     name;
+    }
+    else
+    {
+        objectPath = "/xyz/openbmc_project/VirtualMedia/" + vmMode + "/" + name;
+    }
     const std::string ifaceName = "xyz.openbmc_project.VirtualMedia." + vmMode;
     std::string action = "VirtualMedia.Eject";
 
-    auto wrapper =
-        doListenForCompletion(name, objectPath, action, legacy, asyncResp, "");
+    auto wrapper = doListenForCompletion(name, objectPath, action, legacy,
+                                         asyncResp, "", systemName);
 
     crow::connections::systemBus->async_method_call(
-        [asyncResp, name, action, objectPath,
-         wrapper](const boost::system::error_code ec, bool success) {
+        [asyncResp, name, action, objectPath, wrapper,
+         systemName](const boost::system::error_code ec, bool success) {
             if (ec)
             {
                 BMCWEB_LOG_ERROR("Bad D-Bus request error: {}", ec);
@@ -1277,8 +1408,8 @@ inline void doEjectAction(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                     messages::accessDenied(
                         asyncResp->res,
                         boost::urls::format(
-                            "/redfish/v1/Managers/bmc/VirtualMedia/{}/Actions/{}",
-                            name, action));
+                            "/redfish/v1/Systems/{}/VirtualMedia/{}/Actions/{}",
+                            systemName, name, action));
                 }
                 else
                 {
@@ -1297,7 +1428,7 @@ inline void doEjectAction(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
         service, objectPath, ifaceName, "Unmount");
 }
 
-inline void handleManagersVirtualMediaActionInsertPost(
+inline void handleSystemsVirtualMediaActionInsertPost(
     crow::App& app, const crow::Request& req,
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
     const std::string& name, const std::string& resName)
@@ -1308,12 +1439,12 @@ inline void handleManagersVirtualMediaActionInsertPost(
     }
 
     constexpr std::string_view action = "VirtualMedia.InsertMedia";
-    if (name != "bmc")
-    {
-        messages::resourceNotFound(asyncResp->res, action, resName);
 
+    if (!system_utils::validateSystemName(asyncResp, name))
+    {
         return;
     }
+
     if ((resName == "Slot_0") || (resName == "Slot_1"))
     {
         messages::resourceNotFound(asyncResp->res, "Virtual Media", resName);
@@ -1338,100 +1469,116 @@ inline void handleManagersVirtualMediaActionInsertPost(
     asyncResp->res.addHeader("Allow", "POST");
 
     // Read obligatory parameters (url of image)
-    if (!json_util::readJsonAction( //
-            req, asyncResp->res, //
-            "Image", actionParams.imageUrl, //
-            "WriteProtected", actionParams.writeProtected, //
-            "UserName", actionParams.userName, //
-            "Password", actionParams.password, //
-            "Inserted", actionParams.inserted, //
-            "TransferMethod", actionParams.transferMethod, //
+    if (!json_util::readJsonAction(                                   //
+            req, asyncResp->res,                                      //
+            "Image", actionParams.imageUrl,                           //
+            "WriteProtected", actionParams.writeProtected,            //
+            "UserName", actionParams.userName,                        //
+            "Password", actionParams.password,                        //
+            "Inserted", actionParams.inserted,                        //
+            "TransferMethod", actionParams.transferMethod,            //
             "TransferProtocolType", actionParams.transferProtocolType //
             ))
     {
         return;
     }
 
-    std::string objPath = "/xyz/openbmc_project/VirtualMedia/Legacy/" + resName;
+    std::string objPath, service, vmObjectPath;
+
+    if (name == "system1")
+    {
+        objPath = "/xyz/openbmc_project/VirtualMedia1/Legacy/" + resName;
+        service = "xyz.openbmc_project.VirtualMedia1";
+        vmObjectPath = "/xyz/openbmc_project/VirtualMedia1";
+    }
+    else
+    {
+        objPath = "/xyz/openbmc_project/VirtualMedia/Legacy/" + resName;
+        service = "xyz.openbmc_project.VirtualMedia";
+        vmObjectPath = "/xyz/openbmc_project/VirtualMedia";
+    }
     dbus::utility::getProperty<bool>(
-        "xyz.openbmc_project.VirtualMedia", objPath,
-        "xyz.openbmc_project.VirtualMedia.Process", "Active",
-        [asyncResp, action, actionParams, &req,
-                                 resName](const boost::system::error_code& ec1, bool present) {
-            BMCWEB_LOG_DEBUG("handleManagersVirtualMediaActionInsertPost ");
-            if (ec1) {
-                if (ec1.value() != EBADR) 
-		{
+        service, objPath, "xyz.openbmc_project.VirtualMedia.Process", "Active",
+        [asyncResp, action, actionParams, &req, resName, name,
+         vmObjectPath](const boost::system::error_code& ec1, bool present) {
+            BMCWEB_LOG_DEBUG("handleSystemsVirtualMediaActionInsertPost ");
+            if (ec1)
+            {
+                if (ec1.value() != EBADR)
+                {
                     messages::internalError(asyncResp->res);
                 }
-		return;
+                return;
             }
-            if (present) 
-	    {
-		messages::resourceAlreadyExists(asyncResp->res, "Slot ",
-			       				resName, "can't insert");
-		return;
-
+            if (present)
+            {
+                messages::resourceAlreadyExists(asyncResp->res, "Slot ",
+                                                resName, "can't insert");
+                return;
             }
-	    else if (!present)
-	    {
-    		dbus::utility::getDbusObject(
-        		"/xyz/openbmc_project/VirtualMedia", {},
-		        [&req,asyncResp, action, actionParams,
-		        resName](const boost::system::error_code& ec,
-	                const dbus::utility::MapperGetObject& getObjectType) mutable {
-            		if (ec)
-            		{	
-                		BMCWEB_LOG_ERROR("ObjectMapper::GetObject call failed: {}", ec);
-                		messages::resourceNotFound(asyncResp->res, action, resName);
-                		return;
-            		}
+            else if (!present)
+            {
+                dbus::utility::getDbusObject(
+                    vmObjectPath, {},
+                    [&req, asyncResp, action, actionParams, resName,
+                     vmObjectPath, name](const boost::system::error_code& ec,
+                                         const dbus::utility::MapperGetObject&
+                                             getObjectType) mutable {
+                        if (ec)
+                        {
+                            BMCWEB_LOG_ERROR(
+                                "ObjectMapper::GetObject call failed: {}", ec);
+                            messages::resourceNotFound(asyncResp->res, action,
+                                                       resName);
+                            return;
+                        }
 
-            		std::string service = getObjectType.begin()->first;
-            		BMCWEB_LOG_DEBUG("GetObjectType: {}", service);
+                        std::string service = getObjectType.begin()->first;
+                        BMCWEB_LOG_DEBUG("GetObjectType: {}", service);
 
-            		sdbusplus::message::object_path path(
-                		"/xyz/openbmc_project/VirtualMedia");
-            		dbus::utility::getManagedObjects(
-                	service, path,
-			[&req,service, resName, action, actionParams, asyncResp](
-                    		const boost::system::error_code& ec2,
-                    		const dbus::utility::ManagedObjectType& subtree) mutable {
-                    	if (ec2)
-                    	{
-                        	// Not possible in proxy mode
-                        	BMCWEB_LOG_DEBUG("InsertMedia not "
-                                	         "allowed in proxy mode");
-                        	messages::resourceNotFound(asyncResp->res, action,
-                                	                   resName);
+                        dbus::utility::getManagedObjects(
+                            service, vmObjectPath,
+                            [&req, service, resName, action, actionParams,
+                             asyncResp,
+                             name](const boost::system::error_code& ec2,
+                                   const dbus::utility::ManagedObjectType&
+                                       subtree) mutable {
+                                if (ec2)
+                                {
+                                    // Not possible in proxy mode
+                                    BMCWEB_LOG_DEBUG("InsertMedia not "
+                                                     "allowed in proxy mode");
+                                    messages::resourceNotFound(asyncResp->res,
+                                                               action, resName);
 
-                        	return;
-                    	}
-                    	for (const auto& object : subtree)
-                    	{
-                        	VmMode mode =
-                            		parseObjectPathAndGetMode(object.first, resName);
-                        	if (mode == VmMode::Legacy)
-                        	{
-                            	validateParams(asyncResp, service, resName,
-					       	actionParams,req);
+                                    return;
+                                }
+                                for (const auto& object : subtree)
+                                {
+                                    VmMode mode = parseObjectPathAndGetMode(
+                                        object.first, resName);
+                                    if (mode == VmMode::Legacy)
+                                    {
+                                        validateParams(asyncResp, service,
+                                                       resName, actionParams,
+                                                       req, name);
 
-                            	return;
-                        	}
-                    	}
-                    	BMCWEB_LOG_DEBUG("Parent item not found");
-                    	messages::resourceNotFound(asyncResp->res, "VirtualMedia",
-                                               resName);
-                	});
-        	});
-	    }
-	});
+                                        return;
+                                    }
+                                }
+                                BMCWEB_LOG_DEBUG("Parent item not found");
+                                messages::resourceNotFound(
+                                    asyncResp->res, "VirtualMedia", resName);
+                            });
+                    });
+            }
+        });
 }
 
-inline void handleManagersVirtualMediaActionEject(
+inline void handleSystemsVirtualMediaActionEject(
     crow::App& app, const crow::Request& req,
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    const std::string& managerName, const std::string& resName)
+    const std::string& name, const std::string& resName)
 {
     if (!redfish::setUpRedfishRoute(app, req, asyncResp))
     {
@@ -1439,12 +1586,12 @@ inline void handleManagersVirtualMediaActionEject(
     }
 
     constexpr std::string_view action = "VirtualMedia.EjectMedia";
-    if (managerName != "bmc")
-    {
-        messages::resourceNotFound(asyncResp->res, action, resName);
 
+    if (!system_utils::validateSystemName(asyncResp, name))
+    {
         return;
     }
+
     if (req.session->username != "root")
     {
         auto result = find(req.session->userGroups.begin(),
@@ -1458,26 +1605,48 @@ inline void handleManagersVirtualMediaActionEject(
             return;
         }
     }
-    std::string objectPathStr;
+    std::string objectPathStr, vmService;
     if (resName == "Slot_2" || resName == "Slot_3")
     {
-        objectPathStr =
-            std::string("/xyz/openbmc_project/VirtualMedia/Legacy/") +
-            std::string(resName);
+        if (name == "system1")
+        {
+            vmService = "xyz.openbmc_project.VirtualMedia1";
+            objectPathStr =
+                std::string("/xyz/openbmc_project/VirtualMedia1/Legacy/") +
+                std::string(resName);
+        }
+        else
+        {
+            vmService = "xyz.openbmc_project.VirtualMedia";
+            objectPathStr =
+                std::string("/xyz/openbmc_project/VirtualMedia/Legacy/") +
+                std::string(resName);
+        }
     }
     else
     {
-        objectPathStr =
-            std::string("/xyz/openbmc_project/VirtualMedia/Proxy/") +
-            std::string(resName);
+        if (name == "system1")
+        {
+            vmService = "xyz.openbmc_project.VirtualMedia1";
+            objectPathStr =
+                std::string("/xyz/openbmc_project/VirtualMedia1/Proxy/") +
+                std::string(resName);
+        }
+        else
+        {
+            vmService = "xyz.openbmc_project.VirtualMedia";
+            objectPathStr =
+                std::string("/xyz/openbmc_project/VirtualMedia/Proxy/") +
+                std::string(resName);
+        }
     }
-    const char* objectPath = objectPathStr.c_str();
+    std::string objectPath = std::move(objectPathStr);
 
     dbus::utility::getProperty<bool>(
-        *crow::connections::systemBus, "xyz.openbmc_project.VirtualMedia",
-        objectPath, "xyz.openbmc_project.VirtualMedia.Process", "Active",
-        [asyncResp, action,
-         resName](const boost::system::error_code& ec1, bool ejectState) {
+        *crow::connections::systemBus, vmService, objectPath,
+        "xyz.openbmc_project.VirtualMedia.Process", "Active",
+        [asyncResp, action, resName, name,
+         objectPath](const boost::system::error_code& ec1, bool ejectState) {
             if (ec1)
             {
                 BMCWEB_LOG_ERROR("GetProperty call failed: {}", ec1);
@@ -1496,8 +1665,8 @@ inline void handleManagersVirtualMediaActionEject(
             else
             {
                 dbus::utility::getDbusObject(
-                    "/xyz/openbmc_project/VirtualMedia", {},
-                    [asyncResp, action, resName](
+                    objectPath, {},
+                    [asyncResp, action, resName, name](
                         const boost::system::error_code& ec2,
                         const dbus::utility::MapperGetObject& getObjectType) {
                         if (ec2)
@@ -1511,14 +1680,21 @@ inline void handleManagersVirtualMediaActionEject(
                         std::string service = getObjectType.begin()->first;
                         BMCWEB_LOG_DEBUG("GetObjectType: {}", service);
 
-                        sdbusplus::message::object_path path(
-                            "/xyz/openbmc_project/VirtualMedia");
+                        std::string path;
+                        if (name == "system1")
+                        {
+                            path = "/xyz/openbmc_project/VirtualMedia1";
+                        }
+                        else
+                        {
+                            path = "/xyz/openbmc_project/VirtualMedia";
+                        }
                         dbus::utility::getManagedObjects(
                             service, path,
-                            [resName, service, action,
-                             asyncResp](const boost::system::error_code& ec,
-                                        const dbus::utility::ManagedObjectType&
-                                            subtree) {
+                            [resName, service, action, asyncResp,
+                             name](const boost::system::error_code& ec,
+                                   const dbus::utility::ManagedObjectType&
+                                       subtree) {
                                 if (ec)
                                 {
                                     BMCWEB_LOG_ERROR(
@@ -1535,7 +1711,7 @@ inline void handleManagersVirtualMediaActionEject(
                                     if (mode != VmMode::Invalid)
                                     {
                                         doEjectAction(asyncResp, service,
-                                                      resName,
+                                                      resName, name,
                                                       mode == VmMode::Legacy);
                                         return;
                                     }
@@ -1549,7 +1725,7 @@ inline void handleManagersVirtualMediaActionEject(
         });
 }
 
-inline void handleManagersVirtualMediaCollectionGet(
+inline void handleSystemsVirtualMediaCollectionGet(
     crow::App& app, const crow::Request& req,
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
     const std::string& name)
@@ -1558,10 +1734,9 @@ inline void handleManagersVirtualMediaCollectionGet(
     {
         return;
     }
-    if (name != "bmc")
-    {
-        messages::resourceNotFound(asyncResp->res, "VirtualMedia", name);
 
+    if (!system_utils::validateSystemName(asyncResp, name))
+    {
         return;
     }
 
@@ -1571,10 +1746,20 @@ inline void handleManagersVirtualMediaCollectionGet(
     asyncResp->res.jsonValue["Description"] =
         "The Collection for Virtual Media Services";
     asyncResp->res.jsonValue["@odata.id"] =
-        boost::urls::format("/redfish/v1/Managers/{}/VirtualMedia", name);
+        boost::urls::format("/redfish/v1/Systems/{}/VirtualMedia", name);
+
+    std::string path;
+    if (name == "system1")
+    {
+        path = "/xyz/openbmc_project/VirtualMedia1";
+    }
+    else
+    {
+        path = "/xyz/openbmc_project/VirtualMedia";
+    }
 
     dbus::utility::getDbusObject(
-        "/xyz/openbmc_project/VirtualMedia", {},
+        path, {},
         [asyncResp, name](const boost::system::error_code& ec,
                           const dbus::utility::MapperGetObject& getObjectType) {
             if (ec)
@@ -1591,10 +1776,10 @@ inline void handleManagersVirtualMediaCollectionGet(
         });
 }
 
-inline void
-    handleVirtualMediaGet(crow::App& app, const crow::Request& req,
-                          const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-                          const std::string& name, const std::string& resName)
+inline void handleVirtualMediaGet(
+    crow::App& app, const crow::Request& req,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& name, const std::string& resName)
 {
     asyncResp->res.clearHeader(boost::beast::http::field::allow);
 
@@ -1602,10 +1787,8 @@ inline void
     {
         return;
     }
-    if (name != "bmc")
+    if (!system_utils::validateSystemName(asyncResp, name))
     {
-        messages::resourceNotFound(asyncResp->res, "VirtualMedia", resName);
-
         return;
     }
 
@@ -1614,15 +1797,15 @@ inline void
         return;
     }
 
-    if(resName == "Slot_0" || resName == "Slot_1")
+    if (resName == "Slot_0" || resName == "Slot_1")
     {
-        asyncResp->res.addHeader("Allow", "GET");   
+        asyncResp->res.addHeader("Allow", "GET");
     }
     else
     {
         asyncResp->res.addHeader("Allow", "GET, PATCH");
     }
- 
+
     if (req.session->username != "root")
     {
         auto result = find(req.session->userGroups.begin(),
@@ -1634,8 +1817,18 @@ inline void
             return;
         }
     }
+
+    std::string path;
+    if (name == "system1")
+    {
+        path = "/xyz/openbmc_project/VirtualMedia1";
+    }
+    else
+    {
+        path = "/xyz/openbmc_project/VirtualMedia";
+    }
     dbus::utility::getDbusObject(
-        "/xyz/openbmc_project/VirtualMedia", {},
+        path, {},
         [asyncResp, name,
          resName](const boost::system::error_code& ec,
                   const dbus::utility::MapperGetObject& getObjectType) {
@@ -1664,16 +1857,16 @@ inline void handleVirtualMediaValueGet(
     }
 
     asyncResp->res.clearHeader(boost::beast::http::field::allow);
-    if (name != "bmc")
+
+    if (!system_utils::validateSystemName(asyncResp, name))
     {
-        messages::resourceNotFound(asyncResp->res, "VirtualMedia", name);
         return;
     }
 
     if (resName == "Slot_2" || resName == "Slot_3")
     {
         asyncResp->res.addHeader("Allow", "POST");
-	messages::operationNotAllowed(asyncResp->res);
+        messages::operationNotAllowed(asyncResp->res);
         return;
     }
     else
@@ -1683,10 +1876,10 @@ inline void handleVirtualMediaValueGet(
     }
 }
 
-inline void
-    handleVirtualmediaPatch(crow::App& app, const crow::Request& req,
-                            const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-                            const std::string& name, const std::string& resName)
+inline void handleVirtualmediaPatch(
+    crow::App& app, const crow::Request& req,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& name, const std::string& resName)
 {
     asyncResp->res.clearHeader(boost::beast::http::field::allow);
 
@@ -1694,11 +1887,12 @@ inline void
     {
         return;
     }
-    if (name != "bmc")
+
+    if (!system_utils::validateSystemName(asyncResp, name))
     {
-        messages::resourceNotFound(asyncResp->res, "VirtualMedia", name);
         return;
     }
+
     if (resName.empty())
     {
         messages::resourceNotFound(asyncResp->res, "Virtual Media", resName);
@@ -1709,106 +1903,110 @@ inline void
         return;
     }
 
-    sdbusplus::message::object_path path("/xyz/openbmc_project/VirtualMedia");
+    std::string path;
+    if (name == "system1")
+    {
+        path = "/xyz/openbmc_project/VirtualMedia1";
+    }
+    else
+    {
+        path = "/xyz/openbmc_project/VirtualMedia";
+    }
+    std::string serviceName =
+        (name == "system1") ? rmedia1ServiceName : rmediaServiceName;
+
     dbus::utility::getManagedObjects(
-            "xyz.openbmc_project.VirtualMedia", path,
-            [asyncResp, resName,
-             &req](const boost::system::error_code& ec,
-                   const dbus::utility::ManagedObjectType& slot) {
-                if (ec)
-                {
-                    messages::internalError(asyncResp->res);
-                    return;
-                }
-                const auto slotIt = std::ranges::find_if(
-                    slot,
-                    [resName](
-                        const std::pair<sdbusplus::message::object_path,
-                                        dbus::utility::DBusInterfacesMap>& slotName) {
-                        return resName == slotName.first.filename();
-                    });
-                if (slotIt == slot.end())
-                {
-                    messages::resourceNotFound(asyncResp->res, "ManagerAccount",
-                                               resName);
-                    return;
-                }
-                 if (resName == "Slot_0" || resName == "Slot_1")
-                    {
-                       asyncResp->res.addHeader("Allow", "GET");
-                       asyncResp->res.result(
-                            boost::beast::http::status::method_not_allowed);
-                        messages::operationNotAllowed(asyncResp->res);
-                        return;
-                    }
-                    std::optional<nlohmann::json> oem;
-                    if (!json_util::readJsonPatch(req, asyncResp->res, "Oem",
-                                                  oem))
-                    {
-                        return;
-                    }
-                    if (oem)
-                    {
-                        std::optional<nlohmann::json> amiBmc;
-
-                        if (!json_util::readJson(*oem, asyncResp->res,
-                                                 "Ami", amiBmc))
-                        {
-                            return;
-                        }
-                        if (amiBmc)
-                        {
-                            std::optional<uint32_t> retryCount;
-                            std::optional<uint32_t> retryInterval;
-                            bool retryFlag = true;
-
-                            if (!json_util::readJson(
-                                    *amiBmc, asyncResp->res, "RetryCount",
-                                    retryCount, "RetryInterval", retryInterval))
-                            {
-                                return;
-                            }
-                            if (retryCount < 3 || retryCount > 6)
-                            {
-                                retryFlag = false;
-                                messages::propertyValueOutOfRange(
-                                    asyncResp->res, std::to_string(*retryCount),
-                                    "RetryCount");
-                            }
-                            if (retryInterval < 15 || retryInterval > 30)
-                            {
-                                retryFlag = false;
-                                messages::propertyValueOutOfRange(
-                                    asyncResp->res,
-                                    std::to_string(*retryInterval),
-                                    "RetryInterval");
-                            }
-                            if (retryFlag)
-                            {
-                                crow::connections::systemBus->async_method_call(
-                                    [asyncResp](
-                                        const boost::system::error_code ec,
-                                        std::string& ret) {
-                                        if (ec)
-                                        {
-                                            BMCWEB_LOG_ERROR(
-                                                "Error patching {}", ec);
-                                            messages::internalError(
-                                                asyncResp->res);
-                                            return;
-                                        }
-                                        if (ret == "Success")
-                                        {
-                                            messages::success(asyncResp->res);
-                                        }
-                                    },
-                                    rmediaServiceName, rmediaObjPath,
-                                    rmediaInterfaceName, "SetAll", *retryCount,
-                                    *retryInterval);
-                            }
-                        }
-                    }
+        serviceName, path,
+        [asyncResp, resName, &req, serviceName,
+         path](const boost::system::error_code& ec,
+               const dbus::utility::ManagedObjectType& slot) {
+            if (ec)
+            {
+                messages::internalError(asyncResp->res);
+                return;
+            }
+            const auto slotIt = std::ranges::find_if(
+                slot,
+                [resName](const std::pair<sdbusplus::message::object_path,
+                                          dbus::utility::DBusInterfacesMap>&
+                              slotName) {
+                    return resName == slotName.first.filename();
                 });
+            if (slotIt == slot.end())
+            {
+                messages::resourceNotFound(asyncResp->res, "ManagerAccount",
+                                           resName);
+                return;
+            }
+            if (resName == "Slot_0" || resName == "Slot_1")
+            {
+                asyncResp->res.addHeader("Allow", "GET");
+                asyncResp->res.result(
+                    boost::beast::http::status::method_not_allowed);
+                messages::operationNotAllowed(asyncResp->res);
+                return;
+            }
+            std::optional<nlohmann::json> oem;
+            if (!json_util::readJsonPatch(req, asyncResp->res, "Oem", oem))
+            {
+                return;
+            }
+            if (oem)
+            {
+                std::optional<nlohmann::json> amiBmc;
+
+                if (!json_util::readJson(*oem, asyncResp->res, "Ami", amiBmc))
+                {
+                    return;
+                }
+                if (amiBmc)
+                {
+                    std::optional<uint32_t> retryCount;
+                    std::optional<uint32_t> retryInterval;
+                    bool retryFlag = true;
+
+                    if (!json_util::readJson(*amiBmc, asyncResp->res,
+                                             "RetryCount", retryCount,
+                                             "RetryInterval", retryInterval))
+                    {
+                        return;
+                    }
+                    if (retryCount < 3 || retryCount > 6)
+                    {
+                        retryFlag = false;
+                        messages::propertyValueOutOfRange(
+                            asyncResp->res, std::to_string(*retryCount),
+                            "RetryCount");
+                    }
+                    if (retryInterval < 15 || retryInterval > 30)
+                    {
+                        retryFlag = false;
+                        messages::propertyValueOutOfRange(
+                            asyncResp->res, std::to_string(*retryInterval),
+                            "RetryInterval");
+                    }
+                    if (retryFlag)
+                    {
+                        crow::connections::systemBus->async_method_call(
+                            [asyncResp](const boost::system::error_code ec,
+                                        std::string& ret) {
+                                if (ec)
+                                {
+                                    BMCWEB_LOG_ERROR("Error patching {}", ec);
+                                    messages::internalError(asyncResp->res);
+                                    return;
+                                }
+                                if (ret == "Success")
+                                {
+                                    messages::success(asyncResp->res);
+                                }
+                            },
+                            serviceName, path, rmediaInterfaceName, "SetAll",
+                            *retryCount, *retryInterval);
+                    }
+                }
+            }
+        });
 }
 
 inline void insertMediaCheckMode(
@@ -1827,7 +2025,7 @@ inline void insertMediaCheckMode(
             "InsertMedia only allowed with POST method in legacy mode");
         aResp->res.clearHeader(boost::beast::http::field::allow);
         aResp->res.addHeader("Allow", "POST");
-	messages::operationNotAllowed(aResp->res);
+        messages::operationNotAllowed(aResp->res);
         return;
     }
     // Check if dbus path is Proxy type
@@ -1841,13 +2039,13 @@ inline void insertMediaCheckMode(
 
 inline void requestNBDVirtualMediaRoutes(App& app)
 {
-    BMCWEB_ROUTE(app, "/redfish/v1/Managers/<str>/VirtualMedia/<str>/Actions/"
+    BMCWEB_ROUTE(app, "/redfish/v1/Systems/<str>/VirtualMedia/<str>/Actions/"
                       "VirtualMedia.InsertMedia")
         .privileges(redfish::privileges::getVirtualMedia)
         .methods(boost::beast::http::verb::get)(
             std::bind_front(handleVirtualMediaValueGet, std::ref(app)));
 
-    BMCWEB_ROUTE(app, "/redfish/v1/Managers/<str>/VirtualMedia/<str>/Actions/"
+    BMCWEB_ROUTE(app, "/redfish/v1/Systems/<str>/VirtualMedia/<str>/Actions/"
                       "VirtualMedia.InsertMedia")
         .privileges(redfish::privileges::patchVirtualMedia)
         .methods(boost::beast::http::verb::patch)(
@@ -1863,7 +2061,7 @@ inline void requestNBDVirtualMediaRoutes(App& app)
                 findItemAndRunHandler(asyncResp, name, resName,
                                       insertMediaCheckMode, req);
             });
-    BMCWEB_ROUTE(app, "/redfish/v1/Managers/<str>/VirtualMedia/<str>/Actions/"
+    BMCWEB_ROUTE(app, "/redfish/v1/Systems/<str>/VirtualMedia/<str>/Actions/"
                       "VirtualMedia.InsertMedia")
         .privileges(redfish::privileges::putVirtualMedia)
         .methods(boost::beast::http::verb::put)(
@@ -1879,7 +2077,7 @@ inline void requestNBDVirtualMediaRoutes(App& app)
                 findItemAndRunHandler(asyncResp, name, resName,
                                       insertMediaCheckMode, req);
             });
-    BMCWEB_ROUTE(app, "/redfish/v1/Managers/<str>/VirtualMedia/<str>/Actions/"
+    BMCWEB_ROUTE(app, "/redfish/v1/Systems/<str>/VirtualMedia/<str>/Actions/"
                       "VirtualMedia.InsertMedia")
         .privileges(redfish::privileges::deleteVirtualMedia)
         .methods(boost::beast::http::verb::delete_)(
@@ -1897,34 +2095,34 @@ inline void requestNBDVirtualMediaRoutes(App& app)
             });
     BMCWEB_ROUTE(
         app,
-        "/redfish/v1/Managers/<str>/VirtualMedia/<str>/Actions/VirtualMedia.InsertMedia")
+        "/redfish/v1/Systems/<str>/VirtualMedia/<str>/Actions/VirtualMedia.InsertMedia")
         .privileges(redfish::privileges::postVirtualMedia)
         .methods(boost::beast::http::verb::post)(std::bind_front(
-            handleManagersVirtualMediaActionInsertPost, std::ref(app)));
+            handleSystemsVirtualMediaActionInsertPost, std::ref(app)));
 
     BMCWEB_ROUTE(
         app,
-        "/redfish/v1/Managers/<str>/VirtualMedia/<str>/Actions/VirtualMedia.EjectMedia")
+        "/redfish/v1/Systems/<str>/VirtualMedia/<str>/Actions/VirtualMedia.EjectMedia")
         .privileges(redfish::privileges::postVirtualMedia)
         .methods(boost::beast::http::verb::post)(std::bind_front(
-            handleManagersVirtualMediaActionEject, std::ref(app)));
+            handleSystemsVirtualMediaActionEject, std::ref(app)));
 
-    BMCWEB_ROUTE(app, "/redfish/v1/Managers/<str>/VirtualMedia/")
+    BMCWEB_ROUTE(app, "/redfish/v1/Systems/<str>/VirtualMedia/")
         .privileges(redfish::privileges::getVirtualMediaCollection)
         .methods(boost::beast::http::verb::get)(std::bind_front(
-            handleManagersVirtualMediaCollectionGet, std::ref(app)));
+            handleSystemsVirtualMediaCollectionGet, std::ref(app)));
 
-    BMCWEB_ROUTE(app, "/redfish/v1/Managers/<str>/VirtualMedia/<str>/")
+    BMCWEB_ROUTE(app, "/redfish/v1/Systems/<str>/VirtualMedia/<str>/")
         .privileges(redfish::privileges::getVirtualMedia)
         .methods(boost::beast::http::verb::get)(
             std::bind_front(handleVirtualMediaGet, std::ref(app)));
 
-    BMCWEB_ROUTE(app, "/redfish/v1/Managers/<str>/VirtualMedia/<str>/")
+    BMCWEB_ROUTE(app, "/redfish/v1/Systems/<str>/VirtualMedia/<str>/")
         .privileges(redfish::privileges::patchVirtualMedia)
         .methods(boost::beast::http::verb::patch)(
             std::bind_front(handleVirtualmediaPatch, std::ref(app)));
 
-    BMCWEB_ROUTE(app, "/redfish/v1/Managers/<str>/VirtualMedia/<str>/")
+    BMCWEB_ROUTE(app, "/redfish/v1/Systems/<str>/VirtualMedia/<str>/")
         .privileges(redfish::privileges::getVirtualMedia)
         .methods(boost::beast::http::verb::post,
                  boost::beast::http::verb::delete_)(
@@ -1936,27 +2134,38 @@ inline void requestNBDVirtualMediaRoutes(App& app)
                 {
                     return;
                 }
-                if (!membersResponseGet(asyncResp, resName, "VirtualMediaCollection"))
+                if (!membersResponseGet(asyncResp, resName,
+                                        "VirtualMediaCollection"))
                 {
                     return;
                 }
-                if (name != "bmc")
+                if (!system_utils::validateSystemName(asyncResp, name))
                 {
-                    messages::resourceNotFound(asyncResp->res, "Manager",
-                                               name);
                     return;
                 }
                 // Block POST and DELETE for specific slots
-                if (resName == "Slot_0" || resName == "Slot_1" || resName == "Slot_2" || resName == "Slot_3")
+                if (resName == "Slot_0" || resName == "Slot_1" ||
+                    resName == "Slot_2" || resName == "Slot_3")
                 {
                     // Explicitly state allowed methods (none in this case)
-                     asyncResp->res.clearHeader(boost::beast::http::field::allow);
+                    asyncResp->res.clearHeader(
+                        boost::beast::http::field::allow);
                     messages::operationNotAllowed(asyncResp->res);
-                    asyncResp->res.result(boost::beast::http::status::method_not_allowed);
+                    asyncResp->res.result(
+                        boost::beast::http::status::method_not_allowed);
                     return;
                 }
+                std::string path;
+                if (name == "system1")
+                {
+                    path = "/xyz/openbmc_project/VirtualMedia1";
+                }
+                else
+                {
+                    path = "/xyz/openbmc_project/VirtualMedia";
+                }
                 dbus::utility::getDbusObject(
-                    "/xyz/openbmc_project/VirtualMedia", {},
+                    path, {},
                     [asyncResp, name, resName](
                         const boost::system::error_code& ec,
                         const dbus::utility::MapperGetObject& getObjectType) {
@@ -1973,7 +2182,7 @@ inline void requestNBDVirtualMediaRoutes(App& app)
 
                         getVmPostData(asyncResp, service, name, resName);
                     });
-    });
+            });
 }
 
 } // namespace redfish

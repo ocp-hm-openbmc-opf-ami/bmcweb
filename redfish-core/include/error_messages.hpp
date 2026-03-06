@@ -62,7 +62,6 @@ nlohmann::json asyncCommandError(const std::string& errorCode,
 void asyncError(crow::Response& res, const std::string& errorCode,
                 const std::string& resolution);
 
-
 /**
  * @brief Formats Created message into JSON
  * Message body: "The resource was created successfully."
@@ -850,8 +849,8 @@ void resourceMissingAtURI(crow::Response& res,
  * @param[in] arg1 Parameter of message that will replace %1 in its body.
  *
  * @returns Message ResourceAtUriInUnknownFormat formatted to JSON */
-nlohmann::json
-    resourceAtUriInUnknownFormat(const boost::urls::url_view_base& arg1);
+nlohmann::json resourceAtUriInUnknownFormat(
+    const boost::urls::url_view_base& arg1);
 
 void resourceAtUriInUnknownFormat(crow::Response& res,
                                   const boost::urls::url_view_base& arg1);
@@ -880,8 +879,8 @@ void resourceAtUriUnauthorized(crow::Response& res,
  * @param[in] arg1 Parameter of message that will replace %1 in its body.
  *
  * @returns Message CouldNotEstablishConnection formatted to JSON */
-nlohmann::json
-    couldNotEstablishConnection(const boost::urls::url_view_base& arg1);
+nlohmann::json couldNotEstablishConnection(
+    const boost::urls::url_view_base& arg1);
 
 void couldNotEstablishConnection(crow::Response& res,
                                  const boost::urls::url_view_base& arg1);
@@ -1204,8 +1203,8 @@ void resourceCreationConflict(crow::Response& res,
  * @param[in] arg2 Parameter of message that will replace %2 in its body.
  *
  * @returns Message ActionParameterValueConflict formatted to JSON */
-nlohmann::json
-    actionParameterValueConflict(std::string_view arg1, const nlohmann::json& arg2);
+nlohmann::json actionParameterValueConflict(std::string_view arg1,
+                                            const nlohmann::json& arg2);
 
 void actionParameterValueConflict(crow::Response& res, std::string_view arg1,
                                   const nlohmann::json& arg2);
@@ -1496,8 +1495,8 @@ void propertyModified(crow::Response& res);
  * @param[in] arg1 Parameter of message that will replace %1 in its body.
  *
  * @returns Message GenerateSecretKeyRequired formatted to JSON */
-nlohmann::json
-    generateSecretKeyRequired(const boost::urls::url_view_base& arg1);
+nlohmann::json generateSecretKeyRequired(
+    const boost::urls::url_view_base& arg1);
 
 void generateSecretKeyRequired(crow::Response& res,
                                const boost::urls::url_view_base& arg1);
@@ -1672,7 +1671,6 @@ nlohmann::json invalidTypeForCertificateString(std::string_view arg1);
 void invalidTypeForCertificateString(crow::Response& res,
                                      std::string_view arg1);
 
-
 /**
  * @internal
  * @brief Formats privateKeyNotFound message into JSON
@@ -1696,11 +1694,13 @@ void requestBodyNotAllowed(crow::Response& res);
 
 /**
  * @brief Formats ConfigurationConflict message into JSON.
- * Message body: "The operation cannot be completed, since the Configuration for %1 is not available when %2."
+ * Message body: "The operation cannot be completed, since the Configuration for
+ * %1 is not available when %2."
  *
  * @returns Message ConfigurationConflict formatted to JSON
  */
-nlohmann::json configurationConflict(const std::string& configA, const std::string& configB);
+nlohmann::json configurationConflict(const std::string& configA,
+                                     const std::string& configB);
 
 /**
  * @brief Writes ConfigurationConflict message into response.
@@ -1709,7 +1709,8 @@ nlohmann::json configurationConflict(const std::string& configA, const std::stri
  * @param configA First configuration element.
  * @param configB Second configuration element.
  */
-void configurationConflict(crow::Response& res, const std::string& configA, const std::string& configB);
+void configurationConflict(crow::Response& res, const std::string& configA,
+                           const std::string& configB);
 
 /**
  * @brief Formats invalidLicense message into JSON
@@ -1723,7 +1724,8 @@ void invalidLicense(crow::Response& res);
 
 /**
  * @brief Formats dumpQuotaExceeded message into JSON
- * Message body: "There is no more space available for dump files. Please delete some."
+ * Message body: "There is no more space available for dump files. Please delete
+ * some."
  *
  *  @returns Message dumpQuotaExceeded formatted to JSON */
 nlohmann::json dumpQuotaExceeded();
@@ -1739,7 +1741,7 @@ void dumpQuotaExceeded(crow::Response& res);
 nlohmann::json firmwareUpdateFailed(void);
 
 void firmwareUpdateFailed(crow::Response& res);
- /* @internal
+/* @internal
  * @brief Formats PasswordCorruption message into JSON
  *
  * See header file for more information

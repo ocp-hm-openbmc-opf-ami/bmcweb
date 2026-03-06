@@ -20,10 +20,11 @@
 #include "openbmc_dbus_rest.hpp"
 #include "redfish.hpp"
 #include "redfish_aggregator.hpp"
+#include "task.hpp"
 #include "user_monitor.hpp"
 #include "vm_websocket.hpp"
+#include "vm_websocket1.hpp"
 #include "webassets.hpp"
-#include "task.hpp"
 
 #include <boost/asio/io_context.hpp>
 #include <sdbusplus/asio/connection.hpp>
@@ -86,6 +87,7 @@ int run()
         persistent_data::getConfig().readData();
 
         // Create EventServiceManager instance and initialize Config
+        // loading data from bmcweb_persistent_data.json
         redfish::EventServiceManager::getInstance();
 
         if constexpr (BMCWEB_REDFISH_AGGREGATION)
@@ -108,6 +110,7 @@ int run()
     }
 
     crow::obmc_vm::requestRoutes(app);
+    crow::obmc_vm1::requestRoutes(app);
 
     if constexpr (BMCWEB_IBM_MANAGEMENT_CONSOLE)
     {
