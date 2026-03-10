@@ -581,6 +581,11 @@ class Connection :
             return;
         }
         ip = endpoint.address();
+        BMCWEB_LOG_DEBUG("Client IP Address : {}", ip.to_string());
+        boost::asio::ip::tcp::endpoint localEp =
+            boost::beast::get_lowest_layer(adaptor).local_endpoint();
+        serverIp = localEp.address();
+        BMCWEB_LOG_DEBUG("Server IP Address : {}", serverIp.to_string());
     }
 
     void disableAuth()
