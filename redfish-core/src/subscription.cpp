@@ -384,7 +384,10 @@ void Subscription::filterAndSendEventLogs(
 
         if (!eventMatchesFilter(*userSub, bmcLogEntry, ""))
         {
-            BMCWEB_LOG_DEBUG("Read eventLog entry failed");
+            nlohmann::json jsonEntry = bmcLogEntry;
+            std::string strEntry = jsonEntry.dump(
+                -1, ' ', true, nlohmann::json::error_handler_t::replace);
+            BMCWEB_LOG_DEBUG("Event {} did not match the filter", strEntry);
             continue;
         }
 
