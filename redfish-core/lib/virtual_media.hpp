@@ -2146,14 +2146,14 @@ inline void requestNBDVirtualMediaRoutes(App& app)
             });
     BMCWEB_ROUTE(
         app,
-        "/redfish/v1/Systems/<str>/VirtualMedia/<str>/Actions/VirtualMedia.InsertMedia")
+        "/redfish/v1/Systems/<str>/VirtualMedia/<str>/Actions/VirtualMedia.InsertMedia/")
         .privileges(redfish::privileges::postVirtualMedia)
         .methods(boost::beast::http::verb::post)(std::bind_front(
             handleSystemsVirtualMediaActionInsertPost, std::ref(app)));
 
     BMCWEB_ROUTE(
         app,
-        "/redfish/v1/Systems/<str>/VirtualMedia/<str>/Actions/VirtualMedia.EjectMedia")
+        "/redfish/v1/Systems/<str>/VirtualMedia/<str>/Actions/VirtualMedia.EjectMedia/")
         .privileges(redfish::privileges::postVirtualMedia)
         .methods(boost::beast::http::verb::post)(std::bind_front(
             handleSystemsVirtualMediaActionEject, std::ref(app)));

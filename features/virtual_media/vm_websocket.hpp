@@ -655,14 +655,14 @@ inline void requestRoutes(App& app)
 
     if constexpr (BMCWEB_VM_NBDPROXY)
     {
-        BMCWEB_ROUTE(app, "/nbd/<str>")
+        BMCWEB_ROUTE(app, "/nbd/<str>/")
             .websocket()
             .privileges(redfish::privileges::privilegeSetLoginConfigureManager)
             .onopen(nbd_proxy::onOpen)
             .onclose(nbd_proxy::onClose)
             .onmessageex(nbd_proxy::onMessage);
 
-        BMCWEB_ROUTE(app, "/vm/0/0")
+        BMCWEB_ROUTE(app, "/vm/0/0/")
             .websocket()
             .privileges(redfish::privileges::privilegeSetConfigureManager)
             .onopen(nbd_proxy::onOpen)
@@ -671,7 +671,7 @@ inline void requestRoutes(App& app)
     }
     if constexpr (BMCWEB_VM_WEBSOCKET)
     {
-        BMCWEB_ROUTE(app, "/vm/0/0")
+        BMCWEB_ROUTE(app, "/vm/0/0/")
             .websocket()
             .privileges(redfish::privileges::privilegeSetConfigureManager)
             .onopen([](crow::websocket::Connection& conn) {

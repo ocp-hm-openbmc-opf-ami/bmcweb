@@ -166,9 +166,8 @@ inline void createSubscription(
                 // Check for Message ID in each of the selected Registry
                 for (const std::string& it : registryPrefix)
                 {
-                    const redfish::registries::MessageEntries
-                        registry =
-                            redfish::registries::getRegistryMessagesFromPrefix(it);
+                    const redfish::registries::MessageEntries registry =
+                        redfish::registries::getRegistryMessagesFromPrefix(it);
 
                     if (std::any_of(
                             registry.begin(), registry.end(),
@@ -240,7 +239,7 @@ inline void requestRoutesEventServiceSse(App& app)
 {
     // Note, this endpoint is given the same privilege level as creating a
     // subscription, because functionally, that's the operation being done
-    BMCWEB_ROUTE(app, "/redfish/v1/EventService/SSE")
+    BMCWEB_ROUTE(app, "/redfish/v1/EventService/SSE/")
         .serverSentEvent()
         .privileges(redfish::privileges::postEventDestinationCollection)
         .onopen(createSubscription)

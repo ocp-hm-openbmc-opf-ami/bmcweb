@@ -341,7 +341,7 @@ inline void requestRoutes(App& app)
     const uint maxSessions = redfish::system_utils::isDualHostEnabled() ? 4 : 2;
     sessions.reserve(maxSessions);
 
-    BMCWEB_ROUTE(app, "/kvm/0")
+    BMCWEB_ROUTE(app, "/kvm/0/")
         .websocket()
         .privileges(redfish::privileges::privilegeSetConfigureManager)
         .onopen([maxSessions](crow::websocket::Connection& conn) {

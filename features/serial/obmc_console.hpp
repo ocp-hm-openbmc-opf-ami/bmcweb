@@ -344,7 +344,7 @@ inline void onMessage(crow::websocket::Connection& conn,
 
 inline void requestRoutes(App& app)
 {
-    BMCWEB_ROUTE(app, "/console0")
+    BMCWEB_ROUTE(app, "/console0/")
         .websocket()
         .privileges(redfish::privileges::privilegeSetConfigureManager)
         .onopen(onOpen)
@@ -353,7 +353,7 @@ inline void requestRoutes(App& app)
 
     if (redfish::system_utils::isDualHostEnabled())
     {
-        BMCWEB_ROUTE(app, "/console1")
+        BMCWEB_ROUTE(app, "/console1/")
             .websocket()
             .privileges(redfish::privileges::privilegeSetConfigureManager)
             .onopen(onOpen)
@@ -361,7 +361,7 @@ inline void requestRoutes(App& app)
             .onmessage(onMessage);
     }
 
-    BMCWEB_ROUTE(app, "/console/<str>")
+    BMCWEB_ROUTE(app, "/console/<str>/")
         .privileges({{"OpenBMCHostConsole"}})
         .websocket()
         .onopen(onOpen)
