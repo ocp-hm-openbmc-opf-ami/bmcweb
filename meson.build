@@ -108,10 +108,7 @@ if (cxx.get_id() == 'clang')
         )
     endif
 
-<<<<<<< HEAD
-=======
     boost_flags += ['-Wno-strict-prototypes', '-Wno-unused-but-set-variable']
->>>>>>> 0301da19 (Update version of nghttp2)
 endif
 add_project_arguments('-Wno-error=deprecated-declarations', language: 'cpp')
 
@@ -351,6 +348,7 @@ srcfiles_bmcweb = files(
     'redfish-core/src/filter_expr_executor.cpp',
     'redfish-core/src/filter_expr_printer.cpp',
     'redfish-core/src/heartbeat_messages.cpp',
+    'redfish-core/src/journal_read_state.cpp',
     'redfish-core/src/redfish.cpp',
     'redfish-core/src/registries.cpp',
     'redfish-core/src/resource_messages.cpp',
