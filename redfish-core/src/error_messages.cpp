@@ -58,8 +58,9 @@ static nlohmann::json::object_t getLog(redfish::registries::Base::Index name,
                               redfish::registries::Base::registry, index, args);
 }
 
-static nlohmann::json::object_t getLog(redfish::registries::CertificateService::Index name,
-                             std::span<const std::string_view> args)
+static nlohmann::json::object_t getLog(
+    redfish::registries::CertificateService::Index name,
+    std::span<const std::string_view> args)
 {
     size_t index = static_cast<size_t>(name);
     if (index >= redfish::registries::CertificateService::registry.size())
@@ -67,12 +68,12 @@ static nlohmann::json::object_t getLog(redfish::registries::CertificateService::
         return {};
     }
     return getLogFromRegistry(redfish::registries::CertificateService::header,
-                              redfish::registries::CertificateService::registry, index,
-                              args);
+                              redfish::registries::CertificateService::registry,
+                              index, args);
 }
 
 static nlohmann::json::object_t getLog(redfish::registries::Openbmc::Index name,
-                             std::span<const std::string_view> args)
+                                       std::span<const std::string_view> args)
 {
     size_t index = static_cast<size_t>(name);
     if (index >= redfish::registries::Openbmc::registry.size())
@@ -85,7 +86,7 @@ static nlohmann::json::object_t getLog(redfish::registries::Openbmc::Index name,
 }
 
 static nlohmann::json::object_t getLog(redfish::registries::License::Index name,
-                             std::span<const std::string_view> args)
+                                       std::span<const std::string_view> args)
 {
     size_t index = static_cast<size_t>(name);
     if (index >= redfish::registries::License::registry.size())
@@ -97,8 +98,9 @@ static nlohmann::json::object_t getLog(redfish::registries::License::Index name,
                               args);
 }
 
-static nlohmann::json::object_t getLog(redfish::registries::Amionetree::Index name,
-                             std::span<const std::string_view> args)
+static nlohmann::json::object_t getLog(
+    redfish::registries::Amionetree::Index name,
+    std::span<const std::string_view> args)
 {
     size_t index = static_cast<size_t>(name);
     if (index >= redfish::registries::Amionetree::registry.size())
@@ -1024,7 +1026,7 @@ nlohmann::json::object_t resourceAlreadyExists(
 void resourceAlreadyExists(crow::Response& res, std::string_view arg1,
                            std::string_view arg2, std::string_view arg3)
 {
-    res.result(boost::beast::http::status::bad_request);
+    res.result(boost::beast::http::status::conflict);
     addMessageToErrorJson(res.jsonValue,
                           resourceAlreadyExists(arg1, arg2, arg3));
 }
@@ -1930,7 +1932,7 @@ nlohmann::json::object_t resourceCreationConflict(
 void resourceCreationConflict(crow::Response& res,
                               const boost::urls::url_view_base& arg1)
 {
-    res.result(boost::beast::http::status::bad_request);
+    res.result(boost::beast::http::status::conflict);
     addMessageToErrorJson(res.jsonValue, resourceCreationConflict(arg1));
 }
 
@@ -2662,7 +2664,8 @@ void factoryDefaultResetActionConflict(
 nlohmann::json certificateFileExpired(void)
 {
     return getLog(
-        redfish::registries::CertificateService::Index::certificateFileExpired, {});
+        redfish::registries::CertificateService::Index::certificateFileExpired,
+        {});
 }
 
 void certificateFileExpired(crow::Response& res)
@@ -2680,8 +2683,9 @@ void certificateFileExpired(crow::Response& res)
  */
 nlohmann::json certificateFileUntrusted(void)
 {
-    return getLog(
-        redfish::registries::CertificateService::Index::certificateFileUntrusted, {});
+    return getLog(redfish::registries::CertificateService::Index::
+                      certificateFileUntrusted,
+                  {});
 }
 
 void certificateFileUntrusted(crow::Response& res)
@@ -2700,7 +2704,8 @@ void certificateFileUntrusted(crow::Response& res)
 nlohmann::json privateKeyFileEncrypted(void)
 {
     return getLog(
-        redfish::registries::CertificateService::Index::privateKeyFileEncrypted, {});
+        redfish::registries::CertificateService::Index::privateKeyFileEncrypted,
+        {});
 }
 
 void privateKeyFileEncrypted(crow::Response& res)
@@ -2738,9 +2743,9 @@ void privateKeyCertificateFileNotMatch(crow::Response& res)
  */
 nlohmann::json verifyCertificateFileFailed(void)
 {
-    return getLog(
-        redfish::registries::CertificateService::Index::verifyCertificateFileFailed,
-        {});
+    return getLog(redfish::registries::CertificateService::Index::
+                      verifyCertificateFileFailed,
+                  {});
 }
 
 void verifyCertificateFileFailed(crow::Response& res)
@@ -2758,9 +2763,9 @@ void verifyCertificateFileFailed(crow::Response& res)
  */
 nlohmann::json certificateFileSizeExceeded(void)
 {
-    return getLog(
-        redfish::registries::CertificateService::Index::certificateFileSizeExceeded,
-        {});
+    return getLog(redfish::registries::CertificateService::Index::
+                      certificateFileSizeExceeded,
+                  {});
 }
 
 void certificateFileSizeExceeded(crow::Response& res)
@@ -2778,9 +2783,9 @@ void certificateFileSizeExceeded(crow::Response& res)
  */
 nlohmann::json privateKeyFileSizeExceeded(void)
 {
-    return getLog(
-        redfish::registries::CertificateService::Index::privateKeyFileSizeExceeded,
-        {});
+    return getLog(redfish::registries::CertificateService::Index::
+                      privateKeyFileSizeExceeded,
+                  {});
 }
 
 void privateKeyFileSizeExceeded(crow::Response& res)
@@ -2798,9 +2803,9 @@ void privateKeyFileSizeExceeded(crow::Response& res)
  */
 nlohmann::json certificateKeyLengthTooSmall(void)
 {
-    return getLog(
-        redfish::registries::CertificateService::Index::certificateKeyLengthTooSmall,
-        {});
+    return getLog(redfish::registries::CertificateService::Index::
+                      certificateKeyLengthTooSmall,
+                  {});
 }
 
 void certificateKeyLengthTooSmall(crow::Response& res)
@@ -2838,8 +2843,8 @@ void invalidTypeForCertificateString(crow::Response& res, std::string_view arg1)
  */
 nlohmann::json privateKeyNotFound(void)
 {
-    return getLog(redfish::registries::CertificateService::Index::privateKeyNotFound,
-                  {});
+    return getLog(
+        redfish::registries::CertificateService::Index::privateKeyNotFound, {});
 }
 
 void privateKeyNotFound(crow::Response& res)
