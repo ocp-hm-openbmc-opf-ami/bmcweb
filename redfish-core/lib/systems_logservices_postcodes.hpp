@@ -714,8 +714,7 @@ inline void handleSystemsLogServicesPostCodesEntriesEntryAdditionalDataGet(
 
             asyncResp->res.addHeader(boost::beast::http::field::content_type,
                                      "application/octet-stream");
-            asyncResp->res.addHeader(
-                boost::beast::http::field::content_transfer_encoding, "Base64");
+            asyncResp->res.addHeader("Content-Transfer-Encoding", "Base64");
             asyncResp->res.write(crow::utility::base64encode(strData));
         },
         getPostCodeService(computerSystemIndex),
