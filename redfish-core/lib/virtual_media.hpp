@@ -1043,22 +1043,6 @@ inline void doMountVmLegacy(
         messages::stringValueTooLong(asyncResp->res, password, limit);
         return;
     }
-    // Open pipe
-    secretPipe = std::make_shared<CredentialsPipe>(
-        crow::connections::systemBus->get_io_context());
-    fd = secretPipe->releaseFd();
-
-    // Pass secret over pipe
-    secretPipe->asyncWrite(
-        std::move(userName), std::move(password),
-        [asyncResp,
-         secretPipe](const boost::system::error_code& ec, std::size_t) {
-            if (ec)
-            {
-                BMCWEB_LOG_ERROR("Failed to pass secret: {}", ec);
-                messages::internalError(asyncResp->res);
-            }
-        });
     std::string objectPath;
     if (systemName == "system1")
     {

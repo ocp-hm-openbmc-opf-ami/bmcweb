@@ -5980,7 +5980,7 @@ inline void handleAccountPatch(
             std::optional<nlohmann::json> snmpJson; // SNMP sub-object
             std::optional<nlohmann::json> smtpJson; // SMTP sub-object
 
-            userParams.userSelf = (username == req.session->username);
+            userParams.userSelf = (username == reqCopy->session->username);
 
             if (userHasConfigureUsers)
             {
@@ -6160,7 +6160,7 @@ inline void handleAccountPatch(
             // updating user properties other then username. If username
             // provided doesn't match the URI, then we are treating this as
             // user rename request.
-            userParams.session = req.session; // Pass session for ConfigureSelf
+            userParams.session = reqCopy->session; // Pass session for ConfigureSelf
 
             // If Username is same as current user name skip rename
             if (userParams.username && *userParams.username != username)
@@ -6179,8 +6179,8 @@ inline void handleAccountPatch(
                 else
                 {
                     crow::connections::systemBus->async_method_call(
-                        [asyncResp, username, userParams, extUserParams,
-                         req](const boost::system::error_code& ec,
+                        [asyncResp, username, userParams, extUserParams](
+                            const boost::system::error_code& ec,
                               sdbusplus::message_t& m) mutable {
                             std::string newUser =
                                 userParams.username.value_or("");

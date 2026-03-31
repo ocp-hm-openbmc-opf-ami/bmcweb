@@ -912,10 +912,12 @@ inline void requestRoutesPefService(App& app)
             // Fetch current retryEnable state to determine effective state
             // for validation This is required if incoming payload doesn't
             // have retryEnable
+            auto reqCopy = std::make_shared<crow::Request>(req.copy());
             dbus::utility::getProperty<bool>(
                 pefRetryConfService, pefRetryConfPath, pefRetryConfIface,
                 "retryEnable",
-                [&app, req, aResp, pefConfig = std::move(pefConfig)](
+                [&app, reqCopy, aResp,
+                 pefConfig = std::move(pefConfig)](
                     const boost::system::error_code& ec,
                     bool currentRetryEnable) mutable {
                     if (ec)
@@ -927,8 +929,9 @@ inline void requestRoutesPefService(App& app)
 
                     // Completion callback - handles response based on
                     // validation results
-                    auto onComplete = [&app, req, aResp](bool pefAnyFailure,
-                                                         bool pefAnySuccess) {
+                    auto onComplete =
+                        [&app, reqCopy, aResp](bool pefAnyFailure,
+                                               bool pefAnySuccess) {
                         if (pefAnyFailure && !pefAnySuccess)
                         {
                             aResp->res.result(
@@ -947,7 +950,7 @@ inline void requestRoutesPefService(App& app)
                         aResp->res.result(boost::beast::http::status::ok);
 
                         // Fetch and populate resource data
-                        getPefServiceInfo(app, req, aResp);
+                        getPefServiceInfo(app, *reqCopy, aResp);
 
                         if (pefAnyFailure && pefAnySuccess &&
                             !errorsToPreserve.empty())
