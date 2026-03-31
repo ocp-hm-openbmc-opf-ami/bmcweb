@@ -1077,7 +1077,7 @@ inline void handleManagersInstanceGet(
                             BMCWEB_REDFISH_MANAGER_URI_NAME);
 #if (!defined(ONETREE_RM)) && (!defined(ONETREE_PSM))
     asyncResp->res.jsonValue["SerialInterfaces"]["@odata.id"] =
-        boost::urls::format("/redfish/v1/Managers/{}/SerialInterfaces",
+        boost::urls::format("/redfish/v1/Managers/{}/SerialInterfaces/",
                             BMCWEB_REDFISH_MANAGER_URI_NAME);
 #endif
     asyncResp->res.jsonValue["EthernetInterfaces"]["@odata.id"] =
@@ -1110,7 +1110,6 @@ inline void handleManagersInstanceGet(
     oemIntel["NodeManager"] = {
         {"@odata.id", "/redfish/v1/Managers/bmc/Oem/Intel/NodeManager"}};
 #endif
-
 #endif
     // Manager.Reset (an action) can be many values, OpenBMC only
     // supports BMC reboot.
@@ -1163,7 +1162,8 @@ inline void handleManagersInstanceGet(
     asyncResp->res.jsonValue["CommandShell"]["MaxConcurrentSessions"] = 1;
     asyncResp->res.jsonValue["CommandShell"]["ConnectTypesSupported"] = {
         "SSH", "IPMI"};
-#if !defined(ONETREE_PSM) && !BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM
+#if !defined(ONETREE_PSM) &&                                                   \
+    !BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM && !defined(ONETREE_RM)
     {
         asyncResp->res.jsonValue["Links"]["ManagerForServers@odata.count"] = 1;
 

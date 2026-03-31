@@ -1821,6 +1821,14 @@ inline void getpreserveProperties(
         propertyname = objectPaths.substr(lastPosition + 1);
     }
 
+#if ONETREE_RM
+    // When Rack Manager is enabled, hide KVM and Boot_Override from response
+    if (propertyname == "KVM" || propertyname == "Boot_Override")
+    {
+        return;
+    }
+#endif
+
     dbus::utility::getProperty<bool>(
         *crow::connections::systemBus, "xyz.openbmc_project.EntityManager",
         objectPaths, "xyz.openbmc_project.Configuration.Preserve", "isEnable",
@@ -1937,7 +1945,7 @@ inline void handleUpdateServiceGet(
 
     getPreserveConfig(asyncResp, "UpdateService");
     asyncResp->res.jsonValue["Oem"]["Ami"]["@odata.type"] =
-        json_util::odataType("AMIUpdateService", "Ami");
+        json_util::odataType("AmiUpdateService", "Ami");
 
 #if defined(ONETREE_EGS) || defined(ONETREE_BHS) ||                            \
     defined(ONETREE_ASPEED_SDK_LAYER) || defined(ONETREE_EVB_AST2600)
@@ -2619,8 +2627,10 @@ inline void handleUpdateServicePatch(
                 }
                 if (kvm)
                 {
+#if (!defined(ONETREE_RM))
                     setPreserveConfigEnable(asyncResp, preserve_config + "KVM",
                                             *kvm);
+#endif
                 }
                 if (smtp)
                 {
@@ -2679,9 +2689,11 @@ inline void handleUpdateServicePatch(
                 }
                 if (boot_override)
                 {
+#if (!defined(ONETREE_RM))
                     setPreserveConfigEnable(asyncResp,
                                             network_config + "Boot_Override",
                                             *boot_override);
+#endif
                 }
                 if (extlog)
                 {

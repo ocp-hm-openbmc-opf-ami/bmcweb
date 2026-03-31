@@ -84,16 +84,12 @@ inline void handleServiceRootGetImpl(
         "/redfish/v1/EventService";
     asyncResp->res.jsonValue["TelemetryService"]["@odata.id"] =
         "/redfish/v1/TelemetryService";
-#ifndef ONETREE_PSM
+#if (!defined(ONETREE_RM)) && (!defined(ONETREE_PSM))
     asyncResp->res.jsonValue["Cables"]["@odata.id"] = "/redfish/v1/Cables";
 #endif
 #if (!defined(ONETREE_RM)) && (!defined(ONETREE_PSM))
-    asyncResp->res.jsonValue["Oem"]["OpenBmc"]["Pef"]["@odata.id"] =
-        "/redfish/v1/#Oem/OpenBmc";
-    asyncResp->res.jsonValue["Oem"]["OpenBmc"]["Pef"]["@odata.type"] =
-        json_util::odataType("OemPefServiceRoot", "OpenBmc");
-    asyncResp->res.jsonValue["Oem"]["OpenBmc"]["Pef"]["PefService"] = {
-        {"@odata.id", "/redfish/v1/PefService"}};
+    asyncResp->res.jsonValue["Oem"]["Ami"]["PefService"] = {
+        {"@odata.id", "/redfish/v1/Oem/Ami/PefService"}};
     asyncResp->res.jsonValue["Oem"]["Intel"]["@odata.type"] =
         json_util::odataType("OemServiceRoot", "Intel");
     asyncResp->res.jsonValue["Oem"]["Intel"]["@odata.id"] =
@@ -102,7 +98,7 @@ inline void handleServiceRootGetImpl(
         {"@odata.id", "/redfish/v1/Oem/Intel/CupsService"}};
 
     asyncResp->res.jsonValue["Oem"]["Ami"]["@odata.type"] =
-        json_util::odataType("OemServiceRoot", "Ami");
+        json_util::odataType("AmiServiceRoot", "AmiServiceRoot");
     asyncResp->res.jsonValue["Oem"]["Ami"]["@odata.id"] =
         "/redfish/v1/#Oem/Ami";
 #ifdef ONETREE_EVB_AST2600
