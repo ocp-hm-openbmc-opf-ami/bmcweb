@@ -19,8 +19,7 @@ The webserver implements a few distinct interfaces:
 ## Protocols
 
 bmcweb at a protocol level supports http and https. TLS is supported through
-OpenSSL. Http1 and http2 are supported using ALPN registration for TLS
-connections and h2c upgrade header for http connections.
+OpenSSL.
 
 ## AuthX
 
