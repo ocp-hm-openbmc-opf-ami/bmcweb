@@ -222,7 +222,7 @@ class ConnectionImpl : public Connection
                 2, ' ', true, nlohmann::json::error_handler_t::replace));
         }
 
-        asyncResp->res.preparePayload();
+        asyncResp->res.preparePayload(req.url());
 
         boost::beast::http::response<boost::beast::http::string_body> Message;
         Message.body() = *asyncResp->res.body();
