@@ -21,6 +21,7 @@
 #include "persistent_data.hpp"
 #include "redfish.hpp"
 #include "redfish_aggregator.hpp"
+#include "system_utils.hpp"
 #include "task.hpp"
 #include "user_monitor.hpp"
 #include "vm_websocket.hpp"
@@ -121,7 +122,10 @@ int run()
     }
 
     crow::obmc_vm::requestRoutes(app);
-    crow::obmc_vm1::requestRoutes(app);
+    if (redfish::system_utils::isDualHostEnabled())
+    {
+        crow::obmc_vm1::requestRoutes(app);
+    }
 
     if constexpr (BMCWEB_IBM_MANAGEMENT_CONSOLE)
     {
