@@ -1026,33 +1026,34 @@ inline std::string odataType(const std::string& schema,
         odataType = std::format("#{}.{}.{}", schema, entity, entity2);
     }
     return odataType;
-    // Hashes a json value, recursively omitting every member with key
-    // `keyToIgnore`
-    inline size_t hashJsonWithoutKey(const nlohmann::json& jsonValue,
-                                     std::string_view keyToIgnore)
+}
+// Hashes a json value, recursively omitting every member with key
+// `keyToIgnore`
+inline size_t hashJsonWithoutKey(const nlohmann::json& jsonValue,
+                                 std::string_view keyToIgnore)
+{
+    const nlohmann::json::object_t* obj =
+        jsonValue.get_ptr<const nlohmann::json::object_t*>();
+    if (obj == nullptr)
     {
-        const nlohmann::json::object_t* obj =
-            jsonValue.get_ptr<const nlohmann::json::object_t*>();
-        if (obj == nullptr)
-        {
-            // Object has no keys to remove so just return hash
-            return std::hash<nlohmann::json>{}(jsonValue);
-        }
-
-        const size_t type = static_cast<std::size_t>(jsonValue.type());
-        size_t seed = details::combine(type, jsonValue.size());
-        for (const auto& element : *obj)
-        {
-            const size_t h = std::hash<std::string>{}(element.first);
-            seed = details::combine(seed, h);
-            if (element.first != keyToIgnore)
-            {
-                seed = details::combine(
-                    seed, std::hash<nlohmann::json>{}(element.second));
-            }
-        }
-        return seed;
+        // Object has no keys to remove so just return hash
+        return std::hash<nlohmann::json>{}(jsonValue);
     }
+
+    const size_t type = static_cast<std::size_t>(jsonValue.type());
+    size_t seed = details::combine(type, jsonValue.size());
+    for (const auto& element : *obj)
+    {
+        const size_t h = std::hash<std::string>{}(element.first);
+        seed = details::combine(seed, h);
+        if (element.first != keyToIgnore)
+        {
+            seed = details::combine(
+                seed, std::hash<nlohmann::json>{}(element.second));
+        }
+    }
+    return seed;
+}
 
 } // namespace json_util
 } // namespace redfish
