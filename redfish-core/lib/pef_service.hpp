@@ -916,8 +916,7 @@ inline void requestRoutesPefService(App& app)
             dbus::utility::getProperty<bool>(
                 pefRetryConfService, pefRetryConfPath, pefRetryConfIface,
                 "retryEnable",
-                [&app, reqCopy, aResp,
-                 pefConfig = std::move(pefConfig)](
+                [&app, reqCopy, aResp, pefConfig = std::move(pefConfig)](
                     const boost::system::error_code& ec,
                     bool currentRetryEnable) mutable {
                     if (ec)
@@ -929,9 +928,9 @@ inline void requestRoutesPefService(App& app)
 
                     // Completion callback - handles response based on
                     // validation results
-                    auto onComplete =
-                        [&app, reqCopy, aResp](bool pefAnyFailure,
-                                               bool pefAnySuccess) {
+                    auto onComplete = [&app, reqCopy,
+                                       aResp](bool pefAnyFailure,
+                                              bool pefAnySuccess) {
                         if (pefAnyFailure && !pefAnySuccess)
                         {
                             aResp->res.result(
@@ -996,9 +995,9 @@ inline void requestRoutesPefService(App& app)
             asyncResp->res.addHeader("Allow", "GET, PATCH");
 
             crow::connections::systemBus->async_method_call(
-                                [asyncResp, entryId,
-                                 req = req.copy()](const boost::system::error_code ec,
-                                                                     const std::vector<std::string>& storageList) {
+                [asyncResp, entryId, req = req.copy()](
+                    const boost::system::error_code ec,
+                    const std::vector<std::string>& storageList) {
                     std::optional<std::string> eventSeverity;
                     if (ec)
                     {

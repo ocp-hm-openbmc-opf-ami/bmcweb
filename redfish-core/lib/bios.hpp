@@ -607,7 +607,8 @@ static void setBiosPendingAttr(
                         if ((attrType == "String") ||
                             (attrType == "Enumeration"))
                         {
-                            std::string attrReqVal = pendingAttrIt.value().get<std::string>();
+                            std::string attrReqVal =
+                                pendingAttrIt.value().get<std::string>();
                             // read the bound values for the attribute
                             const std::vector<AttrBoundType> boundValues =
                                 std::get<
@@ -723,7 +724,8 @@ static void setBiosPendingAttr(
                         }
                         else if (attrType == "Integer")
                         {
-                            int64_t attrReqVal = pendingAttrIt.value().get<int64_t>();
+                            int64_t attrReqVal =
+                                pendingAttrIt.value().get<int64_t>();
                             pendingAttrs.emplace(
                                 pendingAttrIt.key(),
                                 std::make_tuple(attrItType, attrReqVal));

@@ -636,12 +636,10 @@ inline void objectPropertiesToJson(
             "NonRecoverableLow", "/Thresholds/LowerFatal/Reading"_json_pointer);
         properties.emplace_back(
             "xyz.openbmc_project.Sensor.Threshold.HardShutdown",
-            "HardShutdownHigh",
-            "/Thresholds/UpperFatal/Reading"_json_pointer);
+            "HardShutdownHigh", "/Thresholds/UpperFatal/Reading"_json_pointer);
         properties.emplace_back(
             "xyz.openbmc_project.Sensor.Threshold.HardShutdown",
-            "HardShutdownLow",
-            "/Thresholds/LowerFatal/Reading"_json_pointer);
+            "HardShutdownLow", "/Thresholds/LowerFatal/Reading"_json_pointer);
 
         /* Add additional properties specific to sensorType */
         if (sensorType == "fan_tach")

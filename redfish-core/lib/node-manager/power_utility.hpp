@@ -1429,8 +1429,7 @@ static void patchNmDmtfComponentByMemberId(
                     std::optional<nlohmann::json> oem;
                     if (!json_util::readJsonAction(
                             *reqCopy, sensorAsyncResp->asyncResp->res, "Oem",
-                            oem,
-                            "PowerLimit", powerLimit))
+                            oem, "PowerLimit", powerLimit))
                     {
                         return;
                     }

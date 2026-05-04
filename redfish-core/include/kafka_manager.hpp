@@ -585,9 +585,11 @@ class KafkaManager : public std::enable_shared_from_this<KafkaManager>
                 subData.context = "Kafka_Subscription_" + subId;
                 subData.topic = kafkaJson["kafkaTopic"].get<std::string>();
                 subData.schemaId = kafkaJson["schemaId"].get<uint32_t>();
-                subData.sInterval = kafkaJson["streamingInterval"].get<uint32_t>();
+                subData.sInterval =
+                    kafkaJson["streamingInterval"].get<uint32_t>();
                 subData.certUri = kafkaJson.value("certificate", std::string{});
-                subData.mainBroker = kafkaJson["kafkaBrokers"].at(0).get<std::string>();
+                subData.mainBroker =
+                    kafkaJson["kafkaBrokers"].at(0).get<std::string>();
                 for (size_t i = 1; i < kafkaJson["kafkaBrokers"].size(); ++i)
                 {
                     subData.additionalBrokers.push_back(

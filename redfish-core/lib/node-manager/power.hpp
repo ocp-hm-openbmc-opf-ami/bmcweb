@@ -331,9 +331,9 @@ inline void requestRoutesNodeManagerPower(App& app)
                     boost::beast::http::status::no_content);
 
                 crow::connections::systemBus->async_method_call(
-                    [sensorAsyncResp,
-                     req = req.copy()](const boost::system::error_code ec,
-                          const dbus::utility::MapperGetObject& getObjectType) {
+                    [sensorAsyncResp, req = req.copy()](
+                        const boost::system::error_code ec,
+                        const dbus::utility::MapperGetObject& getObjectType) {
                         if (ec)
                         {
                             BMCWEB_LOG_ERROR(
@@ -352,7 +352,7 @@ inline void requestRoutesNodeManagerPower(App& app)
                             powerCtlCollections;
 
                         if (!json_util::readJsonAction(
-                            req, sensorAsyncResp->asyncResp->res,
+                                req, sensorAsyncResp->asyncResp->res,
                                 "PowerControl", powerCtlCollections))
                         {
                             return;
