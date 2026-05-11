@@ -118,6 +118,17 @@ enum class DumpCreationProgress
     DUMP_CREATE_INPROGRESS
 };
 
+inline std::string timeFormat(std::string timestamp)
+{
+    std::size_t dot = timestamp.find_first_of('.');
+    std::size_t plus = timestamp.find_first_of('+');
+    if (dot != std::string::npos && plus != std::string::npos)
+    {
+        timestamp.erase(dot, plus - dot);
+    }
+    return timestamp;
+}
+
 inline std::string translateSeverityDbusToRedfish(const std::string& s)
 {
     if ((s == "xyz.openbmc_project.Logging.Entry.Level.Alert") ||
@@ -443,8 +454,8 @@ inline void getDumpEntryCollection(
                 thisEntry["EntryType"] = "Event";
                 thisEntry["Name"] = dumpType + " Dump Entry";
                 thisEntry["Description"] = dumpType + " Dump Entry";
-                thisEntry["Created"] =
-                    redfish::time_utils::getDateTimeUintUs(timestampUs);
+                thisEntry["Created"] = timeFormat(
+                    redfish::time_utils::getDateTimeUintUs(timestampUs));
 
                 if (!originatorId.empty())
                 {
@@ -540,8 +551,8 @@ inline void getDumpEntryById(
                 asyncResp->res.jsonValue["Name"] = dumpType + " Dump Entry";
                 asyncResp->res.jsonValue["Description"] =
                     dumpType + " Dump Entry";
-                asyncResp->res.jsonValue["Created"] =
-                    redfish::time_utils::getDateTimeUintUs(timestampUs);
+                asyncResp->res.jsonValue["Created"] = timeFormat(
+                    redfish::time_utils::getDateTimeUintUs(timestampUs));
 
                 if (!originatorId.empty())
                 {
@@ -652,12 +663,12 @@ inline void downloadEventLogEntry(
         sdbusplus::message::object_path("/xyz/openbmc_project/logging/entry") /
         entryID;
 
-    dbus::utility::getProperty<std::vector<std::string>>(
+    dbus::utility::getProperty<std::map<std::string, std::string>>(
         "xyz.openbmc_project.Logging", entryPath,
         "xyz.openbmc_project.Logging.Entry", "AdditionalData",
         [asyncResp, dumpType,
          entryID](const boost::system::error_code& ec,
-                  const std::vector<std::string>& additionalData) {
+                  const std::map<std::string, std::string>& additionalData) {
             if (ec.value() == EBADR)
             {
                 messages::resourceNotFound(asyncResp->res, "LogEntry", entryID);
@@ -671,16 +682,10 @@ inline void downloadEventLogEntry(
                 return;
             }
             nlohmann::json jsonData = nlohmann::json::object();
-            for (const auto& data : additionalData)
+            for (const auto& [key, value] : additionalData)
             {
-                BMCWEB_LOG_DEBUG("AdditionalData: {}", data);
-                auto pos = data.find('=');
-                if (pos != std::string::npos)
-                {
-                    std::string key = data.substr(0, pos);
-                    std::string value = data.substr(pos + 1);
-                    jsonData[key] = value;
-                }
+                BMCWEB_LOG_DEBUG("AdditionalData: {}={}", key, value);
+                jsonData[key] = value;
             }
             asyncResp->res.addHeader(boost::beast::http::field::content_type,
                                      "application/octet-stream");
@@ -699,12 +704,12 @@ inline void downloadSELEntry(
         sdbusplus::message::object_path("/xyz/openbmc_project/logging/ipmi") /
         entryID;
     BMCWEB_LOG_DEBUG("Manager ID = {}", managerId);
-    dbus::utility::getProperty<std::vector<std::string>>(
+    dbus::utility::getProperty<std::map<std::string, std::string>>(
         "xyz.openbmc_project.Logging", entryPath,
         "xyz.openbmc_project.Logging.Entry", "AdditionalData",
         [asyncResp, dumpType,
          entryID](const boost::system::error_code& ec,
-                  const std::vector<std::string>& additionalData) {
+                  const std::map<std::string, std::string>& additionalData) {
             if (ec.value() == EBADR)
             {
                 messages::resourceNotFound(asyncResp->res, "LogEntry", entryID);
@@ -718,16 +723,10 @@ inline void downloadSELEntry(
                 return;
             }
             nlohmann::json jsonData = nlohmann::json::object();
-            for (const auto& data : additionalData)
+            for (const auto& [key, value] : additionalData)
             {
-                BMCWEB_LOG_DEBUG("AdditionalData: {}", data);
-                auto pos = data.find('=');
-                if (pos != std::string::npos)
-                {
-                    std::string key = data.substr(0, pos);
-                    std::string value = data.substr(pos + 1);
-                    jsonData[key] = value;
-                }
+                BMCWEB_LOG_DEBUG("AdditionalData: {}={}", key, value);
+                jsonData[key] = value;
             }
             asyncResp->res.addHeader(boost::beast::http::field::content_type,
                                      "application/octet-stream");
@@ -1021,6 +1020,14 @@ void createDump(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                 const sd_bus_error* dbusError = msg.get_error();
                 if (dbusError == nullptr)
                 {
+                    /* With the upstream fix of sdbuplus (commit
+                     * https://github.com/openbmc/sdbusplus/commit/9ed557ee627e4b4b43086dfb98acd8e8201d718d):
+                     * we can remove the EIO workaround*/
+                    if (ec.value() == EIO)
+                    {
+                        messages::resourceInUse(asyncResp->res);
+                        return;
+                    }
                     messages::internalError(asyncResp->res);
                     return;
                 }
@@ -1284,13 +1291,10 @@ inline void requestRoutesEventLogService(App& app)
                 log_service::OverWritePolicy::WrapsWhenFull;
             asyncResp->res.jsonValue["MaxNumberOfRecords"] = 1250;
 
-            std::pair<std::string, std::string> redfishDateTimeOffset =
-                redfish::time_utils::getDateTimeOffsetNow();
-
-            asyncResp->res.jsonValue["DateTime"] = redfishDateTimeOffset.first;
-            asyncResp->res.jsonValue["DateTimeLocalOffset"] =
-                redfishDateTimeOffset.second;
-
+            auto [dateTime,
+                  offsetStr] = redfish::time_utils::getLocalDateTimeOffset();
+            asyncResp->res.jsonValue["DateTime"] = dateTime;
+            asyncResp->res.jsonValue["DateTimeLocalOffset"] = offsetStr;
             asyncResp->res.jsonValue["Entries"]["@odata.id"] = std::format(
                 "/redfish/v1/Systems/{}/LogServices/EventLog/Entries",
                 BMCWEB_REDFISH_SYSTEM_URI_NAME);
@@ -1305,15 +1309,55 @@ inline void requestRoutesEventLogService(App& app)
         });
 }
 
-std::string timeFormat(std::string timestamp)
+inline void handleSystemsLogServicesEventLogActionsClearPost(
+    App& app, const crow::Request& req,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& systemName)
 {
-    std::size_t dot = timestamp.find_first_of('.');
-    std::size_t plus = timestamp.find_first_of('+');
-    if (dot != std::string::npos && plus != std::string::npos)
+    if (!redfish::setUpRedfishRoute(app, req, asyncResp))
     {
-        timestamp.erase(dot, plus - dot);
+        return;
     }
-    return timestamp;
+    if (!system_utils::validateSystemName(asyncResp, systemName))
+    {
+        return;
+    }
+
+    // Clear the EventLog by deleting the log files
+    std::vector<std::filesystem::path> redfishLogFiles;
+    if (getRedfishLogFiles(redfishLogFiles))
+    {
+        for (const std::filesystem::path& file : redfishLogFiles)
+        {
+            std::error_code ec;
+            std::filesystem::remove(file, ec);
+        }
+    }
+
+    // Reload rsyslog so it knows to start new log files
+    crow::connections::systemBus->async_method_call(
+        [asyncResp](const boost::system::error_code& ec) {
+            if (ec)
+            {
+                BMCWEB_LOG_ERROR("Failed to reload rsyslog: {}", ec);
+                messages::internalError(asyncResp->res);
+                return;
+            }
+            messages::success(asyncResp->res);
+        },
+        "org.freedesktop.systemd1", "/org/freedesktop/systemd1",
+        "org.freedesktop.systemd1.Manager", "ReloadUnit", "rsyslog.service",
+        "replace");
+}
+
+inline void requestRoutesJournalEventLogClear(App& app)
+{
+    BMCWEB_ROUTE(
+        app,
+        "/redfish/v1/Systems/<str>/LogServices/EventLog/Actions/LogService.ClearLog/")
+        .privileges({{"ConfigureComponents"}})
+        .methods(boost::beast::http::verb::post)(std::bind_front(
+            handleSystemsLogServicesEventLogActionsClearPost, std::ref(app)));
 }
 
 inline LogParseError fillMessageEntry(const std::string& logEntry,
@@ -1338,6 +1382,7 @@ inline LogParseError fillMessageEntry(const std::string& logEntry,
         {
             return LogParseError::parseFailed;
         }
+        return LogParseError::success;
     }
     // Checking the MessageID with Arguments.
     char foundChar = logEntry[pos];
@@ -1511,10 +1556,10 @@ inline void afterLogEntriesGetManagedObjects(
                                              entriesArray.emplace_back());
         auto& entry = entriesArray.back();
         entry["@odata.type"] = logEntryOdata; // common for all entries
-        entry["Created"] = redfish::time_utils::getDateTimeUintMs(
-            entry["Created"].get<uint64_t>(), timeZone);
-        entry["Modified"] = redfish::time_utils::getDateTimeUintMs(
-            entry["Modified"].get<uint64_t>(), timeZone);
+        entry["Created"] = timeFormat(redfish::time_utils::getDateTimeUintMs(
+            entry["Created"].get<uint64_t>(), timeZone));
+        entry["Modified"] = timeFormat(redfish::time_utils::getDateTimeUintMs(
+            entry["Modified"].get<uint64_t>(), timeZone));
     }
 
     std::ranges::sort(entriesArray, [](const nlohmann::json& left,
@@ -1880,11 +1925,11 @@ inline void afterDBusEventLogEntryGet(
     std::string timeZone =
         crow::utility::getTimeZone(crow::utility::localTimeZone);
     asyncResp->res.jsonValue["Created"] =
-        redfish::time_utils::getDateTimeUintMs(
-            asyncResp->res.jsonValue["Created"].get<uint64_t>(), timeZone);
+        timeFormat(redfish::time_utils::getDateTimeUintMs(
+            asyncResp->res.jsonValue["Created"].get<uint64_t>(), timeZone));
     asyncResp->res.jsonValue["Modified"] =
-        redfish::time_utils::getDateTimeUintMs(
-            asyncResp->res.jsonValue["Modified"].get<uint64_t>(), timeZone);
+        timeFormat(redfish::time_utils::getDateTimeUintMs(
+            asyncResp->res.jsonValue["Modified"].get<uint64_t>(), timeZone));
 }
 
 inline void dBusEventLogEntryGet(
@@ -2327,11 +2372,9 @@ inline void getDumpServiceInfo(
         asyncResp->res.jsonValue["MaxNumberOfRecords"] = 150;
     }
 
-    std::pair<std::string, std::string> redfishDateTimeOffset =
-        redfish::time_utils::getDateTimeOffsetNow();
-    asyncResp->res.jsonValue["DateTime"] = redfishDateTimeOffset.first;
-    asyncResp->res.jsonValue["DateTimeLocalOffset"] =
-        redfishDateTimeOffset.second;
+    auto [dateTime, offsetStr] = redfish::time_utils::getLocalDateTimeOffset();
+    asyncResp->res.jsonValue["DateTime"] = dateTime;
+    asyncResp->res.jsonValue["DateTimeLocalOffset"] = offsetStr;
 
     asyncResp->res.jsonValue["Entries"]["@odata.id"] = dumpPath + "/Entries";
 
@@ -3234,11 +3277,10 @@ inline void requestRoutesCrashdumpService(App& app)
             asyncResp->res.jsonValue["MaxNumberOfRecords"] = 150;
 #endif
 
-            std::pair<std::string, std::string> redfishDateTimeOffset =
-                redfish::time_utils::getDateTimeOffsetNow();
-            asyncResp->res.jsonValue["DateTime"] = redfishDateTimeOffset.first;
-            asyncResp->res.jsonValue["DateTimeLocalOffset"] =
-                redfishDateTimeOffset.second;
+            auto [dateTime,
+                  offsetStr] = redfish::time_utils::getLocalDateTimeOffset();
+            asyncResp->res.jsonValue["DateTime"] = dateTime;
+            asyncResp->res.jsonValue["DateTimeLocalOffset"] = offsetStr;
 
             asyncResp->res.jsonValue["Entries"]["@odata.id"] = std::format(
                 "/redfish/v1/Systems/{}/LogServices/Crashdump/Entries",
@@ -3565,7 +3607,7 @@ inline void logCrashdumpEntry(
             logEntry["AdditionalDataURI"] = std::move(crashdumpURI);
             logEntry["DiagnosticDataType"] = "OEM";
             logEntry["OEMDiagnosticDataType"] = "PECICrashdump";
-            logEntry["Created"] = std::move(timestamp);
+            logEntry["Created"] = timeFormat(timestamp);
 
             // If logEntryJson references an array of LogEntry resources
             // ('Members' list), then push this as a new entry, otherwise set it

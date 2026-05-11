@@ -2063,6 +2063,7 @@ void handleEventServiceSubscriptionPost(
         if (!protocolStatus)
         {
             messages::serviceDisabled(asyncResp->res, "SNMP");
+            asyncResp->res.result(boost::beast::http::status::bad_request);
             return;
         }
         if (protocol == "SNMPv2c" || protocol == "SNMPv1")
@@ -2135,8 +2136,8 @@ void handleEventServiceSubscriptionPost(
 
             addSnmpTrapClient(asyncResp, url->host_address(),
                               url->port_number(), protocol, url->user(),
-                              subValue, *oemsnmpcommunitystring, subId,
-                              snmpCompletionHandler);
+                              subValue, oemsnmpcommunitystring.value_or(""),
+                              subId, snmpCompletionHandler);
         }
         return;
     }

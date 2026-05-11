@@ -2610,15 +2610,20 @@ void getHostWatchdogTimer(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                           const std::string& systemName)
 {
     std::string watchdogServiceName = getWatchdogServiceName(systemName);
-    std::string watchdogService = "xyz.openbmc_project.Watchdog.host0";
+    std::string watchdogService = "xyz.openbmc_project.Watchdog";
     std::string watchdogPath = "/xyz/openbmc_project/watchdog/host0";
 
     if (system_utils::isDualHostEnabled())
     {
-        if (systemName == "system1")
+        if (systemName == "system")
         {
             watchdogService = "xyz.openbmc_project.Watchdog.host1";
             watchdogPath = "/xyz/openbmc_project/watchdog/host1";
+        }
+        else if (systemName == "system1")
+        {
+            watchdogService = "xyz.openbmc_project.Watchdog.host2";
+            watchdogPath = "/xyz/openbmc_project/watchdog/host2";
         }
     }
 
@@ -2707,15 +2712,20 @@ inline void setWDTProperties(
                      systemName.empty() ? "default" : systemName);
 
     std::string watchdogServiceName = getWatchdogServiceName(systemName);
-    std::string watchdogService = "xyz.openbmc_project.Watchdog.host0";
+    std::string watchdogService = "xyz.openbmc_project.Watchdog";
     std::string watchdogPath = "/xyz/openbmc_project/watchdog/host0";
 
     if (system_utils::isDualHostEnabled())
     {
-        if (systemName == "system1")
+        if (systemName == "system")
         {
             watchdogService = "xyz.openbmc_project.Watchdog.host1";
             watchdogPath = "/xyz/openbmc_project/watchdog/host1";
+        }
+        else if (systemName == "system1")
+        {
+            watchdogService = "xyz.openbmc_project.Watchdog.host2";
+            watchdogPath = "/xyz/openbmc_project/watchdog/host2";
         }
     }
 
@@ -3084,14 +3094,16 @@ inline void setIdlePowerSaver(
 + * @return None.
  */
 void getSerialConsoleSshStatus(
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& systemName)
 {
     constexpr std::array<std::string_view, 1> interfaces = {
         "xyz.openbmc_project.Control.Service.Attributes"};
-    dbus::utility::getSubTree(
+    dbus::utility::getSubTreePaths(
         "/xyz/openbmc_project/control/service", 0, interfaces,
-        [asyncResp](const boost::system::error_code& ec,
-                    const dbus::utility::MapperGetSubTreeResponse& subtree) {
+        [asyncResp, systemName](
+            const boost::system::error_code& ec,
+            const dbus::utility::MapperGetSubTreePathsResponse& subtreePaths) {
             if (ec)
             {
                 BMCWEB_LOG_ERROR(
@@ -3100,38 +3112,54 @@ void getSerialConsoleSshStatus(
                 return;
             }
 
-            if (subtree.empty())
+            if (subtreePaths.empty())
             {
                 BMCWEB_LOG_DEBUG("No subtree found");
                 return;
             }
 
             std::string sshService;
-            std::vector<std::string> ttySServices;
-
-            // Parse all services in a single pass
-            for (const auto& [path, interfaces] : subtree)
+            std::vector<std::string> ttyServices;
+            for (const std::string& path : subtreePaths)
             {
                 const size_t lastSlash = path.rfind('/');
                 if (lastSlash == std::string::npos)
                 {
                     continue;
                 }
-
                 const std::string objName = path.substr(lastSlash + 1);
-
-                // Check for standard SSH service
-                if (objName == "obmc_2dconsole_2dssh")
+                if (system_utils::isDualHostEnabled())
                 {
-                    sshService = objName;
-                    break;
+                    static const std::unordered_map<std::string,
+                                                    std::vector<std::string>>
+                        dualHostMap = {
+                            {"system",
+                             {"obmc_2dconsole_40ttyS13",
+                              "obmc_2dconsole_40ttyVUART0"}},
+                            {"system1",
+                             {"obmc_2dconsole_40ttyS3",
+                              "obmc_2dconsole_40ttyVUART1"}},
+                        };
+
+                    auto it = dualHostMap.find(systemName);
+                    if (it != dualHostMap.end() &&
+                        std::find(it->second.begin(), it->second.end(),
+                                  objName) != it->second.end())
+                    {
+                        ttyServices.emplace_back(objName);
+                    }
                 }
-
-                // Collect Multi SOL SSH services (only if standard SSH not
-                // found yet)
-                if (objName.starts_with("obmc_2dconsole_40ttyS"))
+                else
                 {
-                    ttySServices.emplace_back(std::move(objName));
+                    if (objName == "obmc_2dconsole_2dssh")
+                    {
+                        sshService = objName;
+                        break;
+                    }
+                    if (objName.starts_with("obmc_2dconsole_40tty"))
+                    {
+                        ttyServices.emplace_back(objName);
+                    }
                 }
             }
 
@@ -3163,30 +3191,30 @@ void getSerialConsoleSshStatus(
             }
 
             // Handle Multi SOL SSH services
-            if (!ttySServices.empty())
+            if (!ttyServices.empty())
             {
                 nlohmann::json solArray = nlohmann::json::array();
 
-                for (size_t i = 0; i < ttySServices.size(); ++i)
+                for (size_t i = 0; i < ttyServices.size(); ++i)
                 {
                     nlohmann::json solObj;
 
-                    solObj["Id"] = ttySServices[i].substr(
+                    solObj["Id"] = ttyServices[i].substr(
                         std::string("obmc_2dconsole_40").size());
 
                     const std::string indexStr = std::to_string(i);
                     service_util::getEnabled(
-                        asyncResp, ttySServices[i],
+                        asyncResp, ttyServices[i],
                         nlohmann::json::json_pointer(
                             "/Oem/Ami/SerialConsole/SSH/SOLSSH/" + indexStr +
                             "/ServiceEnabled"));
                     service_util::getSerialConsoleSshMasked(
-                        asyncResp, ttySServices[i],
+                        asyncResp, ttyServices[i],
                         nlohmann::json::json_pointer(
                             "/Oem/Ami/SerialConsole/SSH/SOLSSH/" + indexStr +
                             "/Masked"));
                     service_util::getRunning(
-                        asyncResp, ttySServices[i],
+                        asyncResp, ttyServices[i],
                         nlohmann::json::json_pointer(
                             "/Oem/Ami/SerialConsole/SSH/SOLSSH/" + indexStr +
                             "/Running"));
@@ -3381,7 +3409,14 @@ void createResetMaintenanceWindowTask(
 
             auto host_Value = getHostTransitionTimeOut(
                 processName, objectPath, interfaceName, prop_Name);
-            auto requestedHostTransition = std::get<uint64_t>(host_Value);
+            const auto* hostTimeOutPtr = std::get_if<uint64_t>(&host_Value);
+            if (hostTimeOutPtr == nullptr)
+            {
+                taskData->messages.emplace_back(messages::internalError());
+                taskData->state = "Cancelled";
+                return task::completed;
+            }
+            auto requestedHostTransition = *hostTimeOutPtr;
 
             if (iface == "xyz.openbmc_project.State.OperatingSystem.Status")
             {
@@ -3568,7 +3603,14 @@ void createSystemMaintenanceWindowTask(
 
             auto chassis_Value = getPowerTransitionTimeOut(
                 processName, objectPath, interfaceName, propName);
-            auto requestedPowerTransition = std::get<uint64_t>(chassis_Value);
+            const auto* powerTimeOutPtr = std::get_if<uint64_t>(&chassis_Value);
+            if (powerTimeOutPtr == nullptr)
+            {
+                taskData->messages.emplace_back(messages::internalError());
+                taskData->state = "Cancelled";
+                return task::completed;
+            }
+            auto requestedPowerTransition = *powerTimeOutPtr;
 
             if (iface == "xyz.openbmc_project.State.OperatingSystem.Status")
             {
@@ -4115,19 +4157,39 @@ inline void handleComputerSystemResetActionPost(
         auto host_Value =
             getHostTransitionTimeOut(timeoutService, singleHostPath,
                                      timeoutInterface, "HostTransitionTimeOut");
-
-        auto requestedHostTransition = std::get<uint64_t>(host_Value);
+        const auto* hostTimeOutPtr = std::get_if<uint64_t>(&host_Value);
+        if (hostTimeOutPtr == nullptr)
+        {
+            BMCWEB_LOG_ERROR("Failed to get HostTransitionTimeOut");
+            messages::internalError(asyncResp->res);
+            return;
+        }
+        auto requestedHostTransition = *hostTimeOutPtr;
 
         auto chassis_Value = getPowerTransitionTimeOut(
             timeoutService, singleHostPath, timeoutInterface,
             "PowerTransitionTimeOut");
-        auto requestedPowerTransition = std::get<uint64_t>(chassis_Value);
+        const auto* powerTimeOutPtr = std::get_if<uint64_t>(&chassis_Value);
+        if (powerTimeOutPtr == nullptr)
+        {
+            BMCWEB_LOG_ERROR("Failed to get PowerTransitionTimeOut");
+            messages::internalError(asyncResp->res);
+            return;
+        }
+        auto requestedPowerTransition = *powerTimeOutPtr;
 
         // Get current host state synchronously for validation
         auto value =
             getHostTransitionTimeOut(hostStateService, singleHostPath,
                                      hostStateInterface, "CurrentHostState");
-        auto reqHostState = std::get<std::string>(value);
+        const auto* reqHostStatePtr = std::get_if<std::string>(&value);
+        if (reqHostStatePtr == nullptr)
+        {
+            BMCWEB_LOG_ERROR("Failed to get CurrentHostState");
+            messages::internalError(asyncResp->res);
+            return;
+        }
+        const std::string& reqHostState = *reqHostStatePtr;
 
         if (!json_util::readJsonAction(                                  //
                 req, asyncResp->res,                                     //
@@ -4150,7 +4212,10 @@ inline void handleComputerSystemResetActionPost(
         }
 
         // To provide as a stringstream object
-        startTime = *maintenanceWindowStartTime;
+        if (maintenanceWindowStartTime)
+        {
+            startTime = *maintenanceWindowStartTime;
+        }
 
         if ((resetType == "On") || (resetType == "ForceOn"))
         {
@@ -4338,7 +4403,8 @@ inline void handleComputerSystemResetActionPost(
         {
             BMCWEB_LOG_ERROR("Missing Property OperationApplyTime");
             messages::actionParameterNotSupported(
-                asyncResp->res, *operationApplyTime, "OperationApplyTime");
+                asyncResp->res, operationApplyTime.value_or(""),
+                "OperationApplyTime");
             return;
         }
     }
@@ -4527,6 +4593,7 @@ inline void handleComputerSystemGet(
     getVirtualMediaConfig(asyncResp, systemName);
     getHostState(asyncResp, systemName);
     getLastResetTime(asyncResp, systemName);
+    getSerialConsoleSshStatus(asyncResp, systemName);
 
     if (system_utils::isDualHostEnabled())
     {
@@ -4578,7 +4645,7 @@ inline void handleComputerSystemGet(
         getTrustedModuleRequiredToBoot(asyncResp);
         getPowerMode(asyncResp);
         getIdlePowerSaver(asyncResp);
-        getSerialConsoleSshStatus(asyncResp);
+        getSerialConsoleSshStatus(asyncResp, systemName);
     }
 }
 
@@ -4856,10 +4923,14 @@ inline void handleComputerSystemPatch(
             // Handle SerialConsole
             if (serialConsoleOem)
             {
+                if (!serialConsoleOem->is_object())
+                {
+                    messages::propertyValueTypeError(
+                        asyncResp->res, *serialConsoleOem, "SerialConsole");
+                    return;
+                }
                 if (serialConsoleOem->empty())
                 {
-                    messages::propertyNotWritable(asyncResp->res,
-                                                  "SerialConsole");
                     return;
                 }
 
@@ -4872,9 +4943,14 @@ inline void handleComputerSystemPatch(
 
                 if (sshOem)
                 {
+                    if (!sshOem->is_object())
+                    {
+                        messages::propertyValueTypeError(asyncResp->res,
+                                                         *sshOem, "SSH");
+                        return;
+                    }
                     if (sshOem->empty())
                     {
-                        messages::propertyNotWritable(asyncResp->res, "SSH");
                         return;
                     }
 
@@ -4885,6 +4961,14 @@ inline void handleComputerSystemPatch(
                                              sshMaskedOem, "SOLSSH",
                                              solsshList))
                     {
+                        return;
+                    }
+                    // SOLSSH must be an array of objects, not
+                    // null/object/scalar
+                    if (solsshList && !solsshList->is_array())
+                    {
+                        messages::propertyValueTypeError(asyncResp->res,
+                                                         *solsshList, "SOLSSH");
                         return;
                     }
 
@@ -4900,9 +4984,10 @@ inline void handleComputerSystemPatch(
                     if (solsshList)
                     {
                         service_util::getAllAvailableTtyServices(
-                            asyncResp, [asyncResp, solsshList, sshMaskedOem](
-                                           const std::vector<std::string>&
-                                               availableTtys) mutable {
+                            asyncResp,
+                            [asyncResp, solsshList, sshMaskedOem, systemName](
+                                const std::vector<std::string>&
+                                    availableTtys) mutable {
                                 if (availableTtys.empty())
                                 {
                                     return;
@@ -4917,17 +5002,31 @@ inline void handleComputerSystemPatch(
                                         std::string id;
                                         std::optional<bool> serviceEnabled;
                                         std::optional<bool> masked;
+                                        std::optional<nlohmann::json> running;
 
                                         if (!json_util::readJson(
                                                 solsshItem, asyncResp->res,
-                                                "Id", id, "ServiceEnabled",
-                                                serviceEnabled, "Masked",
-                                                masked))
+                                                "Id", id, "Masked", masked,
+                                                "ServiceEnabled",
+                                                serviceEnabled, "Running",
+                                                running))
                                         {
                                             return;
                                         }
 
-                                        if (!id.starts_with("ttyS"))
+                                        // Running is a read-only status
+                                        // property; reject PATCH attempts.
+                                        if (running)
+                                        {
+                                            messages::propertyNotWritable(
+                                                asyncResp->res, "Running");
+                                            asyncResp->res.result(
+                                                boost::beast::http::status::
+                                                    bad_request);
+                                            return;
+                                        }
+
+                                        if (!id.starts_with("tty"))
                                         {
                                             messages::propertyValueFormatError(
                                                 asyncResp->res, id, "Id");
@@ -4947,10 +5046,29 @@ inline void handleComputerSystemPatch(
                                         }
                                         if (serviceEnabled)
                                         {
-                                            service_util::setServiceEnabled(
-                                                asyncResp,
-                                                "obmc_2dconsole_40" + id,
-                                                *serviceEnabled);
+                                            messages::propertyNotWritable(
+                                                asyncResp->res,
+                                                "ServiceEnabled");
+                                            asyncResp->res.result(
+                                                boost::beast::http::status::
+                                                    bad_request);
+                                            return;
+                                        }
+                                        if (system_utils::isDualHostEnabled())
+                                        {
+                                            if ((systemName == "system" &&
+                                                 (id == "ttyS3" ||
+                                                  id == "ttyVUART1")) ||
+                                                (systemName == "system1" &&
+                                                 (id == "ttyS13" ||
+                                                  id == "ttyVUART0")))
+                                            {
+                                                messages::
+                                                    propertyValueNotInList(
+                                                        asyncResp->res, id,
+                                                        "Id");
+                                                continue;
+                                            }
                                         }
                                         if (masked)
                                         {
