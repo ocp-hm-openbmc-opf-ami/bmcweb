@@ -28,8 +28,6 @@
 #include <boost/system/result.hpp>
 #include <boost/url/parse.hpp>
 #include <boost/url/url_view_base.hpp>
-#include <snmp.hpp>
-#include <snmp_notification.hpp>
 
 #include <algorithm>
 #include <cstdint>

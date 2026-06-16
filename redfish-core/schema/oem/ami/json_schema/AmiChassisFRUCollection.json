@@ -52,7 +52,7 @@
                         "Members": {
                             "description": "The members of this collection.",
                             "items": {
-                                "$ref": "/redfish/v1/schema/AmiChassisFRU.v1_0_0.json#/definitions/AmiChassisFRU"
+                                "$ref": "/redfish/v1/JsonSchemas/AmiChassisFRU/AmiChassisFRU.v1_0_0.json#/definitions/AmiChassisFRU"
                             },
                             "longDescription": "This property shall contain an array of links to the members of this collection.",
                             "readonly": true,

@@ -41,7 +41,6 @@ feature_options = [
     'tests',
     'vm-websocket',
     'xtoken-auth',
-    'ami-cxl',
     'ami-redebug',
     'ami-thermalequipment',
     'ami-controls'
@@ -79,10 +78,7 @@ foreach feature_type, feature_list : {
                 option_key_config,
                 opt.to_string(),
             )
-
             if option_key.contains(
-                'ami-cxl',
-            ) or option_key.contains(
                 'ami-redebug',
             ) or option_key.contains(
                  'ami-thermalequipment',

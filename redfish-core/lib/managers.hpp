@@ -128,8 +128,9 @@ inline void createTimeOutTask(
     const std::uint64_t* timeOutValue = nullptr;
 
     std::shared_ptr<task::TaskData> task = task::TaskData::createTask(
-        [&timeOutValue](boost::system::error_code ec, sdbusplus::message_t& msg,
-                        const std::shared_ptr<task::TaskData>& taskData) {
+        [&timeOutValue,
+         timeDiff](boost::system::error_code ec, sdbusplus::message_t& msg,
+                   const std::shared_ptr<task::TaskData>& taskData) {
             if (ec)
             {
                 taskData->messages.emplace_back(messages::internalError());
@@ -161,13 +162,30 @@ inline void createTimeOutTask(
                     }
                     else
                     {
-                        redfish::taskservice::setTaskState(
-                            "Pending", static_cast<size_t>(std::stoi(index)));
-                        taskData->state = "Pending";
-                        taskData->messages.emplace_back(
-                            messages::taskPaused(index));
-                        syslog(LOG_INFO, "BMC Reboot Task Pending\r\n");
-                        return !task::completed;
+                        if (timeDiff == 0xFFFFFFFF)
+                        {
+                            redfish::taskservice::setTaskState(
+                                "Completed",
+                                static_cast<size_t>(std::stoi(index)));
+                            taskData->state = "Completed";
+                            taskData->messages.emplace_back(
+                                messages::taskCompletedOK(index));
+                            taskData->timer.cancel();
+                            syslog(LOG_INFO,
+                                   "BMC Immediate Reboot Task Completed \r\n");
+                            return task::completed;
+                        }
+                        else
+                        {
+                            redfish::taskservice::setTaskState(
+                                "Pending",
+                                static_cast<size_t>(std::stoi(index)));
+                            taskData->state = "Pending";
+                            taskData->messages.emplace_back(
+                                messages::taskPaused(index));
+                            syslog(LOG_INFO, "BMC Reboot Task Pending\r\n");
+                            return !task::completed;
+                        }
                     }
                 }
             }
@@ -175,7 +193,14 @@ inline void createTimeOutTask(
         },
         "type='signal',interface='org.freedesktop.DBus.Properties',"
         "member='PropertiesChanged', path='/xyz/openbmc_project/state/bmc0'");
-    task->startTimer(std::chrono::minutes(timeDiff));
+    if (timeDiff == 0xFFFFFFFF)
+    {
+        task->startTimer(std::chrono::seconds(1));
+    }
+    else
+    {
+        task->startTimer(std::chrono::minutes(timeDiff));
+    }
     task->populateResp(asyncResp->res);
     task->payload.emplace(std::move(payload));
 }
@@ -208,7 +233,7 @@ void doBMCGracefulRestart(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
 {
     // Set success before the async call because the BMC may start
     // rebooting immediately, causing the D-Bus reply to never arrive.
-    messages::success(asyncResp->res);
+    (void)asyncResp;
     sdbusplus::asio::setProperty(
         *crow::connections::systemBus, "xyz.openbmc_project.State.BMC",
         "/xyz/openbmc_project/state/bmc0", "xyz.openbmc_project.State.BMC",
@@ -230,7 +255,7 @@ inline void doBMCForceRestart(
 {
     // Set success before the async call because the BMC may start
     // rebooting immediately, causing the D-Bus reply to never arrive.
-    messages::success(asyncResp->res);
+    (void)asyncResp;
     sdbusplus::asio::setProperty(
         *crow::connections::systemBus, "xyz.openbmc_project.State.BMC",
         "/xyz/openbmc_project/state/bmc0", "xyz.openbmc_project.State.BMC",
@@ -398,17 +423,11 @@ inline void handleManagerResetAction(
         BMCWEB_LOG_ERROR(" Reboot Immediately");
         if (!(maintenanceWindowStartTime))
         {
-            resetOperation(asyncResp, resetType);
-            createTimeOutTask(asyncResp, std::move(payload), 1);
-            std::string index =
-                asyncResp->res.jsonValue["Id"].get<std::string>();
-            redfish::taskservice::setTaskState(
-                "Completed", static_cast<size_t>(std::stoi(index)));
+            createTimeOutTask(asyncResp, std::move(payload), 0xFFFFFFFF);
             syslog(LOG_INFO, "BMC Immediate Reboot Task Completed\r\n");
-
+            resetOperation(asyncResp, resetType);
             return;
         }
-
         else
         {
             BMCWEB_LOG_ERROR("Invalid Property for Immediate reboot");
@@ -1222,23 +1241,17 @@ inline void handleManagerGet(
                                 BMCWEB_REDFISH_MANAGER_URI_NAME);
     }
 #endif
-#if (!defined(ONETREE_RM)) && (!defined(ONETREE_PSM))
+#if (!defined(ONETREE_RM))
     // default oem data
     nlohmann::json& oem = asyncResp->res.jsonValue["Oem"];
+#if !defined(ONETREE_PSM)
     nlohmann::json& oemIntel = oem["Intel"];
-#ifdef ONETREE_NVIDIASIPACK
-    nlohmann::json& oemResetToDefaults =
-        asyncResp->res
-            .jsonValue["Actions"]["Oem"]["#NvidiaManager.ResetToDefaults"];
-    oemResetToDefaults["target"] = boost::urls::format(
-        "/redfish/v1/Managers/{}/Actions/Oem/NvidiaManager.ResetToDefaults",
-        BMCWEB_REDFISH_MANAGER_URI_NAME);
-#endif
     oemIntel["@odata.type"] = json_util::odataType("OpenBMCManager", "Intel");
     oemIntel["@odata.id"] = "/redfish/v1/Managers/bmc#/Oem/Intel";
 #ifdef ONETREE_INTELSIPACK
     oemIntel["NodeManager"] = {
         {"@odata.id", "/redfish/v1/Managers/bmc/Oem/Intel/NodeManager"}};
+#endif
 #endif
 #endif
     // Manager.Reset (an action) can be many values, OpenBMC only
@@ -1264,6 +1277,7 @@ inline void handleManagerGet(
         boost::urls::format("/redfish/v1/Managers/{}/ResetToDefaultsActionInfo",
                             BMCWEB_REDFISH_MANAGER_URI_NAME);
 #endif
+
 #ifndef ONETREE_PSM
 
     dbus::utility::getProperty<std::string>(
@@ -1958,6 +1972,44 @@ static inline void getSerialServiceState(
         "org.freedesktop.systemd1.Manager", "GetUnitProcesses", serviceName);
 }
 
+inline void handleManagerSerialInterfaceCollectionDelete(
+    App& app, const crow::Request& req,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& managerId)
+{
+    asyncResp->res.clearHeader(boost::beast::http::field::allow);
+    asyncResp->res.addHeader("Allow", "GET");
+    if (!redfish::setUpRedfishRoute(app, req, asyncResp))
+    {
+        return;
+    }
+    if (managerId != BMCWEB_REDFISH_MANAGER_URI_NAME)
+    {
+        messages::resourceNotFound(asyncResp->res, "Manager", managerId);
+        return;
+    }
+    messages::operationNotAllowed(asyncResp->res);
+}
+
+inline void handleManagerSerialInterfaceCollectionDeleteSol(
+    App& app, const crow::Request& req,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& managerId)
+{
+    asyncResp->res.clearHeader(boost::beast::http::field::allow);
+    asyncResp->res.addHeader("Allow", "GET, PATCH");
+    if (!redfish::setUpRedfishRoute(app, req, asyncResp))
+    {
+        return;
+    }
+    if (managerId != BMCWEB_REDFISH_MANAGER_URI_NAME)
+    {
+        messages::resourceNotFound(asyncResp->res, "Manager", managerId);
+        return;
+    }
+    messages::operationNotAllowed(asyncResp->res);
+}
+
 inline void requestRoutesManagerSerialInterface(App& app)
 {
     BMCWEB_ROUTE(app, "/redfish/v1/Managers/<str>/SerialInterfaces/")
@@ -1978,7 +2030,8 @@ inline void requestRoutesManagerSerialInterface(App& app)
                                            managerId);
                 return;
             }
-
+            asyncResp->res.clearHeader(boost::beast::http::field::allow);
+            asyncResp->res.addHeader("Allow", "GET");
             asyncResp->res.jsonValue["@odata.id"] =
                 boost::urls::format("/redfish/v1/Managers/{}/SerialInterfaces/",
                                     BMCWEB_REDFISH_MANAGER_URI_NAME);
@@ -2019,6 +2072,16 @@ inline void requestRoutesManagerSerialInterface(App& app)
             asyncResp->res.jsonValue["Members"] = std::move(members);
         });
 
+    BMCWEB_ROUTE(app, "/redfish/v1/Managers/<str>/SerialInterfaces/")
+        .privileges(redfish::privileges::getSerialInterfaceCollection)
+        .methods(boost::beast::http::verb::delete_)(std::bind_front(
+            handleManagerSerialInterfaceCollectionDelete, std::ref(app)));
+
+    BMCWEB_ROUTE(app, "/redfish/v1/Managers/<str>/SerialInterfaces/IPMI-SOL/")
+        .privileges(redfish::privileges::getSerialInterface)
+        .methods(boost::beast::http::verb::delete_)(std::bind_front(
+            handleManagerSerialInterfaceCollectionDeleteSol, std::ref(app)));
+
     BMCWEB_ROUTE(app, "/redfish/v1/Managers/<str>/SerialInterfaces/<str>")
         .privileges(redfish::privileges::getSerialInterface)
         .methods(boost::beast::http::verb::get)(
@@ -2037,8 +2100,8 @@ inline void requestRoutesManagerSerialInterface(App& app)
                                                managerId);
                     return;
                 }
-
                 asyncResp->res.clearHeader(boost::beast::http::field::allow);
+                asyncResp->res.addHeader("Allow", "GET, PATCH");
                 handleManagerSerialInterfaceGet(app, req, asyncResp,
                                                 serialName);
             });
@@ -2081,8 +2144,11 @@ inline void requestRoutesManagerSerialInterface(App& app)
 
                 std::optional<std::string> bitRate;
                 std::optional<std::string> vId;
+                std::optional<std::string> name;
+                std::optional<std::string> description;
                 if (!json_util::readJsonPatch(req, asyncResp->res, "BitRate",
-                                              bitRate, "Id", vId))
+                                              bitRate, "Id", vId, "Name", name,
+                                              "Description", description))
                 {
                     return;
                 }
@@ -2091,7 +2157,19 @@ inline void requestRoutesManagerSerialInterface(App& app)
                     messages::propertyNotWritable(asyncResp->res, "Id");
                     asyncResp->res.result(
                         boost::beast::http::status::bad_request);
-                    return;
+                }
+                if (name)
+                {
+                    messages::propertyNotWritable(asyncResp->res, "Name");
+                    asyncResp->res.result(
+                        boost::beast::http::status::bad_request);
+                }
+                if (description)
+                {
+                    messages::propertyNotWritable(asyncResp->res,
+                                                  "Description");
+                    asyncResp->res.result(
+                        boost::beast::http::status::bad_request);
                 }
                 if (!bitRate)
                 {
@@ -2419,11 +2497,6 @@ inline void requestRoutesManagerSerialInterface(App& app)
             asyncResp->res.result(boost::beast::http::status::no_content);
         });
 
-<<<<<<< HEAD
-    // Handle POST, PUT, DELETE methods - return 404 if resource doesn't
-    // exist, 405 if it does
-=======
->>>>>>> Feature-Branch
     BMCWEB_ROUTE(app, "/redfish/v1/Managers/<str>/SerialInterfaces/<str>/")
         .privileges(redfish::privileges::getSerialInterface)
         .methods(boost::beast::http::verb::post, boost::beast::http::verb::put,

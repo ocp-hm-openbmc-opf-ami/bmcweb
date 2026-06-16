@@ -639,8 +639,8 @@ const static auto& postEnvironmentMetricsSubOverPort = privilegeSetConfigureComp
 // EthernetInterface
 const static auto& getEthernetInterface = privilegeSetLogin;
 const static auto& headEthernetInterface = privilegeSetLogin;
-const static auto& patchEthernetInterface = privilegeSetConfigureManager;
-const static auto& postEthernetInterface = privilegeSetConfigureManager;
+const static auto& patchEthernetInterface = privilegeSetConfigureComponents;
+const static auto& postEthernetInterface = privilegeSetConfigureComponents;
 const static auto& putEthernetInterface = privilegeSetConfigureManager;
 const static auto& deleteEthernetInterface = privilegeSetConfigureManager;
 
@@ -654,15 +654,15 @@ const static auto& deleteEthernetInterfaceSubOverManagerEthernetInterfaceCollect
 const static auto& getEthernetInterfaceCollection = privilegeSetLogin;
 const static auto& headEthernetInterfaceCollection = privilegeSetLogin;
 const static auto& patchEthernetInterfaceCollection = privilegeSetConfigureManager;
-const static auto& postEthernetInterfaceCollection = privilegeSetConfigureManager;
+const static auto& postEthernetInterfaceCollection = privilegeSetConfigureComponents;
 const static auto& putEthernetInterfaceCollection = privilegeSetConfigureManager;
 const static auto& deleteEthernetInterfaceCollection = privilegeSetConfigureManager;
 
 // SubOverManagerEthernetInterfaceCollection
 const static auto& getSubOverManagerEthernetInterfaceCollection = privilegeSetLogin;
 const static auto& headSubOverManagerEthernetInterfaceCollection = privilegeSetLogin;
-const static auto& patchSubOverManagerEthernetInterfaceCollection = privilegeSetConfigureManager;
-const static auto& postSubOverManagerEthernetInterfaceCollection = privilegeSetConfigureManager;
+const static auto& patchSubOverManagerEthernetInterfaceCollection = privilegeSetConfigureComponents;
+const static auto& postSubOverManagerEthernetInterfaceCollection = privilegeSetConfigureComponents;
 const static auto& putSubOverManagerEthernetInterfaceCollection = privilegeSetConfigureManager;
 const static auto& deleteSubOverManagerEthernetInterfaceCollection = privilegeSetConfigureManager;
 
@@ -1807,6 +1807,9 @@ const static auto& putSessionCollection = privilegeSetConfigureManager;
 const static auto& deleteSessionCollection = privilegeSetConfigureManager;
 const static auto& postSessionCollection = privilegeSetLogin;
 
+//ActiveSessionCollection
+const static auto& getActiveSessionCollection = privilegeSetLogin;
+
 // SessionService
 const static auto& getSessionService = privilegeSetLogin;
 const static auto& headSessionService = privilegeSetLogin;
@@ -2026,7 +2029,7 @@ const static auto& postTrustedComponentCollection = privilegeSetConfigureManager
 // UpdateService
 const static auto& getUpdateService = privilegeSetLogin;
 const static auto& headUpdateService = privilegeSetLogin;
-const static auto& patchUpdateService = privilegeSetConfigureManager;
+const static auto& patchUpdateService = privilegeSetConfigureComponents;
 const static auto& postUpdateService = privilegeSetConfigureManager;
 const static auto& putUpdateService = privilegeSetConfigureManager;
 const static auto& deleteUpdateService = privilegeSetConfigureManager;
@@ -2088,8 +2091,8 @@ const static auto& patchVirtualMedia = privilegeSetConfigureManager;
 // const static auto& postVirtualMedia = privilegeSetConfigureManager;
 //const static auto& patchVirtualMedia = privilegeSetLoginConfigureManager; // Added to Vmedia for OEM Extended 
 const static auto& putVirtualMedia = privilegeSetLoginConfigureManager;
-const static auto& deleteVirtualMedia = privilegeSetLoginConfigureManager;
-const static auto& postVirtualMedia = privilegeSetConfigureManager;
+const static auto& deleteVirtualMedia = privilegeSetConfigureManager;
+const static auto& postVirtualMedia = privilegeSetConfigureComponents;
 
 // VirtualMediaCollection
 const static auto& getVirtualMediaCollection = privilegeSetLogin;

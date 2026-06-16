@@ -28,18 +28,20 @@ inline void extractAssetInfo(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
     const nlohmann::json::json_pointer& jsonKeyName,
     const dbus::utility::DBusPropertiesMap& assetList,
-    bool includeSparePartNumber = false, bool includeManufacturer = true)
+    bool includeSparePartNumber = false, bool includeManufacturer = true,
+    bool includeAssetName = false)
 {
     const std::string* manufacturer = nullptr;
     const std::string* model = nullptr;
     const std::string* partNumber = nullptr;
     const std::string* serialNumber = nullptr;
     const std::string* sparePartNumber = nullptr;
+    const std::string* name = nullptr;
 
     const bool success = sdbusplus::unpackPropertiesNoThrow(
         dbus_utils::UnpackErrorPrinter(), assetList, "Manufacturer",
         manufacturer, "Model", model, "PartNumber", partNumber, "SerialNumber",
-        serialNumber, "SparePartNumber", sparePartNumber);
+        serialNumber, "SparePartNumber", sparePartNumber, "Name", name);
     if (!success)
     {
         messages::internalError(asyncResp->res);
@@ -56,13 +58,17 @@ inline void extractAssetInfo(
     {
         assetData["Model"] = *model;
     }
-    if (partNumber != nullptr)
+    if (partNumber != nullptr && !partNumber->empty())
     {
         assetData["PartNumber"] = *partNumber;
     }
     if (serialNumber != nullptr)
     {
         assetData["SerialNumber"] = *serialNumber;
+    }
+    if (includeAssetName && name != nullptr && !name->empty())
+    {
+        assetData["Name"] = *name;
     }
     // SparePartNumber is optional on D-Bus so skip if it is empty
     if (includeSparePartNumber && sparePartNumber != nullptr &&
@@ -76,13 +82,14 @@ inline void getAssetInfo(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
     const std::string& serviceName, const std::string& dbusPath,
     const nlohmann::json::json_pointer& jsonKeyName,
-    bool includeSparePartNumber = false, bool includeManufacturer = true)
+    bool includeSparePartNumber = false, bool includeManufacturer = true,
+    bool includeAssetName = false)
 {
     dbus::utility::getAllProperties(
         serviceName, dbusPath, "xyz.openbmc_project.Inventory.Decorator.Asset",
-        [asyncResp, jsonKeyName, includeSparePartNumber, includeManufacturer](
-            const boost::system::error_code& ec,
-            const dbus::utility::DBusPropertiesMap& assetList) {
+        [asyncResp, jsonKeyName, includeSparePartNumber, includeManufacturer,
+         includeAssetName](const boost::system::error_code& ec,
+                           const dbus::utility::DBusPropertiesMap& assetList) {
             if (ec)
             {
                 if (ec.value() != EBADR)
@@ -94,7 +101,8 @@ inline void getAssetInfo(
                 return;
             }
             extractAssetInfo(asyncResp, jsonKeyName, assetList,
-                             includeSparePartNumber, includeManufacturer);
+                         includeSparePartNumber, includeManufacturer,
+                         includeAssetName);
         });
 }
 
