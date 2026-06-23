@@ -39,6 +39,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace redfish
@@ -2127,30 +2128,22 @@ inline void handleUpdateServicePatch(
                     return;
                 }
 
-                // Get current time
-                time_t now = time(nullptr);
-                struct tm localTm;
-                localtime_r(&now, &localTm);
+                // dateStringToEpoch() already handles timezone-aware
+                // input (e.g. "+08:00") and returns correct UTC epoch
+                // in microseconds. Convert to seconds for D-Bus storage.
+                const auto startTimeSeconds = static_cast<uint64_t>(
+                    std::chrono::duration_cast<std::chrono::seconds>(*us)
+                        .count());
 
-                long int offset_sec = localTm.tm_gmtoff;
-                int64_t offset_microseconds =
-                    static_cast<int64_t>(offset_sec) * 1000000;
+                // Validate: maintenance window must not have already
+                // expired (startTime + duration must be in the future)
+                const auto currentTimeSeconds = static_cast<uint64_t>(
+                    std::chrono::duration_cast<std::chrono::seconds>(
+                        std::chrono::system_clock::now().time_since_epoch())
+                        .count());
 
-                int64_t adjustedEpochTime = us->count() - (offset_microseconds);
-
-                // Current BMC Timezone
-                const auto current_time = std::chrono::system_clock::to_time_t(
-                    std::chrono::system_clock::now());
-
-                if (static_cast<std::uint64_t>(
-                        std::chrono::duration_cast<std::chrono::seconds>(
-                            std::chrono::system_clock::from_time_t(current_time)
-                                .time_since_epoch())
-                            .count()) >
-                    (static_cast<std::uint64_t>(
-                         std::chrono::seconds(adjustedEpochTime).count()) +
-                     static_cast<std::uint64_t>(
-                         *maintenanceWindowDurationInSeconds)))
+                if (currentTimeSeconds >
+                    (startTimeSeconds + (*maintenanceWindowDurationInSeconds)))
                 {
                     messages::propertyValueIncorrect(
                         asyncResp->res, "MaintenanceWindowStartTime",
@@ -2158,7 +2151,8 @@ inline void handleUpdateServicePatch(
                     return;
                 }
 
-                // Set the MaintenanceWindowStartTime value
+                // Set the MaintenanceWindowStartTime value  as UTC epoch
+                // seconds
                 sdbusplus::asio::setProperty(
                     *crow::connections::systemBus,
                     "xyz.openbmc_project.Settings",
@@ -2266,25 +2260,31 @@ inline void handleUpdateServicePatch(
 #if defined(ONETREE_EGS) || defined(ONETREE_BHS) ||                            \
     defined(ONETREE_ASPEED_SDK_LAYER) || defined(ONETREE_EVB_AST2600) ||       \
     defined(ONETREE_OKS)
-                        if ((*imgTargets).size() > 3)
-                        {
-                            messages::invalidObject(
-                                asyncResp->res,
-                                boost::urls::format("HttpPushUriTargets"));
-                            return;
-                        }
+                        constexpr size_t maxUriTargets = 3;
 #else
-                        if ((*imgTargets).size() != 1)
+                        constexpr size_t maxUriTargets = 1;
+#endif
+                        if ((*imgTargets).size() > maxUriTargets)
                         {
-                            messages::invalidObject(
-                                asyncResp->res,
-                                boost::urls::format("HttpPushUriTargets"));
+                            messages::arraySizeTooLong(asyncResp->res,
+                                                       "HttpPushUriTargets",
+                                                       maxUriTargets);
                             return;
                         }
-#endif
+                        // verify that all targets in the request are
+                        // unique.
+                        std::unordered_set<std::string> uniqueTargets(
+                            (*imgTargets).begin(), (*imgTargets).end());
+                        if (uniqueTargets.size() != (*imgTargets).size())
+                        {
+                            messages::propertyValueError(asyncResp->res,
+                                                         "HttpPushUriTargets");
+                            return;
+                        }
+
                         crow::connections::systemBus->async_method_call(
                             [asyncResp, uriTargets{*imgTargets},
-                             targetBusy{*imgTargetBusy}](
+                             targetBusy{*imgTargetBusy}, uniqueTargets](
                                 const boost::system::error_code ec,
                                 const std::vector<std::string> swInvPaths) {
                                 if (ec)
@@ -2307,38 +2307,23 @@ inline void handleUpdateServicePatch(
                                         return;
                                     }
                                     std::string swId = path.substr(idPos + 1);
-#if defined(ONETREE_EGS) || defined(ONETREE_BHS) ||                            \
-    defined(ONETREE_ASPEED_SDK_LAYER) || defined(ONETREE_EVB_AST2600) ||       \
-    defined(ONETREE_OKS)
-
-                                    for (const std::string& target : uriTargets)
+                                    if (uniqueTargets.count(swId) != 0)
                                     {
-                                        if (swId == target)
+                                        uriCount++;
+                                        if (uriCount == uriTargets.size())
                                         {
-                                            uriCount++;
-                                            if (uriCount == uriTargets.size())
-                                            {
-                                                swInvObjFound = true;
-                                                break;
-                                            }
+                                            swInvObjFound = true;
+                                            break;
                                         }
                                     }
-#else
-                                    if (swId == uriTargets[0])
-                                    {
-                                        swInvObjFound = true;
-                                        break;
-                                    }
-#endif
                                 }
                                 BMCWEB_LOG_DEBUG("HttpPushUri count value {}",
                                                  uriCount);
                                 if (!swInvObjFound)
                                 {
-                                    messages::invalidObject(
-                                        asyncResp->res,
-                                        boost::urls::format(
-                                            "HttpPushUriTargets"));
+                                    messages::propertyValueNotInList(
+                                        asyncResp->res, uriTargets,
+                                        "HttpPushUriTargets");
                                     return;
                                 }
                                 sdbusplus::asio::setProperty(

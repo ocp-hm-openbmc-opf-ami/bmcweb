@@ -12,7 +12,11 @@
 #include "query.hpp"
 #include "registries/privilege_registry.hpp"
 #include "task_messages.hpp"
+
+#ifdef ONETREE_RTP
 #include "task_services.hpp"
+#endif
+
 #include "utils/dbus_utils.hpp"
 
 #include <boost/asio/post.hpp>
@@ -115,12 +119,15 @@ struct TaskData : std::enable_shared_from_this<TaskData>
     static std::shared_ptr<TaskData>& createTask(
         std::function<bool(boost::system::error_code, sdbusplus::message_t&,
                            const std::shared_ptr<TaskData>&)>&& handler,
-        const std::string& match, const std::string type = "None")
+        const std::string& match,
+        [[maybe_unused]] const std::string type = "None")
     {
         if (tasks.size() == 0)
         {
             lastTask = 1;
         }
+
+#ifdef ONETREE_RTP
         if (type != "old")
         {
             std::string taskObjPath = redfish::taskservice::createTaskService(
@@ -132,6 +139,7 @@ struct TaskData : std::enable_shared_from_this<TaskData>
             BMCWEB_LOG_DEBUG(
                 "Task is in Completed state, not creating task service \r\n");
         }
+#endif
         struct MakeSharedHelper : public TaskData
         {
             MakeSharedHelper(
@@ -150,7 +158,9 @@ struct TaskData : std::enable_shared_from_this<TaskData>
             // destroy all references
             last->timer.cancel();
             last->match.reset();
+#ifdef ONETREE_RTP
             redfish::taskservice::deleteTaskService(last->index);
+#endif
             tasks.pop_front();
         }
         return tasks.emplace_back(std::make_shared<MakeSharedHelper>(
@@ -159,12 +169,12 @@ struct TaskData : std::enable_shared_from_this<TaskData>
 
     void populateResp(crow::Response& res, size_t retryAfterSeconds = 30)
     {
+        std::string strIdx = std::to_string(index);
+        boost::urls::url uri =
+            boost::urls::format("/redfish/v1/TaskService/Tasks/{}", strIdx);
         if (!endTime)
         {
             res.result(boost::beast::http::status::accepted);
-            std::string strIdx = std::to_string(index);
-            boost::urls::url uri =
-                boost::urls::format("/redfish/v1/TaskService/Tasks/{}", strIdx);
 
             res.jsonValue["@odata.id"] = uri;
             res.jsonValue["@odata.type"] = json_util::odataType("Task");
@@ -172,7 +182,7 @@ struct TaskData : std::enable_shared_from_this<TaskData>
             res.jsonValue["TaskState"] = state;
 
             if (state == "Completed" || state == "Cancelled" ||
-                state == "Exception")
+                state == "Exception" || state == "New")
             {
                 res.jsonValue["TaskStatus"] = status;
             }
@@ -187,6 +197,16 @@ struct TaskData : std::enable_shared_from_this<TaskData>
         }
         else if (!taskCompleted)
         {
+            res.result(boost::beast::http::status::accepted);
+            res.jsonValue["@odata.id"] = uri;
+            res.jsonValue["@odata.type"] = json_util::odataType("Task");
+            res.jsonValue["Id"] = strIdx;
+            res.jsonValue["TaskState"] = state;
+            if (state == "Completed" || state == "Cancelled" ||
+                state == "Exception")
+            {
+                res.jsonValue["TaskStatus"] = status;
+            }
             taskCompleted = true;
         }
     }
@@ -210,7 +230,9 @@ struct TaskData : std::enable_shared_from_this<TaskData>
         {
             if (std::to_string(task->index) == strParam)
             {
+#ifdef ONETREE_RTP
                 redfish::taskservice::setTaskState("Cancelled", task->index);
+#endif
                 auto taskToDelete = task::tasks.begin(); // returns first value
                 advance(taskToDelete, pos);
                 if (*taskToDelete != nullptr)
@@ -219,6 +241,7 @@ struct TaskData : std::enable_shared_from_this<TaskData>
                     task->timer.cancel();
                     task->match.reset();
                     task::tasks.erase(taskToDelete);
+#ifdef ONETREE_RTP
                     int ret =
                         redfish::taskservice::deleteTaskService(task->index);
                     if (ret != 0)
@@ -227,6 +250,7 @@ struct TaskData : std::enable_shared_from_this<TaskData>
                             "Delete Task Service failed with return value : %d",
                             ret);
                     }
+#endif
                     setLastTask();
                     return;
                 }
@@ -266,9 +290,11 @@ struct TaskData : std::enable_shared_from_this<TaskData>
                 /*Added for task service */
                 std::string taskMsg =
                     messages::taskAborted(std::to_string(self->index)).dump();
+#ifdef ONETREE_RTP
                 redfish::taskservice::setTaskMessage(taskMsg, self->index);
                 redfish::taskservice::setTaskState("Cancelled", self->index);
                 redfish::taskservice::setTaskStatus("Warning", self->index);
+#endif
                 // Send event :TaskAborted
                 sendTaskEvent(self->state, self->index);
                 self->callback(ec, msg, self);
@@ -292,7 +318,9 @@ struct TaskData : std::enable_shared_from_this<TaskData>
         std::string indexStr = std::to_string(index);
         if (!state.empty())
         {
+#ifdef ONETREE_RTP
             redfish::taskservice::setTaskState(std::string(state), index);
+#endif
         }
         if (state == "New")
         {
@@ -392,66 +420,12 @@ struct TaskData : std::enable_shared_from_this<TaskData>
 };
 
 /**
- * Func check and update preserve tasks state on BMC shutdown/reset/Boot
- * complete
- *
- * @param[in]
- * @param[in]
- */
-inline void captureHostPowerSignal(void)
-{
-#if 0
-    hostShutdownMatch = std::make_unique<sdbusplus::bus::match_t>(
-    *crow::connections::systemBus,
-    sdbusRule::type::signal() + sdbusRule::member("PropertiesChanged") +
-    sdbusRule::path("/xyz/openbmc_project/state/host0") +
-    sdbusRule::interface("org.freedesktop.DBus.Properties"),
-    [=](sdbusplus::message_t& msg) {
-        
-        std::string iface;
-        dbus::utility::DBusPropertiesMap values;
-        msg.read(iface, values);
-
-        if (iface == "xyz.openbmc_project.State.Host") 
-        {
-            for (const auto& property : values) 
-            {
-                if (property.first == "CurrentHostState") 
-                {
-                    const std::string* osstate =
-                                   std::get_if<std::string>(&property.second);
-                    if ( *osstate == "xyz.openbmc_project.State.Host.HostState.Running"
-                        || *osstate == "xyz.openbmc_project.State.Host.HostState.Off") 
-                    { 
-                        for(auto& x : task::tasks) 
-                        {
-                            if(x->matchStr.contains("path='/xyz/openbmc_project/state/host0'")) 
-                            {
-                                if(x->state == "New") 
-                                {
-                                    x->state = "Cancelled";
-                                    x->timer.cancel();
-                                    x->finishTask();
-                                    redfish::taskservice::setTaskState("Cancelled", x->index);
-                                    syslog(LOG_INFO, "Task %zu cancelled due to host state change to %s\n", 
-                                        x->index, osstate->c_str());
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    });
-#endif
-}
-
-/**
  * Func create dummy tasks on BMC restart/shutdown
  *
  * @param[in]
  * @param[in]
  */
+#ifdef ONETREE_RTP
 inline void createMultipleTasks(void)
 {
     json taskData;
@@ -507,6 +481,7 @@ inline void createMultipleTasks(void)
         return;
     }
 }
+#endif
 
 } // namespace task
 
@@ -659,8 +634,9 @@ inline void handleTaskDeleteMonitor(
         return;
     }
     std::shared_ptr<task::TaskData>& ptr = *find;
-    std::string statusval = ptr->state;
-    if (statusval == "Completed")
+    const std::string& statusval = ptr->state;
+    if (statusval == "Completed" || statusval == "Exception" ||
+        statusval == "Cancelled")
     {
         asyncResp->res.addHeader("Allow", "");
         messages::resourceNotFound(asyncResp->res, "Task", strParam);
@@ -714,7 +690,6 @@ inline void requestRoutesTaskMonitor(App& app)
                     return;
                 }
                 std::shared_ptr<task::TaskData>& ptr = *find;
-                ptr->populateResp(asyncResp->res);
                 // monitor expires after taskCompleted
                 if (ptr->taskCompleted)
                 {
@@ -722,6 +697,7 @@ inline void requestRoutesTaskMonitor(App& app)
                                                strParam);
                     return;
                 }
+                ptr->populateResp(asyncResp->res);
             });
     BMCWEB_ROUTE(app, "/redfish/v1/TaskService/TaskMonitors/<str>/")
         .methods(boost::beast::http::verb::post,
@@ -750,8 +726,9 @@ inline void requestRoutesTaskMonitor(App& app)
                     return;
                 }
                 std::shared_ptr<task::TaskData>& ptr = *find;
-                std::string statusval = ptr->state;
-                if (statusval == "Completed")
+                const std::string& statusval = ptr->state;
+                if (statusval == "Completed" || statusval == "Exception" ||
+                    statusval == "Cancelled")
                 {
                     asyncResp->res.addHeader("Allow", "");
                     messages::resourceNotFound(asyncResp->res, "Task",
@@ -767,161 +744,147 @@ inline void requestRoutesTaskMonitor(App& app)
             });
 }
 
+inline void handleTaskGet(App& app, const crow::Request& req,
+                          const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+                          const std::string& strParam)
+{
+    asyncResp->res.clearHeader(boost::beast::http::field::allow);
+    if (!redfish::setUpRedfishRoute(app, req, asyncResp))
+    {
+        return;
+    }
+    if (!membersResponseGet(asyncResp, strParam, "TaskCollection"))
+    {
+        return;
+    }
+    asyncResp->res.addHeader("Allow", "GET, DELETE");
+    auto find = std::ranges::find_if(
+        task::tasks, [&strParam](const std::shared_ptr<task::TaskData>& task) {
+            if (!task)
+            {
+                return false;
+            }
+
+            // we compare against the string version as on failure
+            // strtoul returns 0
+            return std::to_string(task->index) == strParam;
+        });
+
+    if (find == task::tasks.end())
+    {
+        messages::resourceNotFound(asyncResp->res, "Task", strParam);
+        return;
+    }
+
+    const std::shared_ptr<task::TaskData>& ptr = *find;
+
+    asyncResp->res.jsonValue["@odata.type"] = json_util::odataType("Task");
+    asyncResp->res.jsonValue["Id"] = strParam;
+    asyncResp->res.jsonValue["Name"] = "Task " + strParam;
+    asyncResp->res.jsonValue["TaskState"] = ptr->state;
+    asyncResp->res.jsonValue["StartTime"] =
+        redfish::time_utils::getDateTimeStdtime(ptr->startTime);
+    if (ptr->endTime)
+    {
+        asyncResp->res.jsonValue["EndTime"] =
+            redfish::time_utils::getDateTimeStdtime(*(ptr->endTime));
+    }
+
+    if (ptr->state == "Completed" || ptr->state == "Cancelled" ||
+        ptr->state == "Exception")
+    {
+        asyncResp->res.jsonValue["TaskStatus"] = ptr->status;
+    }
+
+    asyncResp->res.jsonValue["Messages"] = ptr->messages;
+    asyncResp->res.jsonValue["@odata.id"] =
+        boost::urls::format("/redfish/v1/TaskService/Tasks/{}", strParam);
+    std::string status = ptr->state;
+    if (!ptr->taskCompleted)
+    {
+        asyncResp->res.jsonValue["TaskMonitor"] = boost::urls::format(
+            "/redfish/v1/TaskService/TaskMonitors/{}", strParam);
+    }
+
+    asyncResp->res.jsonValue["HidePayload"] = !ptr->payload;
+
+    std::string uri;
+    if (ptr->payload)
+    {
+        const task::Payload& p = *(ptr->payload);
+        asyncResp->res.jsonValue["Payload"]["TargetUri"] = p.targetUri;
+        asyncResp->res.jsonValue["Payload"]["HttpOperation"] = p.httpOperation;
+        asyncResp->res.jsonValue["Payload"]["HttpHeaders"] = p.httpHeaders;
+        asyncResp->res.jsonValue["Payload"]["JsonBody"] = p.jsonBody.dump(
+            -1, ' ', true, nlohmann::json::error_handler_t::replace);
+        uri = p.targetUri;
+    }
+    if (ptr->state == "Pending")
+    {
+        if (uri == "/redfish/v1/UpdateService/update")
+        {
+            sdbusplus::asio::getProperty<std::string>(
+                *crow::connections::systemBus, "xyz.openbmc_project.Settings",
+                "/xyz/openbmc_project/software/apply_time",
+                "xyz.openbmc_project.Software.ApplyTime", "RequestedApplyTime",
+                [asyncResp](const boost::system::error_code& ec,
+                            const std::string& requestedApplyTime) {
+                    if (ec)
+                    {
+                        BMCWEB_LOG_ERROR("D-Bus responses error: {}", ec);
+                        messages::internalError(asyncResp->res);
+                        return;
+                    }
+                    if (requestedApplyTime !=
+                            "xyz.openbmc_project.Software.ApplyTime.RequestedApplyTimes.OnReset" &&
+                        requestedApplyTime !=
+                            "xyz.openbmc_project.Software.ApplyTime.RequestedApplyTimes.Immediate")
+                    {
+                        sdbusplus::asio::getProperty<uint64_t>(
+                            *crow::connections::systemBus,
+                            "xyz.openbmc_project.Settings",
+                            "/xyz/openbmc_project/software/apply_time",
+                            "xyz.openbmc_project.Software.ApplyTime",
+                            "MaintenanceWindowStartTime",
+                            [asyncResp](
+                                const boost::system::error_code& ec,
+                                const uint64_t& maintenanceWindowStartTime) {
+                                if (ec)
+                                {
+                                    BMCWEB_LOG_ERROR(
+                                        "D-Bus responses error: {}", ec);
+                                    messages::internalError(asyncResp->res);
+                                    return;
+                                }
+                                const auto current_time =
+                                    std::chrono::system_clock::to_time_t(
+                                        std::chrono::system_clock::now());
+                                if (static_cast<uint64_t>(current_time) >
+                                    maintenanceWindowStartTime)
+                                {
+                                    asyncResp->res.jsonValue["TaskState"] =
+                                        "Stopping";
+                                }
+                            });
+                    }
+                });
+        }
+    }
+    else if (ptr->state == "Completed")
+    {
+        asyncResp->res.jsonValue["PercentComplete"] = 100;
+    }
+    else
+    {
+        asyncResp->res.jsonValue["PercentComplete"] = ptr->percentComplete;
+    }
+}
 inline void requestRoutesTask(App& app)
 {
     BMCWEB_ROUTE(app, "/redfish/v1/TaskService/Tasks/<str>/")
-        .privileges(redfish::privileges::getTask)
-        .methods(
-            boost::beast::http::verb::
-                get)([&app](const crow::Request& req,
-                            const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-                            const std::string& strParam) {
-            asyncResp->res.clearHeader(boost::beast::http::field::allow);
-            if (!redfish::setUpRedfishRoute(app, req, asyncResp))
-            {
-                return;
-            }
-            if (!membersResponseGet(asyncResp, strParam, "TaskCollection"))
-            {
-                return;
-            }
-            asyncResp->res.addHeader("Allow", "GET, DELETE");
-            auto find = std::ranges::find_if(
-                task::tasks,
-                [&strParam](const std::shared_ptr<task::TaskData>& task) {
-                    if (!task)
-                    {
-                        return false;
-                    }
-
-                    // we compare against the string version as on failure
-                    // strtoul returns 0
-                    return std::to_string(task->index) == strParam;
-                });
-
-            if (find == task::tasks.end())
-            {
-                messages::resourceNotFound(asyncResp->res, "Task", strParam);
-                return;
-            }
-
-            const std::shared_ptr<task::TaskData>& ptr = *find;
-
-            asyncResp->res.jsonValue["@odata.type"] =
-                json_util::odataType("Task");
-            asyncResp->res.jsonValue["Id"] = strParam;
-            asyncResp->res.jsonValue["Name"] = "Task " + strParam;
-            asyncResp->res.jsonValue["TaskState"] = ptr->state;
-            asyncResp->res.jsonValue["StartTime"] =
-                redfish::time_utils::getDateTimeStdtime(ptr->startTime);
-            if (ptr->endTime)
-            {
-                asyncResp->res.jsonValue["EndTime"] =
-                    redfish::time_utils::getDateTimeStdtime(*(ptr->endTime));
-            }
-
-            if (ptr->state == "Completed" || ptr->state == "Cancelled" ||
-                ptr->state == "Exception")
-            {
-                asyncResp->res.jsonValue["TaskStatus"] = ptr->status;
-            }
-
-            asyncResp->res.jsonValue["Messages"] = ptr->messages;
-            asyncResp->res.jsonValue["@odata.id"] = boost::urls::format(
-                "/redfish/v1/TaskService/Tasks/{}", strParam);
-            std::string status = ptr->state;
-            if (status != "Completed")
-            {
-                asyncResp->res.jsonValue["TaskMonitor"] = boost::urls::format(
-                    "/redfish/v1/TaskService/TaskMonitors/{}", strParam);
-            }
-
-            asyncResp->res.jsonValue["HidePayload"] = !ptr->payload;
-
-            std::string uri;
-            if (ptr->payload)
-            {
-                const task::Payload& p = *(ptr->payload);
-                asyncResp->res.jsonValue["Payload"]["TargetUri"] = p.targetUri;
-                asyncResp->res.jsonValue["Payload"]["HttpOperation"] =
-                    p.httpOperation;
-                asyncResp->res.jsonValue["Payload"]["HttpHeaders"] =
-                    p.httpHeaders;
-                asyncResp->res.jsonValue["Payload"]["JsonBody"] =
-                    p.jsonBody.dump(-1, ' ', true,
-                                    nlohmann::json::error_handler_t::replace);
-                uri = p.targetUri;
-            }
-            if (ptr->state == "Pending")
-            {
-                if (uri == "/redfish/v1/UpdateService/update")
-                {
-                    sdbusplus::asio::getProperty<std::string>(
-                        *crow::connections::systemBus,
-                        "xyz.openbmc_project.Settings",
-                        "/xyz/openbmc_project/software/apply_time",
-                        "xyz.openbmc_project.Software.ApplyTime",
-                        "RequestedApplyTime",
-                        [asyncResp](const boost::system::error_code& ec,
-                                    const std::string& requestedApplyTime) {
-                            if (ec)
-                            {
-                                BMCWEB_LOG_ERROR("D-Bus responses error: {}",
-                                                 ec);
-                                messages::internalError(asyncResp->res);
-                                return;
-                            }
-                            if (requestedApplyTime !=
-                                    "xyz.openbmc_project.Software.ApplyTime.RequestedApplyTimes.OnReset" &&
-                                requestedApplyTime !=
-                                    "xyz.openbmc_project.Software.ApplyTime.RequestedApplyTimes.Immediate")
-                            {
-                                sdbusplus::asio::getProperty<uint64_t>(
-                                    *crow::connections::systemBus,
-                                    "xyz.openbmc_project.Settings",
-                                    "/xyz/openbmc_project/software/apply_time",
-                                    "xyz.openbmc_project.Software.ApplyTime",
-                                    "MaintenanceWindowStartTime",
-                                    [asyncResp](
-                                        const boost::system::error_code& ec,
-                                        const uint64_t&
-                                            maintenanceWindowStartTime) {
-                                        if (ec)
-                                        {
-                                            BMCWEB_LOG_ERROR(
-                                                "D-Bus responses error: {}",
-                                                ec);
-                                            messages::internalError(
-                                                asyncResp->res);
-                                            return;
-                                        }
-                                        const auto current_time = std::chrono::
-                                            system_clock::to_time_t(
-                                                std::chrono::system_clock::
-                                                    now());
-                                        if (static_cast<uint64_t>(
-                                                current_time) >
-                                            maintenanceWindowStartTime)
-                                        {
-                                            asyncResp->res
-                                                .jsonValue["TaskState"] =
-                                                "Stopping";
-                                        }
-                                    });
-                            }
-                        });
-                }
-            }
-            else if (ptr->state == "Completed")
-            {
-                asyncResp->res.jsonValue["PercentComplete"] = 100;
-            }
-            else
-            {
-                asyncResp->res.jsonValue["PercentComplete"] =
-                    ptr->percentComplete;
-            }
-        });
+        .privileges(redfish::privileges::getChassis)
+        .methods(boost::beast::http::verb::get)(
+            std::bind_front(handleTaskGet, std::ref(app)));
 
     BMCWEB_ROUTE(app, "/redfish/v1/TaskService/Tasks/<str>/")
         .privileges(redfish::privileges::getTask)
