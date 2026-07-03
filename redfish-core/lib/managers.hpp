@@ -151,8 +151,10 @@ inline void createTimeOutTask(
                 {
                     if (property.first == "TimeOut")
                     {
+#ifdef ONETREE_RTP
                         redfish::taskservice::setTaskState(
                             "Completed", static_cast<size_t>(std::stoi(index)));
+#endif
                         taskData->messages.emplace_back(
                             messages::taskCompletedOK(index));
                         taskData->state = "Completed";
@@ -164,9 +166,11 @@ inline void createTimeOutTask(
                     {
                         if (timeDiff == 0xFFFFFFFF)
                         {
+#ifdef ONETREE_RTP
                             redfish::taskservice::setTaskState(
                                 "Completed",
                                 static_cast<size_t>(std::stoi(index)));
+#endif
                             taskData->state = "Completed";
                             taskData->messages.emplace_back(
                                 messages::taskCompletedOK(index));
@@ -177,9 +181,11 @@ inline void createTimeOutTask(
                         }
                         else
                         {
+#ifdef ONETREE_RTP
                             redfish::taskservice::setTaskState(
                                 "Pending",
                                 static_cast<size_t>(std::stoi(index)));
+#endif
                             taskData->state = "Pending";
                             taskData->messages.emplace_back(
                                 messages::taskPaused(index));
@@ -1232,15 +1238,6 @@ inline void handleManagerGet(
     asyncResp->res.jsonValue["EthernetInterfaces"]["@odata.id"] =
         boost::urls::format("/redfish/v1/Managers/{}/EthernetInterfaces",
                             BMCWEB_REDFISH_MANAGER_URI_NAME);
-#if (!defined(ONETREE_AMD_CHALUPA) && !defined(ONETREE_EVB_NUVOTON_NPCM845) && \
-     !defined(ONETREE_ASPEED_SDK_LAYER) && !defined(ONETREE_RM) &&             \
-     !defined(ONETREE_PSM))
-    {
-        asyncResp->res.jsonValue["SecurityPolicy"]["@odata.id"] =
-            boost::urls::format("/redfish/v1/Managers/{}/SecurityPolicy",
-                                BMCWEB_REDFISH_MANAGER_URI_NAME);
-    }
-#endif
 #if (!defined(ONETREE_RM))
     // default oem data
     nlohmann::json& oem = asyncResp->res.jsonValue["Oem"];

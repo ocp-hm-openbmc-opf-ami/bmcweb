@@ -21,7 +21,6 @@
 #include "fabric_adapters.hpp"
 #include "fabric_ports.hpp"
 #include "fan.hpp"
-#include "fips_manager.hpp"
 #include "fru.hpp"
 #include "hypervisor_system.hpp"
 #include "license_control.hpp"
@@ -116,12 +115,12 @@
 
 #ifdef ONETREE_NVIDIASIPACK
 #include "ext/cper/src/cper.hpp"
-#include "ext/dot/src/dot.hpp"
-#include "ext/sbmr/src/sbmr.hpp"
-#include "ext/spdm/src/spdm.hpp"
 #include "ext/src/auxreset.hpp"
+#include "ext/src/dot.hpp"
 #include "ext/src/erot_dump.hpp"
 #include "ext/src/reset.hpp"
+#include "ext/src/sbmr.hpp"
+#include "ext/src/spdm.hpp"
 #endif
 
 #ifdef ONETREE_GPGPU
@@ -411,12 +410,6 @@ RedfishService::RedfishService(App& app)
     requestRoutesMetricReport(app);
     requestRoutesTriggerCollection(app);
     requestRoutesTrigger(app);
-
-#if (!defined(ONETREE_AMD_CHALUPA) || !defined(ONETREE_EVB_NUVOTON_NPCM845) || \
-     !defined(ONETREE_ASPEED_SDK_LAYER))
-    // FIPS Enablement
-    requestFipsManagerRoutes(app);
-#endif
 
     // License Control
 #ifdef ONETREE_LICENSE
