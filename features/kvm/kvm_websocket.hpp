@@ -316,7 +316,7 @@ class KvmSession : public std::enable_shared_from_this<KvmSession>
 
     void closeWebSocket()
     {
-        boost::asio::post(conn.getIoContext(),
+        boost::asio::post(getIoContext(),
                           [this]() { conn.close("Session timeout"); });
     }
 

@@ -1153,7 +1153,7 @@ inline void processAfterSessionCreation(
         redfish::ip_util::extractIPv4FromMappedIPv6(req.serverIPAddress);
     crow::getUserInfo(asyncResp, username, session, req.serverIPAddress,
                       [asyncResp, session, ipStr]() {
-                          fillSessionObject(asyncResp->res, *session, ipStr);
+                          fillSessionObject(asyncResp, *session, ipStr);
                       });
 }
 

@@ -56,8 +56,10 @@ int run()
     boost::asio::io_context& io = getIoContext();
     App app;
 
-    sdbusplus::asio::connection systemBus(io);
-    crow::connections::systemBus = &systemBus;
+    std::shared_ptr<sdbusplus::asio::connection> systemBus =
+        std::make_shared<sdbusplus::asio::connection>(io);
+    crow::connections::systemBus = systemBus.get();
+
 #ifdef ONETREE_RTP
     redfish::task::createMultipleTasks();
 #endif
@@ -150,7 +152,7 @@ int run()
 
     bmcweb::registerUserRemovedSignal();
 
-    systemBus.request_name("xyz.openbmc_project.bmcweb");
+    systemBus->request_name("xyz.openbmc_project.bmcweb");
 
     bmcweb::ServiceWatchdog watchdog;
 

@@ -886,7 +886,7 @@ class Connection :
                 // any other handler.
                 redfish::messages::actionParameterMissing(
                     res, "LocalMediaUpload", "UploadFile");
-                completeResponseFields(accept, res);
+                completeResponseFields(accept, acceptEncoding, res);
                 res.addHeader(boost::beast::http::field::date,
                               getCachedDateStr());
                 keepAlive = false;

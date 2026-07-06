@@ -1446,7 +1446,7 @@ inline void handleEventFilterTableEntryPatch(
     }
 
     crow::connections::systemBus->async_method_call(
-        [asyncResp, req, entryId,
+        [asyncResp, req = std::make_shared<crow::Request>(req.copy()), entryId,
          entryIndex](const boost::system::error_code ec,
                      const std::vector<std::string>& evnetList) {
             if (ec)
@@ -1490,7 +1490,7 @@ inline void handleEventFilterTableEntryPatch(
             std::optional<std::string> selectedSensorName;
 
             if (!json_util::readJsonPatch(
-                    req, asyncResp->res, "AlertPolicyNum", alertPolicyNum,
+                    *req, asyncResp->res, "AlertPolicyNum", alertPolicyNum,
                     "EventData1ANDMask", eventData1AndMask, "EventData1Cmp1",
                     eventData1Cmp1, "EventData1Cmp2", eventData1Cmp2,
                     "EventData1OffsetMask", eventData1OffsetMask,
@@ -1834,9 +1834,9 @@ inline void handleAlertPolicyTableEntryPatch(
     }
 
     crow::connections::systemBus->async_method_call(
-        [asyncResp, req, entryId, listName,
-         entryIndex](const boost::system::error_code ec,
-                     const std::vector<std::string>& evnetList) {
+        [asyncResp, req = std::make_shared<crow::Request>(req.copy()), entryId,
+         listName, entryIndex](const boost::system::error_code ec,
+                               const std::vector<std::string>& evnetList) {
             if (ec)
             {
                 BMCWEB_LOG_ERROR(
@@ -1860,7 +1860,7 @@ inline void handleAlertPolicyTableEntryPatch(
             std::optional<uint8_t> policyAction;
 
             if (!json_util::readJsonPatch(
-                    req, asyncResp->res, "AlertPolicyGroupNum",
+                    *req, asyncResp->res, "AlertPolicyGroupNum",
                     alertPolicyGroupNum, "ChannelNo", channelNo,
                     "DestinationSel", destinationSel, "EnableAlert",
                     enableAlert, "PolicyAction", policyAction))
