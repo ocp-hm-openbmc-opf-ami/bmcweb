@@ -216,7 +216,8 @@ inline void requestUserInfo(
     std::move_only_function<void(const dbus::utility::DBusPropertiesMap&)>&&
         callback)
 {
-    std::string ipStr = redfish::ip_util::extractIPv4FromMappedIPv6(serverIp);
+    std::string ipStr = redfish::ip_util::stripIPv6ZoneId(
+        redfish::ip_util::extractIPv4FromMappedIPv6(serverIp));
 
     dbus::utility::async_method_call(
         asyncResp,

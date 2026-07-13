@@ -282,8 +282,8 @@ inline void populateOEMAMIChannelInfo(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
     const crow::Request& req)
 {
-    const std::string serverIp =
-        redfish::ip_util::extractIPv4FromMappedIPv6(req.serverIPAddress);
+    std::string serverIp = redfish::ip_util::stripIPv6ZoneId(
+        redfish::ip_util::extractIPv4FromMappedIPv6(req.serverIPAddress));
     std::string thisUser;
     if (req.session)
     {
@@ -3863,8 +3863,8 @@ inline void handleAccountCollectionGet(
     {
         thisUser = req.session->username;
     }
-    const std::string serverIp =
-        redfish::ip_util::extractIPv4FromMappedIPv6(req.serverIPAddress);
+    std::string serverIp = redfish::ip_util::stripIPv6ZoneId(
+        redfish::ip_util::extractIPv4FromMappedIPv6(req.serverIPAddress));
     sdbusplus::message::object_path path("/xyz/openbmc_project/user");
     dbus::utility::getManagedObjects(
         "xyz.openbmc_project.User.Manager", path,

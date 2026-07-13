@@ -3272,7 +3272,7 @@ void getVirtualMediaConfig(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
         vmServiceName = getVirtualMediaServiceName("system");
     }
     asyncResp->res.jsonValue["VirtualMediaConfig"]["ServiceEnabled"] = false;
-    service_util::getEnabled(
+    service_util::getRunning(
         asyncResp, vmServiceName,
         nlohmann::json::json_pointer("/VirtualMediaConfig/ServiceEnabled"));
     service_util::getMasked(asyncResp, vmServiceName, "VirtualMediaConfig",
@@ -3309,7 +3309,7 @@ void getKvmConfig(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
     }
 
     asyncResp->res.jsonValue["GraphicalConsole"]["ServiceEnabled"] = false;
-    service_util::getEnabled(
+    service_util::getRunning(
         asyncResp, kvmServiceName,
         nlohmann::json::json_pointer("/GraphicalConsole/ServiceEnabled"));
     asyncResp->res.jsonValue["GraphicalConsole"]["ConnectTypesSupported"] = {
@@ -3579,6 +3579,7 @@ void createResetMaintenanceWindowTask(
     task->startTimer(std::chrono::minutes(5));
     task->populateResp(asyncResp->res);
     task->payload.emplace(std::move(payload));
+    task->resetType = 2;
 }
 
 /*
@@ -3732,6 +3733,7 @@ void createSystemMaintenanceWindowTask(
     task->startTimer(std::chrono::minutes(5));
     task->populateResp(asyncResp->res);
     task->payload.emplace(std::move(payload));
+    task->resetType = 2;
 
     auto chassis_Value = getPowerTransitionTimeOut(
         "xyz.openbmc_project.State.Host0", "/xyz/openbmc_project/state/host0",
@@ -3861,6 +3863,7 @@ void SystemsImmediateResetTask(
     task->startTimer(std::chrono::minutes(5));
     task->populateResp(asyncResp->res);
     task->payload.emplace(std::move(payload));
+    task->resetType = 2;
 }
 
 /**
