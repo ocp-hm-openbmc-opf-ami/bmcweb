@@ -814,7 +814,8 @@ class Connection :
 
         parse.body_limit(getContentLengthLimit(method, target));
 
-        if (isLocalMediaUploadPath(target))
+        if (isLocalMediaUploadPath(target) &&
+            method == boost::beast::http::verb::post)
         {
             // Resolve destination filename before body streaming begins
             std::string_view fileNameHeader = value["X-File-Name"];
