@@ -482,7 +482,7 @@ inline void createMultipleTasks(void)
                     taskData->status = taskHealth[health_pos];
                     taskData->startTime =
                         redfish::taskservice::timeStamptoepoch(taskstime);
-                    if(!tasketime.empty())
+                    if (!tasketime.empty())
                     {
                         taskData->endTime =
                             redfish::taskservice::timeStamptoepoch(tasketime);
@@ -498,9 +498,10 @@ inline void createMultipleTasks(void)
             task->state = taskStates[state_pos];
             task->status = taskHealth[health_pos];
             task->startTime = redfish::taskservice::timeStamptoepoch(taskstime);
-            if(!tasketime.empty())
+            if (!tasketime.empty())
             {
-                task->endTime = redfish::taskservice::timeStamptoepoch(tasketime);
+                task->endTime =
+                    redfish::taskservice::timeStamptoepoch(tasketime);
             }
         }
     }
@@ -650,7 +651,9 @@ inline void handleTaskDelete(
         setRestHostTimers(asyncResp, "ChassisHostTransitionTimeOut");
     }
     if (ptr->resetType == static_cast<uint8_t>(task::operationType::Host) ||
-        ptr->resetType == static_cast<uint8_t>(task::operationType::Power)) // Host maintenance window reset type
+        ptr->resetType == static_cast<uint8_t>(
+                              task::operationType::Power)) // Host maintenance
+                                                           // window reset type
     {
         setRestHostTimers(asyncResp, "HostTransitionTimeOut");
     }
