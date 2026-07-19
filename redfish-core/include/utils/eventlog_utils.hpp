@@ -8,6 +8,7 @@
 #include "error_messages.hpp"
 #include "generated/enums/log_service.hpp"
 #include "http_response.hpp"
+#include "log_error.hpp"
 #include "logging.hpp"
 #include "registries.hpp"
 #include "str_utility.hpp"
@@ -32,14 +33,17 @@
 #include <cstdint>
 #include <cstdio>
 #include <ctime>
+#include <format>
 #include <fstream>
 #include <iomanip>
 #include <memory>
 #include <optional>
+#include <span>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace redfish
 {
@@ -218,13 +222,6 @@ inline bool getUniqueEntryID(const std::string& logEntry, std::string& entryID,
     }
     return true;
 }
-
-enum class LogParseError
-{
-    success,
-    parseFailed,
-    messageIdNotInRegistry,
-};
 
 static LogParseError fillEventLogEntryJson(
     const std::string& logEntryID, const std::string& logEntry,
@@ -496,6 +493,115 @@ inline void handleSystemsAndManagersLogServicesEventLogActionsClearPost(
 /*
  * DBus EventLog utilities
  * */
+
+inline std::string timeFormat(std::string timestamp)
+{
+    std::size_t dot = timestamp.find_first_of('.');
+    std::size_t plus = timestamp.find_first_of('+');
+    if (dot != std::string::npos && plus != std::string::npos)
+    {
+        timestamp.erase(dot, plus - dot);
+    }
+    return timestamp;
+}
+
+inline LogParseError fillMessageEntry(const std::string& logEntry,
+                                      std::string& messageID, std::string& msg)
+{
+    // The redfish log format is "<MessageId>,<MessageArgs>"
+    size_t pos = logEntry.find_first_of(",:");
+    // Checking the MessageID without Arguments.
+    if (pos == std::string::npos)
+    {
+        // Initially considering whole logEntry as MessageID.
+        messageID = logEntry;
+        // Get the Message from the MessageRegistry
+        const registries::Message* message = registries::getMessage(messageID);
+        if (message == nullptr)
+        {
+            return LogParseError::messageIdNotInRegistry;
+        }
+        msg = redfish::registries::fillMessageArgs(
+            std::span<const std::string_view>{}, message->message);
+        if (msg.empty())
+        {
+            return LogParseError::parseFailed;
+        }
+        return LogParseError::success;
+    }
+    // Checking the MessageID with Arguments.
+    char foundChar = logEntry[pos];
+    std::string_view entry(logEntry);
+    // Use split to separate the entry into its fields
+    std::vector<std::string> logEntryFields;
+    // Checking MessageID seperated by Comma(,), usually from dbus.
+    if (foundChar == ',')
+    {
+        bmcweb::split(logEntryFields, entry, ',');
+        auto logEntryIter = logEntryFields.begin();
+        if (logEntryIter == logEntryFields.end())
+        {
+            return LogParseError::parseFailed;
+        }
+        messageID = *logEntryIter;
+        // Get the Message from the MessageRegistry
+        const registries::Message* message = registries::getMessage(messageID);
+        logEntryIter++;
+        if (message == nullptr)
+        {
+            return LogParseError::messageIdNotInRegistry;
+        }
+        std::vector<std::string_view> messageArgs(logEntryIter,
+                                                  logEntryFields.end());
+        messageArgs.resize(message->numberOfArgs);
+        msg =
+            redfish::registries::fillMessageArgs(messageArgs, message->message);
+        if (msg.empty())
+        {
+            return LogParseError::parseFailed;
+        }
+    }
+    // Checking MessageID with Colon(:), usually when entries are created from
+    // session create method.
+    else if (foundChar == ':')
+    {
+        bmcweb::split(logEntryFields, entry, ':');
+        // We need at least a MessageId to be valid
+        auto logEntryIter = logEntryFields.begin();
+        if (logEntryIter == logEntryFields.end())
+        {
+            return LogParseError::parseFailed;
+        }
+        std::string& messageKey = *logEntryIter;
+        // MessageID to be formated with Major & Minor Version.
+        // TODO This RegistryName should be fetched dynamically instead of
+        // hardcoded.
+        const std::string& registryName = "OpenBMC";
+        const registries::Header* header = nullptr;
+        header = &registries::openbmc::header;
+        messageID =
+            std::format("{}.{}.{}.{}", header->registryPrefix,
+                        header->versionMajor, header->versionMinor, messageKey);
+        const registries::Message* message = registries::getMessageFromRegistry(
+            messageKey,
+            redfish::registries::getRegistryFromPrefix(registryName));
+        logEntryIter++;
+        if (message == nullptr)
+        {
+            return LogParseError::messageIdNotInRegistry;
+        }
+        std::vector<std::string_view> messageArgs(logEntryIter,
+                                                  logEntryFields.end());
+        messageArgs.resize(message->numberOfArgs);
+        msg =
+            redfish::registries::fillMessageArgs(messageArgs, message->message);
+        if (msg.empty())
+        {
+            return LogParseError::parseFailed;
+        }
+    }
+    return LogParseError::success;
+}
 
 inline std::optional<bool> getProviderNotifyAction(const std::string& notify)
 {

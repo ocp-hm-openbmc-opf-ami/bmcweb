@@ -117,17 +117,6 @@ enum class DumpCreationProgress
     DUMP_CREATE_INPROGRESS
 };
 
-inline std::string timeFormat(std::string timestamp)
-{
-    std::size_t dot = timestamp.find_first_of('.');
-    std::size_t plus = timestamp.find_first_of('+');
-    if (dot != std::string::npos && plus != std::string::npos)
-    {
-        timestamp.erase(dot, plus - dot);
-    }
-    return timestamp;
-}
-
 const PropertyValue getCrashdumpConfig(
     const std::string& processName, const std::string& objectPath,
     const std::string& interfaceName, const std::string& propertyName)
@@ -412,7 +401,7 @@ inline void getDumpEntryCollection(
                 thisEntry["EntryType"] = "Event";
                 thisEntry["Name"] = dumpType + " Dump Entry";
                 thisEntry["Description"] = dumpType + " Dump Entry";
-                thisEntry["Created"] = timeFormat(
+                thisEntry["Created"] = eventlog_utils::timeFormat(
                     redfish::time_utils::getDateTimeUintUs(timestampUs));
 
                 if (!originatorId.empty())
@@ -509,8 +498,9 @@ inline void getDumpEntryById(
                 asyncResp->res.jsonValue["Name"] = dumpType + " Dump Entry";
                 asyncResp->res.jsonValue["Description"] =
                     dumpType + " Dump Entry";
-                asyncResp->res.jsonValue["Created"] = timeFormat(
-                    redfish::time_utils::getDateTimeUintUs(timestampUs));
+                asyncResp->res.jsonValue["Created"] =
+                    eventlog_utils::timeFormat(
+                        redfish::time_utils::getDateTimeUintUs(timestampUs));
 
                 if (!originatorId.empty())
                 {
@@ -1162,104 +1152,6 @@ inline void handleSystemsLogServiceCollectionGet(
         });
 }
 
-inline LogParseError fillMessageEntry(const std::string& logEntry,
-                                      std::string& messageID, std::string& msg)
-{
-    // The redfish log format is "<MessageId>,<MessageArgs>"
-    size_t pos = logEntry.find_first_of(",:");
-    // Checking the MessageID without Arguments.
-    if (pos == std::string::npos)
-    {
-        // Initially considering whole logEntry as MessageID.
-        messageID = logEntry;
-        // Get the Message from the MessageRegistry
-        const registries::Message* message = registries::getMessage(messageID);
-        if (message == nullptr)
-        {
-            return LogParseError::messageIdNotInRegistry;
-        }
-        msg = redfish::registries::fillMessageArgs(
-            std::span<const std::string_view>{}, message->message);
-        if (msg.empty())
-        {
-            return LogParseError::parseFailed;
-        }
-        return LogParseError::success;
-    }
-    // Checking the MessageID with Arguments.
-    char foundChar = logEntry[pos];
-    std::string_view entry(logEntry);
-    // Use split to separate the entry into its fields
-    std::vector<std::string> logEntryFields;
-    // Checking MessageID seperated by Comma(,), usually from dbus.
-    if (foundChar == ',')
-    {
-        bmcweb::split(logEntryFields, entry, ',');
-        auto logEntryIter = logEntryFields.begin();
-        if (logEntryIter == logEntryFields.end())
-        {
-            return LogParseError::parseFailed;
-        }
-        messageID = *logEntryIter;
-        // Get the Message from the MessageRegistry
-        const registries::Message* message = registries::getMessage(messageID);
-        logEntryIter++;
-        if (message == nullptr)
-        {
-            return LogParseError::messageIdNotInRegistry;
-        }
-        std::vector<std::string_view> messageArgs(logEntryIter,
-                                                  logEntryFields.end());
-        messageArgs.resize(message->numberOfArgs);
-        msg =
-            redfish::registries::fillMessageArgs(messageArgs, message->message);
-        if (msg.empty())
-        {
-            return LogParseError::parseFailed;
-        }
-    }
-    // Checking MessageID with Colon(:), usually when entries are created from
-    // session create method.
-    else if (foundChar == ':')
-    {
-        bmcweb::split(logEntryFields, entry, ':');
-        // We need at least a MessageId to be valid
-        auto logEntryIter = logEntryFields.begin();
-        if (logEntryIter == logEntryFields.end())
-        {
-            return LogParseError::parseFailed;
-        }
-        std::string& messageKey = *logEntryIter;
-        // MessageID to be formated with Major & Minor Version.
-        // TODO This RegistryName should be fetched dynamically instead of
-        // hardcoded.
-        const std::string& registryName = "OpenBMC";
-        const registries::Header* header = nullptr;
-        header = &registries::openbmc::header;
-        messageID =
-            std::format("{}.{}.{}.{}", header->registryPrefix,
-                        header->versionMajor, header->versionMinor, messageKey);
-        const registries::Message* message = registries::getMessageFromRegistry(
-            messageKey,
-            redfish::registries::getRegistryFromPrefix(registryName));
-        logEntryIter++;
-        if (message == nullptr)
-        {
-            return LogParseError::messageIdNotInRegistry;
-        }
-        std::vector<std::string_view> messageArgs(logEntryIter,
-                                                  logEntryFields.end());
-        messageArgs.resize(message->numberOfArgs);
-        msg =
-            redfish::registries::fillMessageArgs(messageArgs, message->message);
-        if (msg.empty())
-        {
-            return LogParseError::parseFailed;
-        }
-    }
-    return LogParseError::success;
-}
-
 inline void fillSELEntryFromPropertyMap(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
     const dbus::utility::DBusPropertiesMap& resp,
@@ -1284,7 +1176,8 @@ inline void fillSELEntryFromPropertyMap(
     objectToFillOut["Description"] =
         "SEL Log Entry " + std::to_string(entry.Id);
     std::string msgID, msgForm;
-    LogParseError status = fillMessageEntry(entry.Message, msgID, msgForm);
+    LogParseError status =
+        eventlog_utils::fillMessageEntry(entry.Message, msgID, msgForm);
     if (status != LogParseError::success)
     {
         objectToFillOut["Message"] = entry.Message;
@@ -1296,7 +1189,7 @@ inline void fillSELEntryFromPropertyMap(
     }
     objectToFillOut["Resolved"] = entry.Resolved;
     std::optional<bool> notifyAction =
-        getProviderNotifyAction(entry.ServiceProviderNotify);
+        eventlog_utils::getProviderNotifyAction(entry.ServiceProviderNotify);
     if (notifyAction)
     {
         objectToFillOut["ServiceProviderNotified"] = *notifyAction;
@@ -1306,14 +1199,15 @@ inline void fillSELEntryFromPropertyMap(
         objectToFillOut["Resolution"] = *entry.Resolution;
     }
     objectToFillOut["EntryType"] = "SEL";
-    std::string severity = translateSeverityDbusToRedfish(entry.Severity);
+    std::string severity =
+        eventlog_utils::translateSeverityDbusToRedfish(entry.Severity);
     if ((!severity.empty()) && (severity != "NotApplicable"))
     {
         objectToFillOut["Severity"] = severity;
     }
-    objectToFillOut["Created"] = std::move(
-        timeFormat(redfish::time_utils::getDateTimeUintMs(entry.Timestamp)));
-    objectToFillOut["Modified"] = std::move(timeFormat(
+    objectToFillOut["Created"] = std::move(eventlog_utils::timeFormat(
+        redfish::time_utils::getDateTimeUintMs(entry.Timestamp)));
+    objectToFillOut["Modified"] = std::move(eventlog_utils::timeFormat(
         redfish::time_utils::getDateTimeUintMs(entry.UpdateTimestamp)));
     if (entry.Path != nullptr)
     {
@@ -1357,16 +1251,9 @@ inline void afterSELLogEntriesGetManagedObjects(
                                             propertyMap.second);
             }
         }
-        std::optional<DbusEventLogEntry> optEntry =
-            fillDbusEventLogEntryFromPropertyMap(propsFlattened);
 
-        if (!optEntry.has_value())
-        {
-            messages::internalError(asyncResp->res);
-            return;
-        }
-        fillEventLogLogEntryFromDbusLogEntry(*optEntry,
-                                             entriesArray.emplace_back());
+        fillSELEntryFromPropertyMap(asyncResp, propsFlattened,
+                                    entriesArray.emplace_back());
     }
 
     redfish::json_util::sortJsonArrayByKey(entriesArray, "Id");
@@ -2992,7 +2879,7 @@ inline void logCrashdumpEntry(
             logEntry["AdditionalDataURI"] = std::move(crashdumpURI);
             logEntry["DiagnosticDataType"] = "OEM";
             logEntry["OEMDiagnosticDataType"] = "PECICrashdump";
-            logEntry["Created"] = timeFormat(timestamp);
+            logEntry["Created"] = eventlog_utils::timeFormat(timestamp);
 
             // If logEntryJson references an array of LogEntry resources
             // ('Members' list), then push this as a new entry, otherwise set it
