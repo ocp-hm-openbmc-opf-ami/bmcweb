@@ -304,6 +304,23 @@ class HTTP2Connection :
         it->second.accept = thisReq.getHeaderValue(field::accept);
         it->second.acceptEnc = thisReq.getHeaderValue(field::accept_encoding);
 
+        // Set the server IP address from the local socket endpoint so that
+        // DBus privilege checks (GetUserInfo) receive the correct interface IP
+        // instead of defaulting to 0.0.0.0 (which causes user privilege lookup
+        // to fail).
+        boost::system::error_code addrEc;
+        boost::asio::ip::tcp::endpoint localEp =
+            adaptor.next_layer().local_endpoint(addrEc);
+        if (!addrEc)
+        {
+            thisReq.serverIPAddress = localEp.address();
+        }
+        else
+        {
+            BMCWEB_LOG_ERROR("Failed to get local endpoint for HTTP/2 request: {}",
+                             addrEc.message());
+        }
+
         BMCWEB_LOG_DEBUG("Handling {} \"{}\"", logPtr(&thisReq),
                          thisReq.url().encoded_path());
 
