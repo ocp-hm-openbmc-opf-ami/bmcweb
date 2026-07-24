@@ -1471,11 +1471,25 @@ template <typename CallbackFunc>
 void getEthernetIfaceData(const std::string& ethifaceId,
                           CallbackFunc&& callback)
 {
-    sdbusplus::message::object_path path("/xyz/openbmc_project/network");
-    dbus::utility::getManagedObjects(
-        "xyz.openbmc_project.Network", path,
-        [ethifaceId{std::string{ethifaceId}},
-         callback = std::forward<CallbackFunc>(callback)](
+    // Redfish route uses VLAN id as ethX_Y, but backend GetObjects expects
+    // VLAN query key as ethX.Y. Keep ethifaceId unchanged for object matching.
+    std::string ethifaceIdForGetObjects = ethifaceId;
+    const std::size_t lastUnderscore = ethifaceId.rfind('_');
+    if (lastUnderscore != std::string::npos &&
+        lastUnderscore + 1 < ethifaceId.size())
+    {
+        const std::string_view vlanIdPart(
+            ethifaceId.c_str() + lastUnderscore + 1);
+        const bool isVlanId = std::ranges::all_of(
+            vlanIdPart, [](unsigned char c) { return std::isdigit(c) != 0; });
+        if (isVlanId)
+        {
+            ethifaceIdForGetObjects[lastUnderscore] = '.';
+        }
+    }
+
+    crow::connections::systemBus->async_method_call(
+        [ethifaceId, callback = std::forward<CallbackFunc>(callback)](
             const boost::system::error_code& ec,
             const dbus::utility::ManagedObjectType& resp) mutable {
             EthernetInterfaceData ethData{};
@@ -1491,6 +1505,7 @@ void getEthernetIfaceData(const std::string& ethifaceId,
 
             bool found =
                 extractEthernetInterfaceData(ethifaceId, resp, ethData);
+
             if (!found)
             {
                 callback(false, ethData, ipv4Data, ipv6Data, ipv6GatewayData);
@@ -1518,7 +1533,10 @@ void getEthernetIfaceData(const std::string& ethifaceId,
             }
             // Finally make a callback with useful data
             callback(true, ethData, ipv4Data, ipv6Data, ipv6GatewayData);
-        });
+        },
+        "xyz.openbmc_project.Network", "/xyz/openbmc_project/network",
+        "xyz.openbmc_project.Network.GetObjects", "GetObjects",
+        ethifaceIdForGetObjects);
 }
 
 /**
