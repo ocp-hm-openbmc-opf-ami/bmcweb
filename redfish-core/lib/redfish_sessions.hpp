@@ -7,6 +7,7 @@
 #include "app.hpp"
 #include "cookies.hpp"
 #include "error_messages.hpp"
+#include "generated/enums/session.hpp"
 #include "http/utility.hpp"
 #include "persistent_data.hpp"
 #include "query.hpp"
@@ -165,7 +166,7 @@ inline void fillSessionObject(
 {
     asyncResp->res.jsonValue["Id"] = session.uniqueId;
     asyncResp->res.jsonValue["UserName"] = session.username;
-    asyncResp->res.jsonValue["UserId"] = session.userId;
+    asyncResp->res.jsonValue["Oem"]["Ami"]["UserId"] = session.userId;
 
     crow::user_info_utils::getUserInfo(
         session.username, ipAdd,
@@ -193,18 +194,18 @@ inline void fillSessionObject(
         creationMessageId);
 }
 
-inline std::string getSessionType(int sessionType)
+inline session::SessionTypes getSessionType(int sessionType)
 {
     if (sessionType == 0)
-        return "KVMIP";
+        return session::SessionTypes::KVMIP;
     else if (sessionType == 1)
-        return "WEBUI";
+        return session::SessionTypes::WebUI;
     else if (sessionType == 2)
-        return "VirtualMedia";
+        return session::SessionTypes::VirtualMedia;
     else if (sessionType == 3)
-        return "ManagerConsole";
+        return session::SessionTypes::ManagerConsole;
     else
-        return "";
+        return session::SessionTypes::Invalid;
 }
 
 inline std::string getprivilege(int priv)
@@ -306,8 +307,11 @@ inline void getSessionInfo(
                         sessionId;
                     asyncResp->res.jsonValue["@odata.type"] =
                         json_util::odataType("Session");
+                    const std::string sessionTypeStr =
+                        nlohmann::json(getSessionType(SessionType))
+                            .get<std::string>();
                     asyncResp->res.jsonValue["Name"] =
-                        getSessionType(SessionType) + " User Session";
+                        sessionTypeStr + " User Session";
                     asyncResp->res.jsonValue["Description"] =
                         "Manager User Session";
                     asyncResp->res.jsonValue["ClientOriginIPAddress"] =
@@ -365,8 +369,11 @@ inline void getSessionInfo(
                         sessionId;
                     asyncResp->res.jsonValue["@odata.type"] =
                         json_util::odataType("Session");
+                    const std::string sessionTypeStr =
+                        nlohmann::json(getSessionType(SessionType))
+                            .get<std::string>();
                     asyncResp->res.jsonValue["Name"] =
-                        getSessionType(SessionType) + " User Session";
+                        sessionTypeStr + " User Session";
                     asyncResp->res.jsonValue["Description"] =
                         "Manager User Session";
                     asyncResp->res.jsonValue["ClientOriginIPAddress"] =
@@ -1425,10 +1432,25 @@ inline void handleSessionServicePatch(
             std::optional<uint64_t> kvmSessionTimeout;
             std::optional<uint16_t> bmcwebPort;
             std::optional<uint16_t> kvmPort;
-            if (!json_util::readJson(*ami, asyncResp->res, "KVMSessionTimeout",
-                                     kvmSessionTimeout, "BMCwebPort",
-                                     bmcwebPort, "KVMPort", kvmPort))
+            std::optional<uint16_t> redfishMaxSession;
+            std::optional<uint16_t> kvmMaxSession;
+            if (!json_util::readJson(
+                    *ami, asyncResp->res, "KVMSessionTimeout",
+                    kvmSessionTimeout, "BMCwebPort", bmcwebPort, "KVMPort",
+                    kvmPort, "RedfishMaxSession", redfishMaxSession,
+                    "KvmMaxSession", kvmMaxSession))
             {
+                return;
+            }
+            if (redfishMaxSession)
+            {
+                messages::propertyNotWritable(asyncResp->res,
+                                              "RedfishMaxSession");
+                return;
+            }
+            if (kvmMaxSession)
+            {
+                messages::propertyNotWritable(asyncResp->res, "KvmMaxSession");
                 return;
             }
 
