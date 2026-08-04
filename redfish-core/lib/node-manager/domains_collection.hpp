@@ -380,6 +380,7 @@ void getDomainObjectPath(const crow::Request& /*req*/,
             {
                 BMCWEB_LOG_ERROR("respHandler DBus error: {}", ec.message());
                 messages::internalError(asyncResp->res);
+                return;
             }
 
             auto domainObjectPath = std::find_if(
@@ -460,12 +461,11 @@ void getDomainObjectPath(const crow::Request& /*req*/,
            {{"State@Redfish.AllowableValues", {"Enabled", "Disabled"}},
             {"target",
              "/redfish/v1/Managers/bmc/Oem/Intel/NodeManager/Domains/" +
-                 domainName + "/Actions/Domain.ChangeState"}}},
+                 domainName + "/Actions/NmDomain.ChangeState"}}},
           {"#NmDomain.ResetStatistics",
            {{"target",
              "/redfish/v1/Managers/bmc/Oem/Intel/NodeManager/Domains/" +
-                 domainName + "/Actions/Domain.ResetStatistics"}}}}},
-    };
+                 domainName + "/Actions/NmDomain.ResetStatistics"}}}}}};
 }
 
 inline void requestRoutesNodeManagerDomains([[maybe_unused]] App& app)
@@ -630,7 +630,7 @@ inline void requestRoutesNodeManagerDomains([[maybe_unused]] App& app)
 
     BMCWEB_ROUTE(app,
                  "/redfish/v1/Managers/bmc/Oem/Intel/NodeManager/Domains/<str>/"
-                 "Actions/Domain.ResetStatistics/")
+                 "Actions/NmDomain.ResetStatistics/")
         .privileges(redfish::privileges::privilegeSetConfigureManager)
         .methods(boost::beast::http::verb::post)(
             [](const crow::Request& req,
@@ -654,7 +654,7 @@ inline void requestRoutesNodeManagerDomains([[maybe_unused]] App& app)
 
     BMCWEB_ROUTE(app,
                  "/redfish/v1/Managers/bmc/Oem/Intel/NodeManager/Domains/<str>/"
-                 "Actions/Domain.ChangeState/")
+                 "Actions/NmDomain.ChangeState/")
         .privileges(redfish::privileges::privilegeSetConfigureManager)
         .methods(boost::beast::http::verb::post)(
             [](const crow::Request& req,
@@ -666,7 +666,7 @@ inline void requestRoutesNodeManagerDomains([[maybe_unused]] App& app)
                     [reqCopy, asyncResp,
                      domainName](const std::string& domainObjectPath) {
                         changeDbusObjectState(*reqCopy, asyncResp, domainName,
-                                              "Domain.ChangeState",
+                                              "NmDomain.ChangeState",
                                               domainObjectPath);
                         return;
                     });

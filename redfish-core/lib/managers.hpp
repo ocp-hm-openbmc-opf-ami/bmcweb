@@ -1146,7 +1146,6 @@ inline void getManagerData(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
     }
 }
 
-
 inline void handleManagerGet(
     App& app, const crow::Request& req,
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
@@ -1173,7 +1172,7 @@ inline void handleManagerGet(
 
     asyncResp->res.jsonValue["@odata.id"] =
         boost::urls::format("/redfish/v1/Managers/{}", managerId);
-    asyncResp->res.jsonValue["@odata.type"] = "#Manager.v1_15_0.Manager";
+    asyncResp->res.jsonValue["@odata.type"] = json_util::odataType("Manager");
     asyncResp->res.jsonValue["Id"] = managerId;
     asyncResp->res.jsonValue["Name"] = "OpenBmc Manager";
     asyncResp->res.jsonValue["Description"] = "Baseboard Management Controller";
@@ -1201,6 +1200,21 @@ inline void handleManagerGet(
             boost::urls::format("/redfish/v1/Managers/{}/VirtualMedia",
                                 managerId);
     }
+#if (!defined(ONETREE_RM))
+    // default oem data
+    nlohmann::json& oem = asyncResp->res.jsonValue["Oem"];
+#ifdef ONETREE_INTELSIPACK
+    nlohmann::json& oemIntel = oem["Intel"];
+    oemIntel["@odata.type"] = json_util::odataType("IntelManager", "Intel");
+    oemIntel["@odata.id"] = boost::urls::format(
+        "/redfish/v1/Managers/{}#/Oem/Intel", BMCWEB_REDFISH_MANAGER_URI_NAME);
+    oemIntel["NodeManager"] = {
+        {"@odata.id",
+         boost::urls::format("/redfish/v1/Managers/{}/Oem/Intel/NodeManager",
+                             BMCWEB_REDFISH_MANAGER_URI_NAME)}};
+#endif
+    oem["@odata.id"] = boost::urls::format("/redfish/v1/Managers/{}#/Oem",
+                                           BMCWEB_REDFISH_MANAGER_URI_NAME);
 
     // Manager.Reset (an action) can be many values, OpenBMC only
     // supports BMC reboot.
@@ -1587,7 +1601,7 @@ inline void handleManagerSerialInterfaceGet(
 
     if (isIpmiSol || (dualHost && isIpmiSol1))
     {
-#if (BMCWEB_ARBEL_NUVOTON_MACRO)
+#ifdef ONETREE_EVB_NUVOTON_NPCM845
         messages::resourceNotFound(asyncResp->res, "SerialInterface",
                                    serialName);
         return;
@@ -1984,7 +1998,7 @@ inline void requestRoutesManagerSerialInterface(App& app)
                 "Collection of Serial Interfaces for this System";
 
             nlohmann::json::array_t members;
-#if (!BMCWEB_ARBEL_NUVOTON_MACRO)
+#ifndef ONETREE_EVB_NUVOTON_NPCM845
             members.emplace_back(nlohmann::json::object(
                 {{"@odata.id",
                   boost::urls::format(
@@ -2070,7 +2084,7 @@ inline void requestRoutesManagerSerialInterface(App& app)
 
             asyncResp->res.clearHeader(boost::beast::http::field::allow);
 
-#if (!BMCWEB_ARBEL_NUVOTON_MACRO)
+#ifndef ONETREE_EVB_NUVOTON_NPCM845
             if (serialName == "IPMI-SOL" ||
                 (system_utils::isDualHostEnabled() &&
                  serialName == "IPMI-SOL1"))
@@ -2241,19 +2255,37 @@ inline void requestRoutesManagerSerialInterface(App& app)
             std::optional<std::string> stopbits;
             std::optional<bool> interfaceEnabled;
             std::optional<std::string> id;
+            std::optional<std::string> name;
+            std::optional<std::string> description;
 
             if (!json_util::readJsonPatch(
                     req, asyncResp->res, "BitRate", bitrate, "DataBits",
                     databits, "FlowControl", flowcontrol, "InterfaceEnabled",
                     interfaceEnabled, "Parity", parity, "StopBits", stopbits,
-                    "Id", id))
+                    "Id", id, "Name", name, "Description", description))
             {
                 return;
             }
 
+            bool badProp = false;
             if (id)
             {
                 messages::propertyNotWritable(asyncResp->res, "Id");
+                badProp = true;
+            }
+            if (name)
+            {
+                messages::propertyNotWritable(asyncResp->res, "Name");
+                badProp = true;
+            }
+            if (description)
+            {
+                messages::propertyNotWritable(asyncResp->res, "Description");
+                badProp = true;
+            }
+            if (badProp)
+            {
+                asyncResp->res.result(boost::beast::http::status::bad_request);
                 return;
             }
 
@@ -2460,7 +2492,7 @@ inline void requestRoutesManagerSerialInterface(App& app)
                     return;
                 }
 
-#if (!BMCWEB_ARBEL_NUVOTON_MACRO)
+#ifndef ONETREE_EVB_NUVOTON_NPCM845
                 if (serialName == "IPMI-SOL" ||
                     (system_utils::isDualHostEnabled() &&
                      serialName == "IPMI-SOL1"))

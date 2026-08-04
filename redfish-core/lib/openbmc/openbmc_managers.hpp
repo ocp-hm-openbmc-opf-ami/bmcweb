@@ -70,24 +70,25 @@ inline void asyncPopulatePid(
                 messages::internalError(asyncResp->res);
                 return;
             }
-            nlohmann::json& configRoot = asyncResp->res.jsonValue["Fan"];
+            nlohmann::json& configRoot =
+                asyncResp->res.jsonValue["Oem"]["OpenBmc"]["Fan"];
             nlohmann::json& fans = configRoot["FanControllers"];
-            fans["@odata.type"] = json_util::odataType(
-                "OpenBMCManager", "Manager", "FanControllers");
+            fans["@odata.type"] =
+                json_util::odataType("OpenBMCManager", "FanControllers");
             fans["@odata.id"] = boost::urls::format(
                 "/redfish/v1/Managers/{}#/Oem/OpenBmc/Fan/FanControllers",
                 BMCWEB_REDFISH_MANAGER_URI_NAME);
 
             nlohmann::json& pids = configRoot["PidControllers"];
-            pids["@odata.type"] = json_util::odataType(
-                "OpenBMCManager", "Manager", "PidControllers");
+            pids["@odata.type"] =
+                json_util::odataType("OpenBMCManager", "PidControllers");
             pids["@odata.id"] = boost::urls::format(
                 "/redfish/v1/Managers/{}#/Oem/OpenBmc/Fan/PidControllers",
                 BMCWEB_REDFISH_MANAGER_URI_NAME);
 
             nlohmann::json& stepwise = configRoot["StepwiseControllers"];
-            stepwise["@odata.type"] = json_util::odataType(
-                "OpenBMCManager", "Manager", "StepwiseControllers");
+            stepwise["@odata.type"] =
+                json_util::odataType("OpenBMCManager", "StepwiseControllers");
             stepwise["@odata.id"] = boost::urls::format(
                 "/redfish/v1/Managers/{}#/Oem/OpenBmc/Fan/StepwiseControllers",
                 BMCWEB_REDFISH_MANAGER_URI_NAME);
@@ -96,13 +97,11 @@ inline void asyncPopulatePid(
             zones["@odata.id"] = boost::urls::format(
                 "/redfish/v1/Managers/{}#/Oem/OpenBmc/Fan/FanZones",
                 BMCWEB_REDFISH_MANAGER_URI_NAME);
-            zones["@odata.type"] =
-                json_util::odataType("OpenBMCManager", "Manager", "FanZones");
             configRoot["@odata.id"] =
                 boost::urls::format("/redfish/v1/Managers/{}#/Oem/OpenBmc/Fan",
                                     BMCWEB_REDFISH_MANAGER_URI_NAME);
             configRoot["@odata.type"] =
-                json_util::odataType("OpenBMCManager", "Manager", "Fan");
+                json_util::odataType("OpenBMCManager", "Fan");
             configRoot["Profile@Redfish.AllowableValues"] = supportedProfiles;
 
             if (!currentProfile.empty())
@@ -238,8 +237,6 @@ inline void asyncPopulatePid(
                             ("/Oem/OpenBmc/Fan/FanZones"_json_pointer / name)
                                 .to_string());
                         zone["@odata.id"] = std::move(url);
-                        zone["@odata.type"] =
-                            json_util::odataType("OpenBMCManager", "FanZone");
                         config = &zone;
                     }
 
@@ -260,7 +257,7 @@ inline void asyncPopulatePid(
                                 .to_string());
                         controller["@odata.id"] = std::move(url);
                         controller["@odata.type"] = json_util::odataType(
-                            "OpenBMCManager", "Manager", "StepwiseController");
+                            "OpenBMCManager", "StepwiseController");
 
                         controller["Direction"] = *classPtr;
                     }
@@ -286,7 +283,7 @@ inline void asyncPopulatePid(
                                     .to_string());
                             element["@odata.id"] = std::move(url);
                             element["@odata.type"] = json_util::odataType(
-                                "OpenBMCManager", "Manager", "FanController");
+                                "OpenBMCManager", "FanController");
                         }
                         else
                         {
@@ -296,7 +293,7 @@ inline void asyncPopulatePid(
                                     .to_string());
                             element["@odata.id"] = std::move(url);
                             element["@odata.type"] = json_util::odataType(
-                                "OpenBMCManager", "Manager", "PidController");
+                                "OpenBMCManager", "PidController");
                         }
                     }
                     else
@@ -431,9 +428,6 @@ inline void asyncPopulatePid(
                                                     .to_string());
                                         input["@odata.id"] =
                                             std::move(managerUrl);
-                                        input["@odata.type"] =
-                                            json_util::odataType(
-                                                "OpenBMCManager", "FanZone");
                                         data.emplace_back(std::move(input));
                                     }
                                 }
