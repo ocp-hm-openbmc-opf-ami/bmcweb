@@ -457,7 +457,9 @@ class KafkaManager : public std::enable_shared_from_this<KafkaManager>
             BMCWEB_LOG_DEBUG("Kafka config file not exist");
             return;
         }
-        auto jsonData = nlohmann::json::parse(cfgFile, nullptr, false);
+        std::string cfgContent((std::istreambuf_iterator<char>(cfgFile)),
+                               std::istreambuf_iterator<char>());
+        auto jsonData = nlohmann::json::parse(cfgContent, nullptr, false);
         if (jsonData.is_discarded())
         {
             BMCWEB_LOG_ERROR("Kafka config file parse error.");
@@ -505,7 +507,7 @@ class KafkaManager : public std::enable_shared_from_this<KafkaManager>
                 {"CertificateUri", subData.certUri},
             });
         }
-        cfgFile << data;
+        cfgFile << data.dump();
     }
 
     std::vector<std::string> getAllIDs()
@@ -579,8 +581,10 @@ class KafkaManager : public std::enable_shared_from_this<KafkaManager>
                     return;
                 }
 
-                nlohmann::json kafkaJson;
-                file >> kafkaJson;
+                std::string kafkaContent((std::istreambuf_iterator<char>(file)),
+                                         std::istreambuf_iterator<char>());
+                nlohmann::json kafkaJson =
+                    nlohmann::json::parse(kafkaContent, nullptr, false);
 
                 subData.context = "Kafka_Subscription_" + subId;
                 subData.topic = kafkaJson["kafkaTopic"].get<std::string>();

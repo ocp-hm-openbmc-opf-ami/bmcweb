@@ -685,9 +685,15 @@ class SessionStore
             return 0;
         }
 
-        nlohmann::json config;
-
-        file >> config;
+        // JSON_NO_IO disables stream input_adapter; read into string first
+        std::string content((std::istreambuf_iterator<char>(file)),
+                            std::istreambuf_iterator<char>());
+        nlohmann::json config = nlohmann::json::parse(content, nullptr, false);
+        if (config.is_discarded())
+        {
+            BMCWEB_LOG_ERROR("Failed to parse config file: {}", filePath);
+            return 0;
+        }
 
         // Now, find the service and retrieve the max_session_limit
         try

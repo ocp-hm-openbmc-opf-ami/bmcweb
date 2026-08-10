@@ -520,7 +520,9 @@ inline void createMultipleTasks(void)
 
     if (file.good())
     {
-        file >> taskData;
+        std::string taskContent((std::istreambuf_iterator<char>(file)),
+                                std::istreambuf_iterator<char>());
+        taskData = nlohmann::json::parse(taskContent, nullptr, false);
         for (const auto& local_tasks : taskData["tasks"])
         {
             int state_pos = local_tasks["TaskState"].get<int>();
