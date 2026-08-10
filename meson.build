@@ -220,7 +220,7 @@ if zstd.found()
     bmcweb_dependencies += zstd
 endif
 
-nghttp2 = dependency('libnghttp2', version: '>=1.66.0', required: false)
+nghttp2 = dependency('libnghttp2', version: '>=1.63.0', required: false)
 if not nghttp2.found()
     cmake = import('cmake')
     opt_var = cmake.subproject_options()
