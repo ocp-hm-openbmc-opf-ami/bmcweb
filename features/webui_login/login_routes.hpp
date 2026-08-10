@@ -58,38 +58,70 @@ inline void handleLogin(const crow::Request& req,
         return;
     }
 
-    // check for username/password in the root object
-    auto userIt = obj->find("username");
-    if (userIt == obj->end())
+    std::string username;
+    std::string password;
+
+    // Support legacy {"data": ["username", "password"]} format used by WebUI
+    auto dataIt = obj->find("data");
+    if (dataIt != obj->end())
     {
-        BMCWEB_LOG_DEBUG("Couldn't interpret username");
-        asyncResp->res.result(boost::beast::http::status::bad_request);
-        return;
-    }
-    const std::string* userStr = userIt->second.get_ptr<const std::string*>();
-    if (userStr == nullptr)
-    {
-        BMCWEB_LOG_DEBUG("Couldn't interpret username");
-        asyncResp->res.result(boost::beast::http::status::bad_request);
-        return;
-    }
-    auto passIt = obj->find("password");
-    if (passIt == obj->end())
-    {
-        BMCWEB_LOG_DEBUG("Couldn't interpret password");
-        asyncResp->res.result(boost::beast::http::status::bad_request);
-        return;
-    }
-    const std::string* passStr = passIt->second.get_ptr<const std::string*>();
-    if (passStr == nullptr)
-    {
-        BMCWEB_LOG_DEBUG("Couldn't interpret password");
-        asyncResp->res.result(boost::beast::http::status::bad_request);
-        return;
+        const nlohmann::json::array_t* arr =
+            dataIt->second.get_ptr<const nlohmann::json::array_t*>();
+        if (arr != nullptr && arr->size() == 2)
+        {
+            const std::string* u = (*arr)[0].get_ptr<const std::string*>();
+            const std::string* p = (*arr)[1].get_ptr<const std::string*>();
+            if (u != nullptr && p != nullptr)
+            {
+                username = *u;
+                password = *p;
+            }
+        }
     }
 
-    const std::string& username = *userStr;
-    const std::string& password = *passStr;
+    // Support standard {"username": ..., "password": ...} format
+    if (username.empty())
+    {
+        auto userIt = obj->find("username");
+        if (userIt == obj->end())
+        {
+            BMCWEB_LOG_DEBUG("Couldn't interpret username");
+            asyncResp->res.result(boost::beast::http::status::bad_request);
+            return;
+        }
+        const std::string* userStr =
+            userIt->second.get_ptr<const std::string*>();
+        if (userStr == nullptr)
+        {
+            BMCWEB_LOG_DEBUG("Couldn't interpret username");
+            asyncResp->res.result(boost::beast::http::status::bad_request);
+            return;
+        }
+        auto passIt = obj->find("password");
+        if (passIt == obj->end())
+        {
+            BMCWEB_LOG_DEBUG("Couldn't interpret password");
+            asyncResp->res.result(boost::beast::http::status::bad_request);
+            return;
+        }
+        const std::string* passStr =
+            passIt->second.get_ptr<const std::string*>();
+        if (passStr == nullptr)
+        {
+            BMCWEB_LOG_DEBUG("Couldn't interpret password");
+            asyncResp->res.result(boost::beast::http::status::bad_request);
+            return;
+        }
+        username = *userStr;
+        password = *passStr;
+    }
+
+    if (username.empty())
+    {
+        BMCWEB_LOG_DEBUG("Couldn't interpret username");
+        asyncResp->res.result(boost::beast::http::status::bad_request);
+        return;
+    }
 
     // Reject usernames with characters outside the allowed set
     const std::regex usernameRegex("^[a-zA-Z0-9_]+$");
