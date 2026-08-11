@@ -44,6 +44,8 @@ enum class ChassisSubNode
     powerNode,
     sensorsNode,
     thermalNode,
+    environmentMetricsNode,
+    thermalMetricsNode,
     unknownNode,
 };
 
@@ -57,6 +59,10 @@ constexpr std::string_view chassisSubNodeToString(ChassisSubNode subNode)
             return "Sensors";
         case ChassisSubNode::thermalNode:
             return "Thermal";
+        case ChassisSubNode::environmentMetricsNode:
+            return "EnvironmentMetrics";
+        case ChassisSubNode::thermalMetricsNode:
+            return "ThermalMetrics";
         case ChassisSubNode::unknownNode:
         default:
             return "";
@@ -80,8 +86,22 @@ inline ChassisSubNode chassisSubNodeFromString(const std::string& subNodeStr)
     {
         subNode = ChassisSubNode::thermalNode;
     }
+    else if (subNodeStr == "EnvironmentMetrics")
+    {
+        subNode = ChassisSubNode::environmentMetricsNode;
+    }
+    else if (subNodeStr == "ThermalMetrics")
+    {
+        subNode = ChassisSubNode::thermalMetricsNode;
+    }
 
     return subNode;
+}
+
+constexpr bool isExcerptNode(ChassisSubNode subNode)
+{
+    return subNode == ChassisSubNode::environmentMetricsNode ||
+           subNode == ChassisSubNode::thermalMetricsNode;
 }
 /**
  * Possible states for physical inventory leds
