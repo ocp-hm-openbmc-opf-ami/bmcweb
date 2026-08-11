@@ -668,16 +668,47 @@ inline DumpCreationProgress getDumpCompletionStatus(
     return DumpCreationProgress::DUMP_CREATE_INPROGRESS;
 }
 
+static boost::urls::url getDumpEntriesPathFromCreatedObjPath(
+    const sdbusplus::message::object_path& createdObjPath)
+{
+    const std::string parentPath = createdObjPath.parent_path().str;
+
+    if (parentPath == "/xyz/openbmc_project/dump/bmc/entry")
+    {
+        return boost::urls::format(
+            "/redfish/v1/Managers/{}/LogServices/Dump/Entries",
+            BMCWEB_REDFISH_MANAGER_URI_NAME);
+    }
+    if (parentPath == "/xyz/openbmc_project/dump/system/entry")
+    {
+        return boost::urls::format(
+            "/redfish/v1/Systems/{}/LogServices/Dump/Entries",
+            BMCWEB_REDFISH_SYSTEM_URI_NAME);
+    }
+
+    return {};
+}
+
 inline void createDumpTaskCallback(
     task::Payload&& payload,
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
     const sdbusplus::message::object_path& createdObjPath)
 {
     const std::string dumpId = createdObjPath.filename();
+    boost::urls::url dumpEntriesPath =
+        getDumpEntriesPathFromCreatedObjPath(createdObjPath);
+
+    if (dumpEntriesPath.empty())
+    {
+        BMCWEB_LOG_ERROR("Invalid dump type received: {}", createdObjPath.str);
+        messages::internalError(asyncResp->res);
+        return;
+    }
 
     dbus::utility::async_method_call(
         asyncResp,
         [asyncResp, payload = std::move(payload), createdObjPath,
+         dumpEntriesPath = std::move(dumpEntriesPath),
          dumpId](const boost::system::error_code& ec,
                  const std::string& introspectXml) {
             if (ec)
@@ -726,7 +757,8 @@ inline void createDumpTaskCallback(
             }
 
             std::shared_ptr<task::TaskData> task = task::TaskData::createTask(
-                [createdObjPath, dumpId, isProgressIntfPresent](
+                [createdObjPath, dumpEntriesPath, dumpId,
+                 isProgressIntfPresent](
                     const boost::system::error_code& ec2,
                     sdbusplus::message_t& msg,
                     const std::shared_ptr<task::TaskData>& taskData) {
@@ -771,7 +803,7 @@ inline void createDumpTaskCallback(
                     taskData->messages.emplace_back(retMessage);
 
                     boost::urls::url url =
-                        boost::urls::format("{}{}", dumpEntryPath, dumpId);
+                        boost::urls::format("{}/{}", dumpEntriesPath, dumpId);
 
                     std::string headerLoc = "Location: ";
                     headerLoc += url.buffer();
@@ -1621,8 +1653,9 @@ inline void getDumpServiceInfo(
     }
     else if (dumpType == "SEL")
     {
-        dumpPath = std::format("/redfish/v1/Managers/{}/LogServices/SEL",
-                               BMCWEB_REDFISH_MANAGER_URI_NAME);
+        dumpPath =
+            boost::urls::format("/redfish/v1/Managers/{}/LogServices/SEL",
+                                BMCWEB_REDFISH_MANAGER_URI_NAME);
         overWritePolicy = log_service::OverWritePolicy::WrapsWhenFull;
         collectDiagnosticDataSupported = false;
         asyncResp->res.jsonValue["MaxNumberOfRecords"] = 1250;
@@ -1896,7 +1929,7 @@ inline void handleLogServicesDumpEntryPost(
         return;
     }
 
-    std::string entriesPath = getDumpEntriesPath(dumpType);
+    boost::urls::url entriesPath = getDumpEntriesPath(dumpType);
     if (entriesPath.empty())
     {
         messages::internalError(asyncResp->res);
