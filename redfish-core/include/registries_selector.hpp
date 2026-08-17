@@ -29,3 +29,15 @@
 #include "registries/task_message_registry.hpp"
 // NOLINTNEXTLINE(misc-include-cleaner)
 #include "registries/telemetry_message_registry.hpp"
+
+#ifdef ONETREE_RTP
+// NOLINTNEXTLINE(misc-include-cleaner)
+#include "ext/include/registries/ami_message_registry.hpp"
+// NOLINTNEXTLINE(misc-include-cleaner)
+#include "ext/include/registries/ami_certificate_service_message_registry.hpp"
+#endif
+
+#ifdef ONETREE_ACD
+// NOLINTNEXTLINE(misc-include-cleaner)
+#include "ext/include/registries/acd_service_message_registry.hpp"
+#endif

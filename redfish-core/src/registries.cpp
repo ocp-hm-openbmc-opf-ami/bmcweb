@@ -38,6 +38,48 @@ auto getRegistryFromPrefix(const std::string& registryName)
         return std::ref(it->second);
     }
 
+    std::string_view lookup = registryName;
+    if (lookup.ends_with('/'))
+    {
+        lookup.remove_suffix(1);
+    }
+    if (lookup.ends_with(".json"))
+    {
+        lookup.remove_suffix(5);
+    }
+
+    // Accept canonical and legacy versioned forms in addition to raw prefix:
+    // 1) Prefix.Major.Minor.Patch
+    // 2) Prefix.MajorMinor.Patch (legacy)
+    // 3) PrefixMajor.Minor.Patch (legacy)
+    for (auto& [prefix, entry] : registries)
+    {
+        const Header& header = entry.header;
+        const std::string canonical =
+            std::format("{}.{}.{}.{}", prefix, header.versionMajor,
+                        header.versionMinor, header.versionPatch);
+        if (lookup == canonical)
+        {
+            return std::ref(entry);
+        }
+
+        const std::string dottedLegacy =
+            std::format("{}.{}{}.{}", prefix, header.versionMajor,
+                        header.versionMinor, header.versionPatch);
+        if (lookup == dottedLegacy)
+        {
+            return std::ref(entry);
+        }
+
+        const std::string compactLegacy =
+            std::format("{}{}.{}.{}", prefix, header.versionMajor,
+                        header.versionMinor, header.versionPatch);
+        if (lookup == compactLegacy)
+        {
+            return std::ref(entry);
+        }
+    }
+
     return std::nullopt;
 }
 
