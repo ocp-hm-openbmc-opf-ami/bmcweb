@@ -52,6 +52,7 @@ string_options = [
     'mutual-tls-common-name-parsing-default',
     'redfish-manager-uri-name',
     'redfish-system-uri-name',
+    'vendor-name',
 ]
 
 int_options = ['http-body-limit', 'image-payload-limit', 'local-media-upload-limit','update_timeout']
