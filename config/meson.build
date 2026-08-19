@@ -55,6 +55,7 @@ string_options = [
     'redfish-system-uri-name',
     'redfish-fabric-uri-name',
     'redfish-eventlog-location',
+    'vendor-name',
 ]
 
 int_options = ['http-body-limit', 'image-payload-limit', 'local-media-upload-limit','update_timeout', 'watchdog-timeout-seconds']

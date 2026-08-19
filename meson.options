@@ -655,3 +655,10 @@ option(
                     parameters such as only are not controlled by this option.''',
 )
 
+# BMC_VENDOR
+option(
+    'vendor-name',
+    type: 'string',
+    value: 'Ami',
+    description: '''This Feature shows the vendor name for the Bmc.''',
+)
