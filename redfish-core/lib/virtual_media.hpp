@@ -1076,28 +1076,44 @@ inline void doMountVmLegacy(
         doListenForCompletion(name, objectPath, action, true, asyncResp,
                               std::move(userNameCopy), systemName);
 
-    // Open pipe
-    std::shared_ptr<CredentialsPipe> secretPipe =
-        std::make_shared<CredentialsPipe>(
+    int fd = -1;
+    dbus::utility::DbusVariantType unixFd = -1;
+    std::shared_ptr<CredentialsPipe> secretPipe;
+    if (!userName.empty() || !password.empty())
+    {
+        // Payload must contain data + NULL delimiters
+        constexpr const size_t secretLimit = 1024;
+        if (userName.size() + password.size() + 2 > secretLimit)
+        {
+            BMCWEB_LOG_ERROR("Credentials too long to handle");
+            messages::unrecognizedRequestBody(asyncResp->res);
+            return;
+        }
+
+        secretPipe = std::make_shared<CredentialsPipe>(
             crow::connections::systemBus->get_io_context());
-    int fd = secretPipe->releaseFd();
+        fd = secretPipe->releaseFd();
 
-    // Pass secret over pipe
-    secretPipe->asyncWrite(
-        std::move(userName), std::move(password),
-        [asyncResp,
-         secretPipe](const boost::system::error_code& ec, std::size_t) {
-            if (ec)
-            {
-                BMCWEB_LOG_ERROR("Failed to pass secret: {}", ec);
-                messages::internalError(asyncResp->res);
-            }
-        });
+        secretPipe->asyncWrite(
+            std::move(userName), std::move(password),
+            [asyncResp,
+             secretPipe](const boost::system::error_code& ec, std::size_t) {
+                if (ec)
+                {
+                    BMCWEB_LOG_ERROR("Failed to pass secret: {}", ec);
+                    messages::internalError(asyncResp->res);
+                }
+            });
+    }
 
-    sdbusplus::message::unix_fd unixFd(fd);
+    if (imageUrl.find("nfs://") != 0)
+    {
+        unixFd = dbus::utility::DbusVariantType(
+            std::in_place_type<sdbusplus::message::unix_fd>, fd);
+    }
 
     crow::connections::systemBus->async_method_call(
-        [asyncResp, name, action, wrapper, objectPath, sessionId,
+        [asyncResp, secretPipe, name, action, wrapper, objectPath, sessionId,
          systemName](const boost::system::error_code& ec, bool success) {
             if (ec)
             {
