@@ -79,9 +79,9 @@ enum class operationType
 };
 
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
-static std::deque<std::shared_ptr<struct TaskData>> tasks;
-static std::unique_ptr<sdbusplus::bus::match_t> hostShutdownMatch;
-static size_t lastTask = 1;
+inline std::deque<std::shared_ptr<struct TaskData>> tasks;
+inline std::unique_ptr<sdbusplus::bus::match_t> hostShutdownMatch;
+inline size_t lastTask = 1;
 constexpr bool completed = true;
 
 struct Payload
