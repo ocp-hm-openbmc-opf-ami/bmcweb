@@ -522,9 +522,12 @@ inline void handleDecoratorAssetProperties(
     asyncResp->res.jsonValue["Assembly"]["@odata.id"] =
         boost::urls::format("/redfish/v1/Chassis/{}/Assembly", chassisId);
 
+#ifdef ONETREE_NIC
+
     asyncResp->res.jsonValue["NetworkAdapters"]["@odata.id"] =
         boost::urls::format("/redfish/v1/Chassis/{}/NetworkAdapters",
                             chassisId);
+#endif
 
 // Power
 #ifdef ONETREE_AMD_CHALUPA

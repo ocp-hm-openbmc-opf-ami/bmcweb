@@ -36,7 +36,6 @@
 #include "metadata.hpp"
 #include "metric_report.hpp"
 #include "metric_report_definition.hpp"
-#include "network_adapter.hpp"
 #include "network_protocol.hpp"
 #include "node-manager/domains_collection.hpp"
 #include "node-manager/node_manager.hpp"
@@ -258,7 +257,8 @@ RedfishService::RedfishService(App& app)
     requestRoutesChassis(app);
     requestRoutesChassisResetAction(app);
     requestRoutesChassisResetActionInfo(app);
-    requestRoutesChassisNetworkAdapter(app);
+    requestRoutesChassisDrive(app);
+    requestRoutesChassisDriveName(app);
 #if (!defined(ONETREE_RM))
     requestRoutesUpdateService(app);
 #endif
