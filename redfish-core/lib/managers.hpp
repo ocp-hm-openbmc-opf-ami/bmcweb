@@ -1186,18 +1186,17 @@ inline void handleManagerGet(
     asyncResp->res.jsonValue["NetworkProtocol"]["@odata.id"] =
         boost::urls::format("/redfish/v1/Managers/{}/NetworkProtocol",
                             managerId);
+#if (!defined(ONETREE_RM)) && (!defined(ONETREE_PSM))
+    asyncResp->res.jsonValue["SerialInterfaces"]["@odata.id"] =
+        boost::urls::format("/redfish/v1/Managers/{}/SerialInterfaces",
+                            BMCWEB_REDFISH_MANAGER_URI_NAME);
+#endif
     asyncResp->res.jsonValue["EthernetInterfaces"]["@odata.id"] =
         boost::urls::format("/redfish/v1/Managers/{}/EthernetInterfaces",
                             managerId);
 
     manager_utils::getServiceIdentification(asyncResp, false);
 
-    if constexpr (BMCWEB_VM_NBDPROXY)
-    {
-        asyncResp->res.jsonValue["VirtualMedia"]["@odata.id"] =
-            boost::urls::format("/redfish/v1/Managers/{}/VirtualMedia",
-                                managerId);
-    }
 #if (!defined(ONETREE_RM))
     // default oem data
     nlohmann::json& oem = asyncResp->res.jsonValue["Oem"];
@@ -1226,12 +1225,17 @@ inline void handleManagerGet(
     // ResetToDefaults (Factory Reset) has values like
     // PreserveNetworkAndUsers and PreserveNetwork that aren't supported
     // on OpenBMC
+#if (!defined(ONETREE_RM)) && (!defined(ONETREE_PSM))
     nlohmann::json& resetToDefaults =
         asyncResp->res.jsonValue["Actions"]["#Manager.ResetToDefaults"];
     resetToDefaults["target"] = boost::urls::format(
         "/redfish/v1/Managers/{}/Actions/Manager.ResetToDefaults", managerId);
     resetToDefaults["ResetType@Redfish.AllowableValues"] =
         nlohmann::json::array_t({"ResetAll"});
+    resetToDefaults["@Redfish.ActionInfo"] =
+        boost::urls::format("/redfish/v1/Managers/{}/ResetToDefaultsActionInfo",
+                            managerId);
+#endif
 
 #ifndef ONETREE_PSM
 

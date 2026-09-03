@@ -1653,6 +1653,7 @@ inline void getDumpServiceInfo(
     }
     else if (dumpType == "SEL")
     {
+        serviceId = "SEL";
         dumpPath =
             boost::urls::format("/redfish/v1/Managers/{}/LogServices/SEL",
                                 BMCWEB_REDFISH_MANAGER_URI_NAME);

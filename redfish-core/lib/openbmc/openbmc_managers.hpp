@@ -70,8 +70,7 @@ inline void asyncPopulatePid(
                 messages::internalError(asyncResp->res);
                 return;
             }
-            nlohmann::json& configRoot =
-                asyncResp->res.jsonValue["Oem"]["OpenBmc"]["Fan"];
+            nlohmann::json& configRoot = asyncResp->res.jsonValue["Fan"];
             nlohmann::json& fans = configRoot["FanControllers"];
             fans["@odata.type"] =
                 json_util::odataType("OpenBMCManager", "FanControllers");
@@ -220,10 +219,9 @@ inline void asyncPopulatePid(
                                                     1);
                                             if (chassisName != "Cpld")
                                             {
-                                                asyncResp->res.jsonValue
-                                                    ["Oem"]["OpenBmc"]["Fan"]
-                                                    ["FanZones"][name]
-                                                    ["Chassis"]["@odata.id"] =
+                                                asyncResp->res.jsonValue["Fan"]
+                                                    ["FanZones"][name]["Chassis"]
+                                                    ["@odata.id"] =
                                                     boost::urls::format(
                                                         "/redfish/v1/Chassis/{}",
                                                         chassisName);

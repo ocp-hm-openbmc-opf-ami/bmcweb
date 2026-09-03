@@ -166,7 +166,7 @@ inline void dimmPropToHex(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
     {
         return;
     }
-    asyncResp->res.jsonValue[jsonPtr][key] = std::format("{:#04X}", *value);
+    asyncResp->res.jsonValue[jsonPtr][key] = std::format("{:#06X}", *value);
 }
 
 inline void getPersistentMemoryProperties(
@@ -622,12 +622,12 @@ inline void assembleDimmProperties(
         asyncResp->res.jsonValue[jsonPtr]["MemoryLocation"]["Socket"] = *socket;
     }
 
-    if (sparePartNumber != nullptr)
+    if (sparePartNumber != nullptr && !sparePartNumber->empty())
     {
         asyncResp->res.jsonValue[jsonPtr]["SparePartNumber"] = *sparePartNumber;
     }
 
-    if (model != nullptr)
+    if (model != nullptr && !model->empty())
     {
         asyncResp->res.jsonValue[jsonPtr]["Model"] = *model;
     }
