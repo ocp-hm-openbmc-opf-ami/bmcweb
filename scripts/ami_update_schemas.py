@@ -160,7 +160,7 @@ def collect_oem_schemas(oem_dirs):
     return all_versions
 
 
-def write_version_map_hpp(schema_map, outfile):
+def write_version_map_hpp(schema_map, outfile, tag):
     ordered = OrderedDict(sorted(schema_map.items()))
     with open(outfile, "w") as f:
         f.write(
@@ -173,6 +173,7 @@ def write_version_map_hpp(schema_map, outfile):
             " * for Redfish DMTF defined schemas.\n"
             " * DO NOT modify this file outside of running the\n"
             " * ami_update_schemas.py script.\n"
+            f" * DMTF Tag Version: {tag}\n"
             " ***************************************************************/\n"
             "// clang-format off\n"
             "#include <array>\n"
@@ -184,10 +185,6 @@ def write_version_map_hpp(schema_map, outfile):
             "namespace schema\n"
             "{\n"
             "\n"
-            "// Map of schema name to its latest version string.\n"
-            "// e.g. {\"Chassis\", \"v1_26_0\"} means the @odata.type would be\n"
-            "// \"#Chassis.v1_26_0.Chassis\"\n"
-            "// constexpr array of pairs avoids heap allocation overhead of unordered_map\n"
             f"constexpr std::array<std::pair<std::string_view, std::string_view>, {len(ordered)}>\n"
             "    schemaVersions{{\n"
         )
@@ -314,33 +311,68 @@ def main():
         args.update_aggregation,
     ])
 
-    needs_clone = run_all or args.update_schemas or args.update_version_map
+    # Only clone the DMTF repo (which needs --tag) when schemas are actually
+    # being fetched. --update-version-map on its own reuses the DMTF CSDL
+    # files already checked out under schema_path.
+    needs_clone = run_all or args.update_schemas
 
     dmtf_versions = {}
+    dmtf_tag_for_header = None
     if needs_clone:
+        dmtf_tag_for_header = args.tag
         with tempfile.TemporaryDirectory() as repo_dir:
             print(f"Cloning {args.repo_url} at tag {args.tag} ...")
-            subprocess.run(
-                [
-                    "git",
-                    "clone",
-                    "--depth=1",
-                    "--branch",
-                    args.tag,
-                    args.repo_url,
-                    repo_dir,
-                ],
-                check=True,
-            )
+            try:
+                subprocess.run(
+                    [
+                        "git",
+                        "clone",
+                        "--depth=1",
+                        "--branch",
+                        args.tag,
+                        args.repo_url,
+                        repo_dir,
+                    ],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+            except subprocess.CalledProcessError as exc:
+                sys.exit(
+                    f"Error: failed to clone {args.repo_url} at tag "
+                    f"'{args.tag}'. Verify the tag exists "
+                    f"(e.g. https://github.com/DMTF/Redfish-Publications/"
+                    f"tags) and try again.\n{exc.stderr.strip()}"
+                )
 
             if run_all or args.update_schemas:
-                fetch_and_install_dmtf_schemas(repo_dir)
+                try:
+                    fetch_and_install_dmtf_schemas(repo_dir)
+                except OSError as exc:
+                    sys.exit(
+                        f"Error: failed to install DMTF schemas from tag "
+                        f"'{args.tag}'. The cloned repo layout may not "
+                        f"match what this script expects.\n{exc}"
+                    )
 
             if run_all or args.update_version_map:
                 csdl_dir = os.path.join(repo_dir, "csdl")
                 if os.path.isdir(csdl_dir):
                     dmtf_versions = extract_latest_versions_from_csdl(csdl_dir)
                     print(f"Found {len(dmtf_versions)} DMTF schemas.")
+    elif args.update_version_map:
+        if os.path.isdir(schema_path):
+            dmtf_versions = extract_latest_versions_from_csdl(schema_path)
+            dmtf_tag_for_header = args.tag
+            print(
+                f"Found {len(dmtf_versions)} DMTF schemas "
+                f"(from local checkout, tag {args.tag})."
+            )
+        else:
+            sys.exit(
+                f"Error: local schema dir not found: {schema_path}. "
+                "Run --update-schemas first (or run without flags)."
+            )
 
     if run_all or args.update_version_map:
         oem_versions = collect_oem_schemas(args.oem_dirs)
@@ -350,15 +382,30 @@ def main():
         merged.update(dmtf_versions)
         merged.update(oem_versions)
         print(f"Total unique schemas: {len(merged)}")
-        write_version_map_hpp(merged, args.version_map_output)
+        try:
+            write_version_map_hpp(
+                merged,
+                args.version_map_output,
+                dmtf_tag_for_header or args.tag,
+            )
+        except OSError as exc:
+            sys.exit(
+                f"Error: failed to write {args.version_map_output}: {exc}"
+            )
 
     if run_all or args.update_enums:
         print("Generating schema enums...")
-        generate_schema_enums.main()
+        try:
+            generate_schema_enums.main()
+        except Exception as exc:
+            sys.exit(f"Error: failed to generate schema enums: {exc}")
 
     if run_all or args.update_aggregation:
         print("Generating top collections...")
-        generate_top_collections()
+        try:
+            generate_top_collections()
+        except Exception as exc:
+            sys.exit(f"Error: failed to generate aggregation_utils.hpp: {exc}")
 
     print("Done.")
 
