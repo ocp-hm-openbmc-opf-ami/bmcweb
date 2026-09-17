@@ -30,41 +30,52 @@ static TestEvent createTestEvent()
 
 TEST(EventServiceManager, submitTestEVent)
 {
-    boost::urls::url url;
-    EventServiceManager& evt = EventServiceManager::getInstance();
+    try
     {
-        TestEvent testEvent;
-        EXPECT_TRUE(evt.sendTestEventLog(testEvent));
+        boost::urls::url url;
+        EventServiceManager& evt = EventServiceManager::getInstance();
+        {
+            TestEvent testEvent;
+            EXPECT_TRUE(evt.sendTestEventLog(testEvent));
+        }
+        {
+            TestEvent testEvent;
+            testEvent.eventGroupId = 1;
+            testEvent.eventTimestamp = "2021-01-01T00:00:00Z";
+            testEvent.message = "Custom Message";
+            testEvent.messageArgs =
+                std::vector<std::string>{"GPU_SXM_1", "Restart Recommended"};
+            testEvent.messageId = "Base.1.13.ResetRecommended";
+            testEvent.originOfCondition = "/redfish/v1/Chassis/GPU_SXM_1";
+            testEvent.resolution =
+                "Reset the GPU at the next service window since the ECC errors are contained";
+            testEvent.severity = "Informational";
+            EXPECT_TRUE(evt.sendTestEventLog(testEvent));
+        }
+        {
+            TestEvent testEvent = createTestEvent();
+
+            bool result = evt.sendTestEventLog(testEvent);
+
+            EXPECT_TRUE(result);
+            EXPECT_THAT(testEvent.eventGroupId, Optional(1));
+            EXPECT_THAT(testEvent.eventTimestamp, Optional(StrEq("2021-01")));
+            EXPECT_THAT(testEvent.message, Optional(StrEq("Test Message")));
+            EXPECT_THAT(testEvent.messageId, Optional(StrEq("Dummy message ID")));
+            EXPECT_THAT(testEvent.originOfCondition,
+                        Optional(StrEq("/redfish/v1/Chassis/GPU_SXM_1")));
+            EXPECT_THAT(testEvent.resolution, Optional(StrEq("custom resolution")));
+            EXPECT_THAT(testEvent.severity, Optional(StrEq("whatever")));
+        }
     }
+    catch (const std::exception& e)
     {
-        TestEvent testEvent;
-        testEvent.eventGroupId = 1;
-        testEvent.eventTimestamp = "2021-01-01T00:00:00Z";
-        testEvent.message = "Custom Message";
-        testEvent.messageArgs =
-            std::vector<std::string>{"GPU_SXM_1", "Restart Recommended"};
-        testEvent.messageId = "Base.1.13.ResetRecommended";
-        testEvent.originOfCondition = "/redfish/v1/Chassis/GPU_SXM_1";
-        testEvent.resolution =
-            "Reset the GPU at the next service window since the ECC errors are contained";
-        testEvent.severity = "Informational";
-        EXPECT_TRUE(evt.sendTestEventLog(testEvent));
-    }
-    {
-        TestEvent testEvent = createTestEvent();
-
-        bool result = evt.sendTestEventLog(testEvent);
-
-        EXPECT_TRUE(result);
-
-        EXPECT_THAT(testEvent.eventGroupId, Optional(1));
-        EXPECT_THAT(testEvent.eventTimestamp, Optional(StrEq("2021-01")));
-        EXPECT_THAT(testEvent.message, Optional(StrEq("Test Message")));
-        EXPECT_THAT(testEvent.messageId, Optional(StrEq("Dummy message ID")));
-        EXPECT_THAT(testEvent.originOfCondition,
-                    Optional(StrEq("/redfish/v1/Chassis/GPU_SXM_1")));
-        EXPECT_THAT(testEvent.resolution, Optional(StrEq("custom resolution")));
-        EXPECT_THAT(testEvent.severity, Optional(StrEq("whatever")));
+        std::string_view msg = e.what();
+        if (msg.find("cannot locate zone") != std::string_view::npos)
+        {
+            GTEST_SKIP() << "Timezone database not available: " << msg;
+        }
+        throw;
     }
 }
 } // namespace redfish

@@ -38,6 +38,7 @@ using ::testing::NotNull;
 
 namespace
 {
+
 class OSSLX509
 {
     X509* ptr = X509_new();

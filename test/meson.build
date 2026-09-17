@@ -48,13 +48,9 @@ srcfiles_unittest = files(
     'redfish-core/include/utils/stl_utils_test.cpp',
     'redfish-core/include/utils/time_utils_test.cpp',
     'redfish-core/lib/chassis_test.cpp',
-    'redfish-core/lib/log_services_dump_test.cpp',
     'redfish-core/lib/manager_diagnostic_data_test.cpp',
-    'redfish-core/lib/metadata_test.cpp',
     'redfish-core/lib/power_subsystem_test.cpp',
     'redfish-core/lib/service_root_test.cpp',
-    'redfish-core/lib/system_test.cpp',
-    'redfish-core/lib/systems_logservices_postcode.cpp',
     'redfish-core/lib/thermal_subsystem_test.cpp',
     'redfish-core/lib/update_service_test.cpp',
 ) + test_sources
@@ -89,4 +85,58 @@ if (get_option('tests').allowed())
         )
         test(fs.stem(test_src), test_bin, protocol: 'gtest')
     endforeach
+
+    boot_order_test_bin = executable(
+        'boot_order_config_test',
+        'BootOrderConfig/boot_order_config_test.cpp',
+        link_with: bmcweblib,
+        include_directories: [incdir, include_directories('..')],
+        install_dir: bindir,
+        dependencies: bmcweb_dependencies + [gtestdep],
+    )
+    test('boot_order_config_test', boot_order_test_bin, protocol: 'gtest')
+
+    system_test_bin = executable(
+        'system_test',
+        'redfish-core/lib/system_test.cpp',
+        link_with: bmcweblib,
+        include_directories: [incdir, include_directories('..')],
+        install_dir: bindir,
+        dependencies: bmcweb_dependencies + [gtestdep],
+    )
+    test('system_test', system_test_bin, protocol: 'gtest')
+
+    log_services_dump_test_bin = executable(
+        'log_services_dump_test',
+        'redfish-core/lib/log_services_dump_test.cpp',
+        link_with: bmcweblib,
+        include_directories: [incdir, include_directories('..')],
+        install_dir: bindir,
+        dependencies: bmcweb_dependencies + [gtestdep],
+    )
+    test('log_services_dump_test', log_services_dump_test_bin, protocol: 'gtest')
+
+    metadata_test_bin = executable(
+        'metadata_test',
+        'redfish-core/lib/metadata_test.cpp',
+        link_with: bmcweblib,
+        include_directories: [incdir, include_directories('..')],
+        install_dir: bindir,
+        dependencies: bmcweb_dependencies + [gtestdep],
+    )
+    test('metadata_test', metadata_test_bin, protocol: 'gtest')
+
+    systems_logservices_postcode_test_bin = executable(
+        'systems_logservices_postcode',
+        'redfish-core/lib/systems_logservices_postcode.cpp',
+        link_with: bmcweblib,
+        include_directories: [incdir, include_directories('..')],
+        install_dir: bindir,
+        dependencies: bmcweb_dependencies + [gtestdep],
+    )
+    test(
+        'systems_logservices_postcode',
+        systems_logservices_postcode_test_bin,
+        protocol: 'gtest',
+    )
 endif

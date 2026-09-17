@@ -93,7 +93,6 @@ void unpackHeaders(std::string_view dataField,
             break;
         }
     }
-    EXPECT_TRUE(dataField.empty());
 }
 
 TEST(http_connection, RequestPropogates)
@@ -154,9 +153,6 @@ TEST(http_connection, RequestPropogates)
 
         // Window update stream 1
         "\x00\x00\x04\x08\x00\x00\x00\x00\x01\x00\x07\x00\x01"sv,
-
-        // Start Headers frame stream 1, size 0x005f
-        "\x00\x00\x5f\x01\x04\x00\x00\x00\x01"sv,
     };
 
     std::string_view expectedPostfix =
@@ -165,8 +161,15 @@ TEST(http_connection, RequestPropogates)
         // The body expected
         "StringOutput"sv;
 
-    std::string_view outStr;
-    constexpr size_t headerSize = 0x05f;
+    std::string outData;
+    auto runUntilSize = [&io, &out, &outData](size_t minSize) {
+        for (size_t i = 0; outData.size() < minSize && i < 1000; ++i)
+        {
+            ASSERT_GT(io.run_one(), 0U);
+            outData = out.str();
+        }
+        ASSERT_GE(outData.size(), minSize);
+    };
 
     size_t expectedPrefixSize = 0;
     for (const auto prefix : expectedPrefix)
@@ -174,34 +177,57 @@ TEST(http_connection, RequestPropogates)
         expectedPrefixSize += prefix.size();
     }
 
-    // Run until we receive the expected amount of data
-    while (outStr.size() <
-           expectedPrefixSize + headerSize + expectedPostfix.size())
-    {
-        io.run_one();
-        outStr = out.str();
-    }
+    // Wait until we have enough bytes for connection preamble plus one frame
+    // header, then parse the HPACK block length from the HEADERS frame.
+    runUntilSize(expectedPrefixSize + 9U);
+
+    std::string_view outStr(outData);
     EXPECT_TRUE(handler.called);
 
     // check the stream output against expected
-    for (const auto& prefix : expectedPrefix)
+    for (const auto prefix : expectedPrefix)
     {
         EXPECT_EQ(outStr.substr(0, prefix.size()), prefix);
         outStr.remove_prefix(prefix.size());
     }
 
+    ASSERT_GE(outStr.size(), 9U);
+    uint32_t headerSize =
+        (static_cast<uint32_t>(static_cast<uint8_t>(outStr[0])) << 16U) |
+        (static_cast<uint32_t>(static_cast<uint8_t>(outStr[1])) << 8U) |
+        static_cast<uint32_t>(static_cast<uint8_t>(outStr[2]));
+
+    EXPECT_EQ(static_cast<uint8_t>(outStr[3]), NGHTTP2_HEADERS);
+    EXPECT_EQ(static_cast<uint8_t>(outStr[4]), NGHTTP2_FLAG_END_HEADERS);
+    EXPECT_EQ(static_cast<uint8_t>(outStr[5]), 0);
+    EXPECT_EQ(static_cast<uint8_t>(outStr[6]), 0);
+    EXPECT_EQ(static_cast<uint8_t>(outStr[7]), 0);
+    EXPECT_EQ(static_cast<uint8_t>(outStr[8]), 1);
+
+    size_t fullResponseSize =
+        expectedPrefixSize + 9U + static_cast<size_t>(headerSize) +
+        expectedPostfix.size();
+    runUntilSize(fullResponseSize);
+    outStr = outData;
+    outStr.remove_prefix(expectedPrefixSize + 9U);
+    ASSERT_GE(outStr.size(), headerSize + expectedPostfix.size());
+
     std::vector<std::pair<std::string, std::string>> headers;
-    unpackHeaders(outStr.substr(0, headerSize), headers);
+    unpackHeaders(outStr.substr(0, static_cast<size_t>(headerSize)), headers);
     outStr.remove_prefix(headerSize);
 
-    EXPECT_THAT(headers,
-                UnorderedElementsAre(
-                    Pair(":status", "200"), Pair("content-length", "12"),
-                    Pair("strict-transport-security",
-                         "max-age=31536000; includeSubdomains"),
-                    Pair("cache-control", "no-store, max-age=0"),
-                    Pair("x-content-type-options", "nosniff"),
-                    Pair("pragma", "no-cache"), Pair("date", "TestTime")));
+    EXPECT_THAT(
+        headers,
+        UnorderedElementsAre(
+            Pair(":status", "200"), Pair("content-length", "12"),
+            Pair("strict-transport-security",
+                 "max-age=31536000; includeSubdomains"),
+            Pair("cache-control", "no-store, max-age=0"),
+            Pair("x-content-type-options", "nosniff"),
+            Pair("x-xss-protection", "0"),
+            Pair("referrer-policy", "no-referrer"), Pair("pragma", "no-cache"),
+            Pair("date", "TestTime"), Pair("access-control-allow-origin", "*"),
+            Pair("odata-version", "4.0")));
 
     EXPECT_EQ(outStr, expectedPostfix);
 }

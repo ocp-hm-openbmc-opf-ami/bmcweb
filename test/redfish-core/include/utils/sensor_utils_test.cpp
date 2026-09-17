@@ -6,7 +6,10 @@
 #include "generated/enums/resource.hpp"
 #include "generated/enums/sensor.hpp"
 #include "generated/enums/thermal.hpp"
+// clang-format off
+#include <boost/algorithm/string/find.hpp>
 #include "utils/sensor_utils.hpp"
+// clang-format on
 
 #include <cmath>
 #include <functional>

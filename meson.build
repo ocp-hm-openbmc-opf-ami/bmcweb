@@ -203,8 +203,48 @@ add_project_arguments(
 bmcweb_dependencies = [
     cxx.find_library('pam'),
     cxx.find_library('atomic'),
-    cxx.find_library('snmp'),
 ]
+
+if (get_option('tests').enabled())
+    add_project_arguments('-Wno-error=unused-parameter', language: 'cpp')
+    add_project_arguments('-Wno-error=sign-conversion', language: 'cpp')
+    sdbusplus = subproject(
+        'sdbusplus',
+        default_options: [
+            'warning_level=0',
+            'werror=false',
+            'cpp_rtti=true',
+        ],
+    ).get_variable('sdbusplus_dep')
+    meson.override_dependency('sdbusplus', sdbusplus)
+    phosphor_dbus_interfaces_dep = subproject(
+        'phosphor-dbus-interfaces',
+        required: true,
+        default_options: [
+            'warning_level=0',
+            'werror=false',
+            'cpp_rtti=true',
+        ],
+    ).get_variable('phosphor_dbus_interfaces_dep')
+    phosphor_logging_dep = subproject(
+        'phosphor-logging',
+    ).get_variable('phosphor_logging_dep')
+    snmp_proj = subproject(
+        'phosphor-snmp',
+        required: true,
+        default_options: [
+            'warning_level=0',
+            'werror=false',
+            'tests=disabled',
+            'cpp_rtti=true',
+        ],
+    )
+    snmp = snmp_proj.get_variable('phosphor_snmp_dep')
+    snmp = snmp.as_system('system')
+else
+    snmp = cxx.find_library('snmp')
+endif
+bmcweb_dependencies += snmp
 
 openssl = dependency(
     'openssl',
@@ -235,7 +275,14 @@ if not nghttp2.found()
 endif
 bmcweb_dependencies += nghttp2
 
-sdbusplus = dependency('sdbusplus')
+if not get_option('tests').enabled()
+    sdbusplus = dependency('sdbusplus', required: false, include_type: 'system')
+    if not sdbusplus.found()
+        sdbusplus_proj = subproject('sdbusplus', required: true)
+        sdbusplus = sdbusplus_proj.get_variable('sdbusplus_dep')
+        sdbusplus = sdbusplus.as_system('system')
+    endif
+endif
 bmcweb_dependencies += sdbusplus
 
 cli11 = dependency('CLI11', include_type: 'system')
@@ -275,7 +322,7 @@ boost = dependency(
     include_type: 'system',
 )
 
-if boost.found()
+if boost.found() and not get_option('tests').enabled()
     bmcweb_dependencies += [boost]
 else
     cmake = import('cmake')
@@ -383,8 +430,8 @@ if grep_prog.found()
         'ONETREE_NVIDIASIPACK': ['ext/cper/src/cper.cpp', 'ext/src/reset.cpp', 'ext/src/erot_dump.cpp', 'ext/src/auxreset.cpp', 'ext/src/dot.cpp', 'ext/src/spdm.cpp', 'ext/src/sbmr.cpp', 'ext/src/nvidia_header.cpp'],
         'ONETREE_GPGPU': ['ext/src/gpgpu.cpp'],
         'ONETREE_ARM_SBMR': ['ext/src/arm_redfish.cpp'],
-	'ONETREE_RPC': ['ext/src/rackpowercontroller.cpp'],
-    'ONETREE_CXL_MGMT': ['ext/src/cxl.cpp'],
+        'ONETREE_RPC': ['ext/src/rackpowercontroller.cpp'],
+        'ONETREE_CXL_MGMT': ['ext/src/cxl.cpp'],
     }
 
     foreach define, sources : onetree_sources
