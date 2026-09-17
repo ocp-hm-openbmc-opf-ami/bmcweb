@@ -842,7 +842,7 @@ class Connection :
                     redfish::messages::actionParameterValueError(res, name,
                                                                  "X-File-Name");
                     res.result(boost::beast::http::status::bad_request);
-                    completeResponseFields(accept, res);
+                    completeResponseFields(accept, acceptEncoding, res);
                     res.addHeader(boost::beast::http::field::date,
                                   getCachedDateStr());
                     keepAlive = false;
