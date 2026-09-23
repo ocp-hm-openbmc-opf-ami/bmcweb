@@ -145,9 +145,8 @@ inline void handleSystemsLogServicesPostCodesGet(
     {
         return;
     }
-    asyncResp->res.jsonValue["@odata.id"] =
-        boost::urls::format("/redfish/v1/Systems/{}/LogServices/PostCodes",
-                            systemName);
+    asyncResp->res.jsonValue["@odata.id"] = boost::urls::format(
+        "/redfish/v1/Systems/{}/LogServices/PostCodes", systemName);
     asyncResp->res.jsonValue["@odata.type"] =
         json_util::odataType("LogService");
     asyncResp->res.jsonValue["Name"] = "POST Code Log Service";

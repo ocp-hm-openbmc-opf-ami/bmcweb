@@ -219,9 +219,9 @@ inline void asyncPopulatePid(
                                                     1);
                                             if (chassisName != "Cpld")
                                             {
-                                                asyncResp->res.jsonValue["Fan"]
-                                                    ["FanZones"][name]["Chassis"]
-                                                    ["@odata.id"] =
+                                                asyncResp->res.jsonValue
+                                                    ["Fan"]["FanZones"][name]
+                                                    ["Chassis"]["@odata.id"] =
                                                     boost::urls::format(
                                                         "/redfish/v1/Chassis/{}",
                                                         chassisName);

@@ -175,7 +175,8 @@ class ConfigFile
                         // If session persistence is required in the future, use
                         // the type-safe pattern shown below:
                         //   const auto* arr =
-                        //     item.second.get_ptr<const nlohmann::json::array_t*>();
+                        //     item.second.get_ptr<const
+                        //     nlohmann::json::array_t*>();
                         //   if (arr == nullptr) { continue; }
                         //   for (const auto& elem : *arr) { /* restore */ }
                         //

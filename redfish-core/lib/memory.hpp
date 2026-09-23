@@ -1013,10 +1013,11 @@ inline void handleMemoryCollectionGet(
         boost::urls::format("/redfish/v1/Systems/{}/Memory",
                             BMCWEB_REDFISH_SYSTEM_URI_NAME),
         interfaces, "/xyz/openbmc_project/inventory");
-		#if BMCWEB_AMI_REP_MACRO
-		asyncResp->res.jsonValue["Oem"]["AMI"]["MRT"]["@odata.id"] =
-                    boost::urls::format("/redfish/v1/Systems/system/Memory/Oem/Ami/MemoryResilienceTechnology");
-		#endif
+#if BMCWEB_AMI_REP_MACRO
+    asyncResp->res
+        .jsonValue["Oem"]["AMI"]["MRT"]["@odata.id"] = boost::urls::format(
+        "/redfish/v1/Systems/system/Memory/Oem/Ami/MemoryResilienceTechnology");
+#endif
 }
 
 inline void requestRoutesMemory(App& app)

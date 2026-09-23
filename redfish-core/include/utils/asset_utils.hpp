@@ -101,8 +101,8 @@ inline void getAssetInfo(
                 return;
             }
             extractAssetInfo(asyncResp, jsonKeyName, assetList,
-                         includeSparePartNumber, includeManufacturer,
-                         includeAssetName);
+                             includeSparePartNumber, includeManufacturer,
+                             includeAssetName);
         });
 }
 

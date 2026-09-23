@@ -318,8 +318,9 @@ class HTTP2Connection :
         }
         else
         {
-            BMCWEB_LOG_ERROR("Failed to get local endpoint for HTTP/2 request: {}",
-                             addrEc.message());
+            BMCWEB_LOG_ERROR(
+                "Failed to get local endpoint for HTTP/2 request: {}",
+                addrEc.message());
         }
 
         BMCWEB_LOG_DEBUG("Handling {} \"{}\"", logPtr(&thisReq),

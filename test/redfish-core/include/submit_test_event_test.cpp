@@ -61,10 +61,12 @@ TEST(EventServiceManager, submitTestEVent)
             EXPECT_THAT(testEvent.eventGroupId, Optional(1));
             EXPECT_THAT(testEvent.eventTimestamp, Optional(StrEq("2021-01")));
             EXPECT_THAT(testEvent.message, Optional(StrEq("Test Message")));
-            EXPECT_THAT(testEvent.messageId, Optional(StrEq("Dummy message ID")));
+            EXPECT_THAT(testEvent.messageId,
+                        Optional(StrEq("Dummy message ID")));
             EXPECT_THAT(testEvent.originOfCondition,
                         Optional(StrEq("/redfish/v1/Chassis/GPU_SXM_1")));
-            EXPECT_THAT(testEvent.resolution, Optional(StrEq("custom resolution")));
+            EXPECT_THAT(testEvent.resolution,
+                        Optional(StrEq("custom resolution")));
             EXPECT_THAT(testEvent.severity, Optional(StrEq("whatever")));
         }
     }

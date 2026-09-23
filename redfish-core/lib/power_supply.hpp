@@ -301,9 +301,9 @@ inline void getPowerSupplyAsset(
                                 return;
                             }
 
-                            asset_utils::extractAssetInfo(
-                                asyncResp, ""_json_pointer, propertiesList,
-                                true);
+                            asset_utils::extractAssetInfo(asyncResp,
+                                                          ""_json_pointer,
+                                                          propertiesList, true);
 
                             const std::string* buildDate = nullptr;
 
