@@ -187,10 +187,8 @@ inline void buildEnvironmentMetricsResponse(
         json_util::odataType("EnvironmentMetrics");
     asyncResp->res.jsonValue["Name"] = "Environment Metrics";
     asyncResp->res.jsonValue["Description"] =
-        "Power control and management metrics for this chassis.";
-    asyncResp->res.jsonValue["Id"] = "EnvironmentMetrics";
-    asyncResp->res.jsonValue["Description"] =
         "Environment Metrics Information for Chassis";
+    asyncResp->res.jsonValue["Id"] = "EnvironmentMetrics";
     asyncResp->res.jsonValue["@odata.id"] =
         "/redfish/v1/Chassis/" + chassisId + "/EnvironmentMetrics";
 
@@ -626,31 +624,6 @@ inline void handleEnvironmentMetricsHead(
                                                 std::move(respHandler));
 }
 
-inline void doEnvironmentMetricsGet(
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    const std::string& chassisId,
-    const std::optional<std::string>& validChassisPath)
-{
-    if (!validChassisPath)
-    {
-        messages::resourceNotFound(asyncResp->res, "Chassis", chassisId);
-        return;
-    }
-
-    asyncResp->res.addHeader(
-        boost::beast::http::field::link,
-        "</redfish/v1/JsonSchemas/EnvironmentMetrics/EnvironmentMetrics.json>; rel=describedby");
-    asyncResp->res.jsonValue["@odata.type"] =
-        "#EnvironmentMetrics.v1_3_0.EnvironmentMetrics";
-    asyncResp->res.jsonValue["Name"] = "Chassis Environment Metrics";
-    asyncResp->res.jsonValue["Id"] = "EnvironmentMetrics";
-    asyncResp->res.jsonValue["@odata.id"] = boost::urls::format(
-        "/redfish/v1/Chassis/{}/EnvironmentMetrics", chassisId);
-
-    getPowerWatts(asyncResp, *validChassisPath, chassisId);
-    getFanSpeedsPercent(asyncResp, *validChassisPath, chassisId);
-}
-
 inline void handleEnvironmentMetricsGet(
     App& app, const crow::Request& req,
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
@@ -671,6 +644,7 @@ inline void handleEnvironmentMetricsGet(
 
         buildEnvironmentMetricsResponse(asyncResp, chassisId);
         getPowerWatts(asyncResp, *validChassisPath, chassisId);
+        getFanSpeedsPercent(asyncResp, *validChassisPath, chassisId);
     };
 
     redfish::chassis_utils::getValidChassisPath(asyncResp, chassisId,
