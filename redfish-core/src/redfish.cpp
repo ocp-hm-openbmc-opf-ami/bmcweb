@@ -259,7 +259,6 @@ RedfishService::RedfishService(App& app)
 #if (!defined(ONETREE_RM))
     requestRoutesUpdateService(app);
 #endif
-    // requestRoutesStorage(app);
 
     // requestRoutesStorageController(app);
     requestRoutesChassisDrive(app);
@@ -477,7 +476,6 @@ RedfishService::RedfishService(App& app)
     }
 #else
     {
-        requestRoutesStorageCollection(app);
         requestRoutesStorage(app);
     }
 #endif
