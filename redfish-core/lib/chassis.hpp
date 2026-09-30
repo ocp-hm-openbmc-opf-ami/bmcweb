@@ -3,38 +3,58 @@
 // SPDX-FileCopyrightText: Copyright 2018 Intel Corporation
 #pragma once
 
+#include "bmcweb_config.h"
+
 #include "app.hpp"
+#include "async_resp.hpp"
 #include "chassis_header.hpp"
+#include "dbus_singleton.hpp"
 #include "dbus_utility.hpp"
+#include "error_messages.hpp"
 #include "generated/enums/action_info.hpp"
 #include "generated/enums/chassis.hpp"
 #include "generated/enums/resource.hpp"
+#include "http_request.hpp"
 #include "led.hpp"
+#include "logging.hpp"
 #include "query.hpp"
-#include "redfish_util.hpp"
 #include "registries/privilege_registry.hpp"
+#include "utils/asset_utils.hpp"
+#include "utils/chassis_utils.hpp"
 #include "utils/collection.hpp"
 #include "utils/dbus_utils.hpp"
 #include "utils/json_utils.hpp"
 
+#include <asm-generic/errno.h>
+
 #include <boost/algorithm/string/predicate.hpp>
+#include <boost/beast/http/field.hpp>
+#include <boost/beast/http/verb.hpp>
 #include <boost/date_time.hpp>
 #include <boost/system/error_code.hpp>
 #include <boost/url/format.hpp>
+#include <boost/url/url.hpp>
+#include <nlohmann/json.hpp>
 #include <sdbusplus/asio/property.hpp>
-#include <sdbusplus/message.hpp>
+#include <sdbusplus/message/native_types.hpp>
 #include <sdbusplus/unpack_properties.hpp>
 #include <task.hpp>
 #include <utils/sw_utils.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdlib>
+#include <format>
+#include <functional>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <ranges>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace redfish
 {
@@ -152,7 +172,6 @@ inline void getStorageLink(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
  */
 inline void getChassisState(std::shared_ptr<bmcweb::AsyncResp> asyncResp)
 {
-    // crow::connections::systemBus->async_method_call(
     dbus::utility::getProperty<std::string>(
         "xyz.openbmc_project.State.Chassis",
         "/xyz/openbmc_project/state/chassis0",
@@ -190,6 +209,24 @@ inline void getChassisState(std::shared_ptr<bmcweb::AsyncResp> asyncResp)
                     resource::PowerState::Off;
                 asyncResp->res.jsonValue["Status"]["State"] =
                     resource::State::StandbyOffline;
+            }
+            else if (
+                chassisState ==
+                "xyz.openbmc_project.State.Chassis.PowerState.TransitioningToOff")
+            {
+                asyncResp->res.jsonValue["PowerState"] =
+                    resource::PowerState::PoweringOff;
+                asyncResp->res.jsonValue["Status"]["State"] =
+                    resource::State::StandbyOffline;
+            }
+            else if (
+                chassisState ==
+                "xyz.openbmc_project.State.Chassis.PowerState.TransitioningToOn")
+            {
+                asyncResp->res.jsonValue["PowerState"] =
+                    resource::PowerState::PoweringOn;
+                asyncResp->res.jsonValue["Status"]["State"] =
+                    resource::State::Starting;
             }
             asyncResp->res.jsonValue["Status"]["Health"] = resource::Health::OK;
         });
@@ -380,20 +417,17 @@ inline void getChassisConnectivity(
 {
     BMCWEB_LOG_DEBUG("Get chassis connectivity");
 
-    constexpr std::array<std::string_view, 2> interfaces{
-        "xyz.openbmc_project.Inventory.Item.Board",
-        "xyz.openbmc_project.Inventory.Item.Chassis"};
-
     dbus::utility::getAssociatedSubTreePaths(
         chassisPath + "/contained_by",
         sdbusplus::message::object_path("/xyz/openbmc_project/inventory"), 0,
-        interfaces,
+        chassisInterfaces,
         std::bind_front(getChassisContainedBy, asyncResp, chassisId));
 
     dbus::utility::getAssociatedSubTreePaths(
         chassisPath + "/containing",
         sdbusplus::message::object_path("/xyz/openbmc_project/inventory"), 0,
-        interfaces, std::bind_front(getChassisContains, asyncResp, chassisId));
+        chassisInterfaces,
+        std::bind_front(getChassisContains, asyncResp, chassisId));
 }
 
 /**
@@ -453,49 +487,8 @@ inline void handleDecoratorAssetProperties(
     const std::string& chassisId, const std::string& path,
     const dbus::utility::DBusPropertiesMap& propertiesList)
 {
-    const std::string* partNumber = nullptr;
-    const std::string* serialNumber = nullptr;
-    const std::string* manufacturer = nullptr;
-    const std::string* model = nullptr;
-    const std::string* sparePartNumber = nullptr;
-
-    const bool success = sdbusplus::unpackPropertiesNoThrow(
-        dbus_utils::UnpackErrorPrinter(), propertiesList, "PartNumber",
-        partNumber, "SerialNumber", serialNumber, "Manufacturer", manufacturer,
-        "Model", model, "SparePartNumber", sparePartNumber);
-
-    if (!success)
-    {
-        messages::internalError(asyncResp->res);
-        return;
-    }
-
-    if (partNumber != nullptr)
-    {
-        asyncResp->res.jsonValue["PartNumber"] = *partNumber;
-    }
-
-    if (serialNumber != nullptr)
-    {
-        asyncResp->res.jsonValue["SerialNumber"] = *serialNumber;
-    }
-
-    if (manufacturer != nullptr)
-    {
-        asyncResp->res.jsonValue["Manufacturer"] = *manufacturer;
-    }
-
-    if (model != nullptr)
-    {
-        asyncResp->res.jsonValue["Model"] = *model;
-    }
-
-    // SparePartNumber is optional on D-Bus
-    // so skip if it is empty
-    if (sparePartNumber != nullptr && !sparePartNumber->empty())
-    {
-        asyncResp->res.jsonValue["SparePartNumber"] = *sparePartNumber;
-    }
+    asset_utils::extractAssetInfo(asyncResp, ""_json_pointer, propertiesList,
+                                  true);
 
     asyncResp->res.jsonValue["Name"] = chassisId;
     asyncResp->res.jsonValue["Id"] = chassisId;
@@ -525,6 +518,9 @@ inline void handleDecoratorAssetProperties(
             boost::urls::format("/redfish/v1/Chassis/{}/EnvironmentMetrics",
                                 chassisId);
     }
+
+    asyncResp->res.jsonValue["Assembly"]["@odata.id"] =
+        boost::urls::format("/redfish/v1/Chassis/{}/Assembly", chassisId);
 
 #ifdef ONETREE_NIC
 
@@ -562,8 +558,8 @@ inline void handleDecoratorAssetProperties(
 #ifndef ONETREE_PSM
     nlohmann::json::array_t computerSystems;
     nlohmann::json::object_t system;
-    system["@odata.id"] =
-        std::format("/redfish/v1/Systems/{}", BMCWEB_REDFISH_SYSTEM_URI_NAME);
+    system["@odata.id"] = boost::urls::format("/redfish/v1/Systems/{}",
+                                              BMCWEB_REDFISH_SYSTEM_URI_NAME);
     computerSystems.emplace_back(std::move(system));
     asyncResp->res.jsonValue["Links"]["ComputerSystems"] =
         std::move(computerSystems);
@@ -809,6 +805,10 @@ inline void handleChassisGetSubTree(
             "xyz.openbmc_project.Inventory.Decorator.Replaceable";
         const std::string revisionInterface =
             "xyz.openbmc_project.Inventory.Decorator.Revision";
+        const std::string uuidInterface = "xyz.openbmc_project.Common.UUID";
+        const std::string locationCodeInterface =
+            "xyz.openbmc_project.Inventory.Decorator.LocationCode";
+
         for (const auto& interface : interfaces2)
         {
             if (interface == assetTagInterface)
@@ -860,6 +860,14 @@ inline void handleChassisGetSubTree(
                         asyncResp->res.jsonValue["Version"] = property;
                     });
             }
+            else if (interface == uuidInterface)
+            {
+                getChassisUUID(asyncResp, connectionName, path);
+            }
+            else if (interface == locationCodeInterface)
+            {
+                getChassisLocationCode(asyncResp, connectionName, path);
+            }
         }
 
         for (const char* interface : hasIndicatorLed)
@@ -890,18 +898,6 @@ inline void handleChassisGetSubTree(
                 handleChassisProperties(asyncResp, propertiesList);
             });
 #endif
-        for (const auto& interface : interfaces2)
-        {
-            if (interface == "xyz.openbmc_project.Common.UUID")
-            {
-                getChassisUUID(asyncResp, connectionName, path);
-            }
-            else if (interface ==
-                     "xyz.openbmc_project.Inventory.Decorator.LocationCode")
-            {
-                getChassisLocationCode(asyncResp, connectionName, path);
-            }
-        }
 
         return;
     }
@@ -926,12 +922,9 @@ inline void handleChassisGet(
         return;
     }
     asyncResp->res.addHeader("Allow", "GET, PATCH");
-    constexpr std::array<std::string_view, 2> interfaces = {
-        "xyz.openbmc_project.Inventory.Item.Board",
-        "xyz.openbmc_project.Inventory.Item.Chassis"};
 
     dbus::utility::getSubTree(
-        "/xyz/openbmc_project/inventory", 0, interfaces,
+        "/xyz/openbmc_project/inventory", 0, chassisInterfaces,
         std::bind_front(handleChassisGetSubTree, asyncResp, chassisId));
 }
 
@@ -950,15 +943,12 @@ inline void handleChassisPatch(
     {
         return;
     }
-    constexpr std::array<std::string_view, 2> interfaces = {
-        "xyz.openbmc_project.Inventory.Item.Board",
-        "xyz.openbmc_project.Inventory.Item.Chassis"};
-
+    auto reqCopy = std::make_shared<crow::Request>(req.copy());
     dbus::utility::getSubTree(
-        "/xyz/openbmc_project/inventory", 0, interfaces,
-        [asyncResp, param, req,
-         interfaces](const boost::system::error_code& ecs,
-                     const dbus::utility::MapperGetSubTreeResponse& subtrees) {
+        "/xyz/openbmc_project/inventory", 0, chassisInterfaces,
+        [asyncResp, param,
+         reqCopy](const boost::system::error_code& ecs,
+                  const dbus::utility::MapperGetSubTreeResponse& subtrees) {
             handleChassisSubTree(asyncResp, param, ecs, "patch", subtrees);
 
             if (!checkinvalidURIPatch)
@@ -975,7 +965,7 @@ inline void handleChassisPatch(
                 }
 
                 if (!json_util::readJsonPatch(                              //
-                        req, asyncResp->res,                                //
+                        *reqCopy, asyncResp->res,                           //
                         "LocationIndicatorActive", locationIndicatorActive, //
                         "IndicatorLED", indicatorLed,                       //
                         "Id", vId                                           //
@@ -1010,7 +1000,7 @@ inline void handleChassisPatch(
                 const std::string& chassisId = param;
 
                 dbus::utility::getSubTree(
-                    "/xyz/openbmc_project/inventory", 0, interfaces,
+                    "/xyz/openbmc_project/inventory", 0, chassisInterfaces,
                     [asyncResp, chassisId, locationIndicatorActive,
                      indicatorLed](
                         const boost::system::error_code& ec,
@@ -1121,7 +1111,7 @@ inline void handleChassisPostDelete(
         "xyz.openbmc_project.Inventory.Item.Chassis"};
     dbus::utility::getSubTree(
         "/xyz/openbmc_project/inventory", 0, interfaces,
-        [asyncResp, chassisId, req,
+        [asyncResp, chassisId,
          interfaces](const boost::system::error_code& ecs,
                      const dbus::utility::MapperGetSubTreeResponse& subtrees) {
             handleChassisSubTree(asyncResp, chassisId, ecs, "post", subtrees);
@@ -1555,8 +1545,8 @@ inline void handleChassisResetActionInfoPost(
 {
     crow::connections::systemBus->async_method_call(
         [&app, asyncResp, chassisId,
-         req](const boost::system::error_code ec,
-              const std::vector<std::string>& objects) {
+         req = req.copy()](const boost::system::error_code ec,
+                           const std::vector<std::string>& objects) {
             if (ec)
             {
                 messages::internalError(asyncResp->res);

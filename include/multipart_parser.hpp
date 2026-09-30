@@ -9,10 +9,14 @@
 
 #include <boost/beast/http/fields.hpp>
 
+#include <algorithm>
+#include <array>
+#include <cstddef>
 #include <filesystem>
 #include <ranges>
 #include <string>
 #include <string_view>
+#include <vector>
 
 enum class ParserError
 {
@@ -27,6 +31,7 @@ enum class ParserError
     ERROR_HEADER_ENDING,
     ERROR_UNEXPECTED_END_OF_HEADER,
     ERROR_UNEXPECTED_END_OF_INPUT,
+    ERROR_DATA_AFTER_FINAL_BOUNDARY,
     ERROR_OUT_OF_RANGE,
     ERROR_FILE_CREATION,
     ERROR_FILE_WRITE,
@@ -82,17 +87,39 @@ class MultipartParser
         }
     }
 
-    [[nodiscard]] ParserError parse(const crow::Request& req,
-                                    bool enableLargeFileMode = false)
+    // Upstream API: accepts pre-extracted contentType and body.
+    [[nodiscard]] ParserError parse(std::string_view contentType,
+                                    std::string_view body)
     {
-        std::string_view contentType = req.getHeaderValue("content-type");
+        ParserError ret = start(contentType);
+        if (ret != ParserError::PARSER_SUCCESS)
+        {
+            return ret;
+        }
 
+        ret = parsePart(body);
+        if (ret != ParserError::PARSER_SUCCESS)
+        {
+            return ret;
+        }
+        return finish();
+    }
+
+    // Backward-compatible overload for callers that pass a crow::Request.
+    [[nodiscard]] ParserError parse(const crow::Request& req,
+                                    bool enableLargeFileModeIn = false)
+    {
+        enableLargeFileMode = enableLargeFileModeIn;
+        return parse(req.getHeaderValue("content-type"), req.body());
+    }
+
+    [[nodiscard]] ParserError start(std::string_view contentType)
+    {
         const std::string boundaryFormat = "multipart/form-data; boundary=";
         if (!contentType.starts_with(boundaryFormat))
         {
             return ParserError::ERROR_BOUNDARY_FORMAT;
         }
-
         std::string_view ctBoundary = contentType.substr(boundaryFormat.size());
 
         boundary = "\r\n--";
@@ -101,7 +128,11 @@ class MultipartParser
         lookbehind.resize(boundary.size() + 8);
         state = State::START;
 
-        const std::string& buffer = req.body();
+        return ParserError::PARSER_SUCCESS;
+    }
+
+    ParserError parsePart(std::string_view buffer)
+    {
         size_t len = buffer.size();
         char cl = 0;
 
@@ -289,19 +320,45 @@ class MultipartParser
                     break;
                 }
                 case State::END:
+                    switch (index)
+                    {
+                        case 0:
+                            if (c != cr)
+                            {
+                                return ParserError::
+                                    ERROR_DATA_AFTER_FINAL_BOUNDARY;
+                            }
+                            index++;
+                            break;
+                        case 1:
+                            if (c != lf)
+                            {
+                                return ParserError::
+                                    ERROR_DATA_AFTER_FINAL_BOUNDARY;
+                            }
+                            index++;
+                            break;
+                        default:
+                            return ParserError::ERROR_DATA_AFTER_FINAL_BOUNDARY;
+                    }
                     break;
                 default:
                     return ParserError::ERROR_UNEXPECTED_END_OF_INPUT;
             }
         }
 
+        return ParserError::PARSER_SUCCESS;
+    }
+
+    ParserError finish()
+    {
         if (state != State::END)
         {
             return ParserError::ERROR_UNEXPECTED_END_OF_INPUT;
         }
-
         return ParserError::PARSER_SUCCESS;
     }
+
     std::vector<FormPart> mime_fields;
     std::string boundary;
 
@@ -325,8 +382,7 @@ class MultipartParser
         return boundaryIndex[static_cast<unsigned char>(c)];
     }
 
-    void skipNonBoundary(const std::string& buffer, size_t boundaryEnd,
-                         size_t& i)
+    void skipNonBoundary(std::string_view buffer, size_t boundaryEnd, size_t& i)
     {
         // boyer-moore derived algorithm to safely skip non-boundary data
         while (i + boundary.size() <= buffer.length())
@@ -339,7 +395,7 @@ class MultipartParser
         }
     }
 
-    ParserError processPartData(const std::string& buffer, size_t& i, char c)
+    ParserError processPartData(std::string_view buffer, size_t& i, char c)
     {
         size_t prevIndex = index;
 
@@ -494,6 +550,10 @@ class MultipartParser
             // the sequence it could be the beginning of a new sequence
             i--;
         }
+        if (state == State::END)
+        {
+            index = 0;
+        }
         return ParserError::PARSER_SUCCESS;
     }
 
@@ -518,4 +578,5 @@ class MultipartParser
     std::string targetFilePath = "";
     bool currentPartIsFilePath = false;
     bool currentPartIsUploadFile = false;
+    bool enableLargeFileMode = false;
 };

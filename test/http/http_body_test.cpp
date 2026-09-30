@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright OpenBMC Authors
-#include "file_test_utilities.hpp"
+#include "duplicatable_file_handle.hpp"
 #include "http_body.hpp"
 
 #include <boost/beast/core/file_base.hpp>
@@ -62,16 +62,17 @@ TEST(HttpHttpBodyValueType, CopyOperatorString)
     // Move constructor
     HttpBody::value_type value2 = value;
     EXPECT_EQ(value2.encodingType, EncodingType::Raw);
+    EXPECT_EQ(value2.compressionType, CompressionType::Raw);
     EXPECT_EQ(value2.str(), "teststring");
     EXPECT_EQ(value2.payloadSize(), 10);
 }
 
 TEST(HttpHttpBodyValueType, MoveFile)
 {
-    HttpBody::value_type value(EncodingType::Base64);
-    TemporaryFileHandle temporaryFile("teststring");
+    HttpBody::value_type value(EncodingType::Base64, CompressionType::Raw);
+    DuplicatableFileHandle temporaryFile("teststring");
     boost::system::error_code ec;
-    value.open(temporaryFile.stringPath.c_str(), boost::beast::file_mode::read,
+    value.open(temporaryFile.filePath.c_str(), boost::beast::file_mode::read,
                ec);
     ASSERT_FALSE(ec);
     // Move constructor
@@ -80,6 +81,7 @@ TEST(HttpHttpBodyValueType, MoveFile)
     size_t out = value2.file().read(buffer.data(), buffer.size(), ec);
     ASSERT_FALSE(ec);
     EXPECT_EQ(value2.encodingType, EncodingType::Base64);
+    EXPECT_EQ(value2.compressionType, CompressionType::Raw);
 
     EXPECT_THAT(std::span(buffer.data(), out),
                 ElementsAre('t', 'e', 's', 't', 's', 't', 'r', 'i', 'n', 'g'));
@@ -92,10 +94,10 @@ TEST(HttpHttpBodyValueType, MoveFile)
 
 TEST(HttpHttpBodyValueType, MoveOperatorFile)
 {
-    HttpBody::value_type value(EncodingType::Base64);
-    TemporaryFileHandle temporaryFile("teststring");
+    HttpBody::value_type value(EncodingType::Base64, CompressionType::Raw);
+    DuplicatableFileHandle temporaryFile("teststring");
     boost::system::error_code ec;
-    value.open(temporaryFile.stringPath.c_str(), boost::beast::file_mode::read,
+    value.open(temporaryFile.filePath.c_str(), boost::beast::file_mode::read,
                ec);
     ASSERT_FALSE(ec);
     // Move constructor
@@ -104,6 +106,7 @@ TEST(HttpHttpBodyValueType, MoveOperatorFile)
     size_t out = value2.file().read(buffer.data(), buffer.size(), ec);
     ASSERT_FALSE(ec);
     EXPECT_EQ(value2.encodingType, EncodingType::Base64);
+    EXPECT_EQ(value2.compressionType, CompressionType::Raw);
 
     EXPECT_THAT(std::span(buffer.data(), out),
                 ElementsAre('t', 'e', 's', 't', 's', 't', 'r', 'i', 'n', 'g'));
@@ -115,10 +118,10 @@ TEST(HttpHttpBodyValueType, MoveOperatorFile)
 
 TEST(HttpFileBodyValueType, SetFd)
 {
-    HttpBody::value_type value(EncodingType::Base64);
-    TemporaryFileHandle temporaryFile("teststring");
+    HttpBody::value_type value(EncodingType::Base64, CompressionType::Raw);
+    DuplicatableFileHandle temporaryFile("teststring");
     boost::system::error_code ec;
-    FILE* r = fopen(temporaryFile.stringPath.c_str(), "r");
+    FILE* r = fopen(temporaryFile.filePath.c_str(), "r");
     ASSERT_NE(r, nullptr);
     value.setFd(fileno(r), ec);
     ASSERT_FALSE(ec);

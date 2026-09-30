@@ -20,6 +20,32 @@ enum class ProcessorType{
     OEM,
 };
 
+enum class ProcessorArchitecture{
+    Invalid,
+    x86,
+    IA64,
+    ARM,
+    MIPS,
+    Power,
+    RISCV,
+    OEM,
+};
+
+enum class InstructionSet{
+    Invalid,
+    x86,
+    x8664,
+    IA64,
+    ARMA32,
+    ARMA64,
+    MIPS32,
+    MIPS64,
+    PowerISA,
+    RV32,
+    RV64,
+    OEM,
+};
+
 enum class ProcessorMemoryType{
     Invalid,
     Cache,
@@ -34,6 +60,8 @@ enum class ProcessorMemoryType{
     HBM2,
     HBM2E,
     HBM3,
+    HBM3E,
+    HBM4,
     SGRAM,
     GDDR,
     GDDR2,
@@ -42,6 +70,7 @@ enum class ProcessorMemoryType{
     GDDR5,
     GDDR5X,
     GDDR6,
+    GDDR7,
     DDR,
     DDR2,
     DDR3,
@@ -106,6 +135,32 @@ NLOHMANN_JSON_SERIALIZE_ENUM(ProcessorType, {
     {ProcessorType::OEM, "OEM"},
 });
 
+NLOHMANN_JSON_SERIALIZE_ENUM(ProcessorArchitecture, {
+    {ProcessorArchitecture::Invalid, "Invalid"},
+    {ProcessorArchitecture::x86, "x86"},
+    {ProcessorArchitecture::IA64, "IA-64"},
+    {ProcessorArchitecture::ARM, "ARM"},
+    {ProcessorArchitecture::MIPS, "MIPS"},
+    {ProcessorArchitecture::Power, "Power"},
+    {ProcessorArchitecture::RISCV, "RISC-V"},
+    {ProcessorArchitecture::OEM, "OEM"},
+});
+
+NLOHMANN_JSON_SERIALIZE_ENUM(InstructionSet, {
+    {InstructionSet::Invalid, "Invalid"},
+    {InstructionSet::x86, "x86"},
+    {InstructionSet::x8664, "x86-64"},
+    {InstructionSet::IA64, "IA-64"},
+    {InstructionSet::ARMA32, "ARM-A32"},
+    {InstructionSet::ARMA64, "ARM-A64"},
+    {InstructionSet::MIPS32, "MIPS32"},
+    {InstructionSet::MIPS64, "MIPS64"},
+    {InstructionSet::PowerISA, "PowerISA"},
+    {InstructionSet::RV32, "RV32"},
+    {InstructionSet::RV64, "RV64"},
+    {InstructionSet::OEM, "OEM"},
+});
+
 NLOHMANN_JSON_SERIALIZE_ENUM(ProcessorMemoryType, {
     {ProcessorMemoryType::Invalid, "Invalid"},
     {ProcessorMemoryType::Cache, "Cache"},
@@ -120,6 +175,8 @@ NLOHMANN_JSON_SERIALIZE_ENUM(ProcessorMemoryType, {
     {ProcessorMemoryType::HBM2, "HBM2"},
     {ProcessorMemoryType::HBM2E, "HBM2E"},
     {ProcessorMemoryType::HBM3, "HBM3"},
+    {ProcessorMemoryType::HBM3E, "HBM3E"},
+    {ProcessorMemoryType::HBM4, "HBM4"},
     {ProcessorMemoryType::SGRAM, "SGRAM"},
     {ProcessorMemoryType::GDDR, "GDDR"},
     {ProcessorMemoryType::GDDR2, "GDDR2"},
@@ -128,6 +185,7 @@ NLOHMANN_JSON_SERIALIZE_ENUM(ProcessorMemoryType, {
     {ProcessorMemoryType::GDDR5, "GDDR5"},
     {ProcessorMemoryType::GDDR5X, "GDDR5X"},
     {ProcessorMemoryType::GDDR6, "GDDR6"},
+    {ProcessorMemoryType::GDDR7, "GDDR7"},
     {ProcessorMemoryType::DDR, "DDR"},
     {ProcessorMemoryType::DDR2, "DDR2"},
     {ProcessorMemoryType::DDR3, "DDR3"},
@@ -179,5 +237,5 @@ NLOHMANN_JSON_SERIALIZE_ENUM(ThrottleCause, {
     {ThrottleCause::OEM, "OEM"},
 });
 
-}
 // clang-format on
+} // namespace processor

@@ -6,21 +6,47 @@
 #include "dbus_utility.hpp"
 #include "error_messages.hpp"
 #include "http/utility.hpp"
-#include "human_sort.hpp"
+#include "json_utils.hpp"
+#include "logging.hpp"
 
 #include <boost/url/url.hpp>
 #include <nlohmann/json.hpp>
+#include <sdbusplus/message/native_types.hpp>
 
+#include <algorithm>
+#include <functional>
+#include <memory>
 #include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace redfish
 {
 namespace collection_util
 {
+namespace details
+{
+inline nlohmann::json::array_t& getJsonArrayAt(nlohmann::json& v)
+{
+    auto* arr = v.get_ptr<nlohmann::json::array_t*>();
+    if (arr == nullptr)
+    {
+        v = nlohmann::json::array();
+        arr = v.get_ptr<nlohmann::json::array_t*>();
+    }
+    return *arr;
+}
+
+} // namespace details
+
+inline nlohmann::json::array_t& getJsonArray(nlohmann::json& parent,
+                                             std::string_view key)
+{
+    return details::getJsonArrayAt(parent[key]);
+}
 
 inline void handleCollectionMembers(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
@@ -42,8 +68,9 @@ inline void handleCollectionMembers(
 
     if (ec == boost::system::errc::io_error)
     {
-        asyncResp->res.jsonValue[jsonKeyName] = nlohmann::json::array();
-        asyncResp->res.jsonValue[jsonCountKeyName] = 0;
+        nlohmann::json::array_t& membersArr =
+            details::getJsonArrayAt(asyncResp->res.jsonValue[jsonKeyName]);
+        asyncResp->res.jsonValue[jsonCountKeyName] = membersArr.size();
         return;
     }
 
@@ -71,21 +98,18 @@ inline void handleCollectionMembers(
         pathNames.emplace(std::move(leaf));
     }
 
-    nlohmann::json& members = asyncResp->res.jsonValue[jsonKeyName];
-    if (members.empty())
-    {
-        members = nlohmann::json::array();
-    }
+    nlohmann::json::array_t& membersArr =
+        details::getJsonArrayAt(asyncResp->res.jsonValue[jsonKeyName]);
     for (const std::string& leaf : pathNames)
     {
         boost::urls::url url = collectionPath;
         crow::utility::appendUrlPieces(url, leaf);
         nlohmann::json::object_t member;
         member["@odata.id"] = std::move(url);
-        members.emplace_back(std::move(member));
+        membersArr.emplace_back(std::move(member));
     }
-
-    asyncResp->res.jsonValue[jsonCountKeyName] = members.size();
+    json_util::sortJsonArrayByOData(membersArr);
+    asyncResp->res.jsonValue[jsonCountKeyName] = membersArr.size();
 }
 
 /**

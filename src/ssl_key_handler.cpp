@@ -4,11 +4,18 @@
 
 #include "bmcweb_config.h"
 
+#include "forward_unauthorized.hpp"
 #include "logging.hpp"
 #include "ossl_random.hpp"
 #include "persistent_data.hpp"
 
+#include <boost/asio/buffer.hpp>
+#include <boost/asio/ssl/context.hpp>
+#include <boost/asio/ssl/verify_mode.hpp>
+#include <boost/beast/core/file_base.hpp>
 #include <boost/beast/core/file_posix.hpp>
+#include <boost/system/error_code.hpp>
+
 extern "C"
 {
 #include <nghttp2/nghttp2.h>
@@ -25,15 +32,20 @@ extern "C"
 #include <boost/asio/ssl/context.hpp>
 #include <boost/system/error_code.hpp>
 
+#include <array>
+#include <bit>
+#include <cstddef>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <random>
 #include <string>
+#include <system_error>
+#include <utility>
 
 namespace ensuressl
 {
-static EVP_PKEY* createEcKey();
 
 // Mozilla intermediate cipher suites v5.7
 // Sourced from: https://ssl-config.mozilla.org/guidelines/5.7.json
@@ -47,6 +59,10 @@ constexpr const char* mozillaIntermediate =
     "DHE-RSA-AES128-GCM-SHA256:"
     "DHE-RSA-AES256-GCM-SHA384:"
     "DHE-RSA-CHACHA20-POLY1305";
+
+constexpr std::array<unsigned char, 6> sessionIdContext = {
+    'b', 'm', 'c', 'w', 'e', 'b'};
+
 // Trust chain related errors.`
 bool isTrustChainError(int errnum)
 {
@@ -251,6 +267,63 @@ void writeCertificateToFile(const std::string& filepath,
     }
 }
 
+X509* constructX509(const std::string& cn, EVP_PKEY* pPrivKey)
+{
+    X509* x509 = X509_new();
+    if (x509 == nullptr)
+    {
+        return nullptr;
+    }
+
+    // get a random number from the RNG for the certificate serial
+    // number If this is not random, regenerating certs throws browser
+    // errors
+    bmcweb::OpenSSLGenerator gen;
+    std::uniform_int_distribution<int> dis(1, std::numeric_limits<int>::max());
+    int serial = dis(gen);
+
+    ASN1_INTEGER_set(X509_get_serialNumber(x509), serial);
+
+    // not before this moment
+    X509_gmtime_adj(X509_get_notBefore(x509), 0);
+    // Cert is valid for 10 years
+    X509_gmtime_adj(X509_get_notAfter(x509), 60L * 60L * 24L * 365L * 10L);
+
+    // set the public key to the key we just generated
+    X509_set_pubkey(x509, pPrivKey);
+
+    // get the subject name
+    X509_NAME* name = X509_get_subject_name(x509);
+
+    using x509String = const unsigned char;
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    const auto* country = reinterpret_cast<x509String*>("US");
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    const auto* company = reinterpret_cast<x509String*>("OpenBMC");
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    const auto* cnStr = reinterpret_cast<x509String*>(cn.c_str());
+
+    X509_NAME_add_entry_by_txt(name, "C", MBSTRING_ASC, country, -1, -1, 0);
+    X509_NAME_add_entry_by_txt(name, "O", MBSTRING_ASC, company, -1, -1, 0);
+    X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC, cnStr, -1, -1, 0);
+    // set the CSR options
+    X509_set_issuer_name(x509, name);
+
+    X509_set_version(x509, 2);
+    addExt(x509, NID_basic_constraints, ("critical,CA:TRUE"));
+    addExt(x509, NID_subject_alt_name, ("DNS:" + cn).c_str());
+    addExt(x509, NID_subject_key_identifier, ("hash"));
+    addExt(x509, NID_authority_key_identifier, ("keyid"));
+    addExt(x509, NID_key_usage, ("digitalSignature, keyEncipherment"));
+    addExt(x509, NID_ext_key_usage, ("serverAuth"));
+    addExt(x509, NID_netscape_comment, (x509Comment));
+
+    // Sign the certificate with our private key
+    X509_sign(x509, pPrivKey, EVP_sha256());
+
+    return x509;
+}
+
 std::string generateSslCertificate(const std::string& cn)
 {
     BMCWEB_LOG_INFO("Generating new keys");
@@ -261,61 +334,9 @@ std::string generateSslCertificate(const std::string& cn)
     if (pPrivKey != nullptr)
     {
         BMCWEB_LOG_INFO("Generating x509 Certificates");
-        // Use this code to directly generate a certificate
-        X509* x509 = X509_new();
+        X509* x509 = constructX509(cn, pPrivKey);
         if (x509 != nullptr)
         {
-            // get a random number from the RNG for the certificate serial
-            // number If this is not random, regenerating certs throws browser
-            // errors
-            bmcweb::OpenSSLGenerator gen;
-            std::uniform_int_distribution<int> dis(
-                1, std::numeric_limits<int>::max());
-            int serial = dis(gen);
-
-            ASN1_INTEGER_set(X509_get_serialNumber(x509), serial);
-
-            // not before this moment
-            X509_gmtime_adj(X509_get_notBefore(x509), 0);
-            // Cert is valid for 10 years
-            X509_gmtime_adj(X509_get_notAfter(x509),
-                            60L * 60L * 24L * 365L * 10L);
-
-            // set the public key to the key we just generated
-            X509_set_pubkey(x509, pPrivKey);
-
-            // get the subject name
-            X509_NAME* name = X509_get_subject_name(x509);
-
-            using x509String = const unsigned char;
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-            x509String* country = reinterpret_cast<x509String*>("US");
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-            x509String* company = reinterpret_cast<x509String*>("OpenBMC");
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-            x509String* cnStr = reinterpret_cast<x509String*>(cn.c_str());
-
-            X509_NAME_add_entry_by_txt(name, "C", MBSTRING_ASC, country, -1, -1,
-                                       0);
-            X509_NAME_add_entry_by_txt(name, "O", MBSTRING_ASC, company, -1, -1,
-                                       0);
-            X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC, cnStr, -1, -1,
-                                       0);
-            // set the CSR options
-            X509_set_issuer_name(x509, name);
-
-            X509_set_version(x509, 2);
-            addExt(x509, NID_basic_constraints, ("critical,CA:TRUE"));
-            addExt(x509, NID_subject_alt_name, ("DNS:" + cn).c_str());
-            addExt(x509, NID_subject_key_identifier, ("hash"));
-            addExt(x509, NID_authority_key_identifier, ("keyid"));
-            addExt(x509, NID_key_usage, ("digitalSignature, keyEncipherment"));
-            addExt(x509, NID_ext_key_usage, ("serverAuth"));
-            addExt(x509, NID_netscape_comment, (x509Comment));
-
-            // Sign the certificate with our private key
-            X509_sign(x509, pPrivKey, EVP_sha256());
-
             BIO* bufio = BIO_new(BIO_s_mem());
 
             int pkeyRet = PEM_write_bio_PrivateKey(
@@ -343,15 +364,12 @@ std::string generateSslCertificate(const std::string& cn)
 
             BIO_free(bufio);
             BMCWEB_LOG_INFO("Cert size is {}", buffer.size());
-
             X509_free(x509);
         }
-
-        EVP_PKEY_free(pPrivKey);
-        pPrivKey = nullptr;
     }
 
-    // cleanup_openssl();
+    EVP_PKEY_free(pPrivKey);
+
     return buffer;
 }
 
@@ -489,7 +507,7 @@ bool getSslContext(boost::asio::ssl::context& mSslContext,
     {
         boost::system::error_code ec;
         boost::asio::const_buffer buf(sslPemFile.data(), sslPemFile.size());
-        mSslContext.use_certificate(buf, boost::asio::ssl::context::pem, ec);
+        mSslContext.use_certificate_chain(buf, ec);
         if (ec)
         {
             return false;
@@ -550,24 +568,39 @@ std::shared_ptr<boost::asio::ssl::context> getSslServerContext()
     const persistent_data::AuthConfigMethods& c =
         persistent_data::SessionStore::getInstance().getAuthMethodsConfig();
 
+    boost::asio::ssl::verify_mode mode = boost::asio::ssl::verify_none;
     if (c.tlsStrict)
     {
-        BMCWEB_LOG_DEBUG("Setting verify peer");
-        boost::asio::ssl::verify_mode mode =
-            boost::asio::ssl::verify_peer |
-            boost::asio::ssl::verify_fail_if_no_peer_cert;
-        boost::system::error_code ec;
-        sslCtx.set_verify_mode(mode, ec);
-        if (ec)
-        {
-            BMCWEB_LOG_DEBUG("Failed to set verify mode {}", ec.message());
-            return nullptr;
-        }
+        BMCWEB_LOG_DEBUG("Setting verify peer and fail if no peer cert");
+        mode |= boost::asio::ssl::verify_peer;
+        mode |= boost::asio::ssl::verify_fail_if_no_peer_cert;
+    }
+    else if (!forward_unauthorized::hasWebuiRoute())
+    {
+        // This is a HACK
+        // If the webui is installed, and TLSSTrict is false, we don't want to
+        // force the mtls popup to occur, which would happen if we requested a
+        // client cert by setting verify_peer. But, if the webui isn't
+        // installed, we'd like clients to be able to optionally log in with
+        // MTLS, which won't happen if we don't expose the MTLS client cert
+        // request.  So, in this case detect if the webui is installed, and
+        // only request peer authentication if it's not present.
+        // This will likely need revisited in the future.
+        BMCWEB_LOG_DEBUG("Setting verify peer only");
+        mode |= boost::asio::ssl::verify_peer;
+    }
+
+    boost::system::error_code ec;
+    sslCtx.set_verify_mode(mode, ec);
+    if (ec)
+    {
+        BMCWEB_LOG_DEBUG("Failed to set verify mode {}", ec.message());
+        return nullptr;
     }
 
     SSL_CTX_set_options(sslCtx.native_handle(), SSL_OP_NO_RENEGOTIATION);
 
-    if constexpr (BMCWEB_EXPERIMENTAL_HTTP2)
+    if constexpr (BMCWEB_HTTP2)
     {
         SSL_CTX_set_next_protos_advertised_cb(sslCtx.native_handle(),
                                               nextProtoCallback, nullptr);
@@ -575,6 +608,26 @@ std::shared_ptr<boost::asio::ssl::context> getSslServerContext()
         SSL_CTX_set_alpn_select_cb(sslCtx.native_handle(),
                                    alpnSelectProtoCallback, nullptr);
     }
+
+    // Enable server-side in memory session caching, so they can be looked up
+    // by ID.
+    SSL_CTX_set_session_cache_mode(sslCtx.native_handle(), SSL_SESS_CACHE_BOTH);
+
+    // Set session cache size to prevent session ID DoS attack
+    SSL_CTX_sess_set_cache_size(sslCtx.native_handle(), 100);
+
+    // Set the Session ID Context
+    // OpenSSL REQUIRES this to be set for the server to support session
+    // caching. It prevents sessions from one application context (e.g., a
+    // different port/app) from being used in another.
+    if (SSL_CTX_set_session_id_context(sslCtx.native_handle(),
+                                       sessionIdContext.data(),
+                                       sessionIdContext.size()) != 1)
+    {
+        BMCWEB_LOG_ERROR("Error setting session ID context");
+        return nullptr;
+    }
+
     return std::make_shared<boost::asio::ssl::context>(std::move(sslCtx));
 }
 

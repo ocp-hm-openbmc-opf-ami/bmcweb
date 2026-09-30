@@ -1318,7 +1318,7 @@ inline void handleEventFilterTableEntryPatch(
     }
 
     crow::connections::systemBus->async_method_call(
-        [asyncResp, req, entryId,
+        [asyncResp, req = std::make_shared<crow::Request>(req.copy()), entryId,
          entryIndex](const boost::system::error_code ec,
                      const std::vector<std::string>& evnetList) {
             if (ec)
@@ -1362,7 +1362,7 @@ inline void handleEventFilterTableEntryPatch(
             std::optional<std::string> selectedSensorName;
 
             if (!json_util::readJsonPatch(
-                    req, asyncResp->res, "AlertPolicyNum", alertPolicyNum,
+                    *req, asyncResp->res, "AlertPolicyNum", alertPolicyNum,
                     "EventData1ANDMask", eventData1AndMask, "EventData1Cmp1",
                     eventData1Cmp1, "EventData1Cmp2", eventData1Cmp2,
                     "EventData1OffsetMask", eventData1OffsetMask,
@@ -1706,9 +1706,9 @@ inline void handleAlertPolicyTableEntryPatch(
     }
 
     crow::connections::systemBus->async_method_call(
-        [asyncResp, req, entryId, listName,
-         entryIndex](const boost::system::error_code ec,
-                     const std::vector<std::string>& evnetList) {
+        [asyncResp, req = std::make_shared<crow::Request>(req.copy()), entryId,
+         listName, entryIndex](const boost::system::error_code ec,
+                               const std::vector<std::string>& evnetList) {
             if (ec)
             {
                 BMCWEB_LOG_ERROR(
@@ -1732,7 +1732,7 @@ inline void handleAlertPolicyTableEntryPatch(
             std::optional<uint8_t> policyAction;
 
             if (!json_util::readJsonPatch(
-                    req, asyncResp->res, "AlertPolicyGroupNum",
+                    *req, asyncResp->res, "AlertPolicyGroupNum",
                     alertPolicyGroupNum, "ChannelNo", channelNo,
                     "DestinationSel", destinationSel, "EnableAlert",
                     enableAlert, "PolicyAction", policyAction))
@@ -2222,10 +2222,11 @@ inline void requestRoutesPefService(App& app)
                 return;
             }
 
+            auto reqCopy = std::make_shared<crow::Request>(req.copy());
             dbus::utility::getProperty<bool>(
                 pefRetryConfService, pefRetryConfPath, pefRetryConfIface,
                 "retryEnable",
-                [&app, req, aResp, pefConfig = std::move(pefConfig)](
+                [&app, reqCopy, aResp, pefConfig = std::move(pefConfig)](
                     const boost::system::error_code& ec,
                     bool currentRetryEnable) mutable {
                     if (ec)
@@ -2235,8 +2236,9 @@ inline void requestRoutesPefService(App& app)
                         currentRetryEnable = false;
                     }
 
-                    auto onComplete = [&app, req, aResp](bool pefAnyFailure,
-                                                         bool pefAnySuccess) {
+                    auto onComplete = [&app, reqCopy,
+                                       aResp](bool pefAnyFailure,
+                                              bool pefAnySuccess) {
                         if (pefAnyFailure && !pefAnySuccess)
                         {
                             aResp->res.result(
@@ -2253,7 +2255,7 @@ inline void requestRoutesPefService(App& app)
 
                         aResp->res.result(boost::beast::http::status::ok);
 
-                        getPefServiceInfo(app, req, aResp);
+                        getPefServiceInfo(app, *reqCopy, aResp);
 
                         if (pefAnyFailure && pefAnySuccess &&
                             !errorsToPreserve.empty())

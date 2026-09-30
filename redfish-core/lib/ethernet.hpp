@@ -3,31 +3,54 @@
 // SPDX-FileCopyrightText: Copyright 2018 Intel Corporation
 #pragma once
 
+#include "bmcweb_config.h"
+
 #include "app.hpp"
-#include "dbus_singleton.hpp"
+#include "async_resp.hpp"
 #include "dbus_utility.hpp"
 #include "error_messages.hpp"
 #include "generated/enums/ethernet_interface.hpp"
 #include "generated/enums/resource.hpp"
+#include "http_request.hpp"
+#include "http_response.hpp"
 #include "human_sort.hpp"
+#include "logging.hpp"
 #include "query.hpp"
 #include "registries/privilege_registry.hpp"
+#include "utility.hpp"
+#include "utils/dbus_utils.hpp"
 #include "utils/ip_utils.hpp"
 #include "utils/json_utils.hpp"
 #ifdef ONETREE_RTP
 #include "ext/include/ami_errors.hpp"
 #endif
 
-#include <boost/system/error_code.hpp>
-#include <boost/url/format.hpp>
+#include <systemd/sd-bus.h>
 
-#include <array>
+#include <boost/beast/http/verb.hpp>
+#include <boost/system/error_code.hpp>
+#include <boost/system/result.hpp>
+#include <boost/url/format.hpp>
+#include <boost/url/parse.hpp>
+#include <boost/url/url.hpp>
+#include <boost/url/url_view.hpp>
+#include <sdbusplus/message.hpp>
+#include <sdbusplus/message/native_types.hpp>
+#include <sdbusplus/unpack_properties.hpp>
+
+#include <algorithm>
+#include <cctype>
 #include <cstddef>
+#include <cstdint>
+#include <format>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <ranges>
 #include <regex>
+#include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -866,7 +889,8 @@ inline void deleteIPAddress(const std::string& ifaceId,
                             const std::string& ipHash,
                             const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
 {
-    crow::connections::systemBus->async_method_call(
+    dbus::utility::async_method_call(
+        asyncResp,
         [asyncResp](const boost::system::error_code& ec) {
             if (ec)
             {
@@ -922,8 +946,8 @@ inline void createIPv4(const std::string& ifaceId, uint8_t prefixLength,
             }
         };
 
-    crow::connections::systemBus->async_method_call(
-        std::move(createIpHandler), "xyz.openbmc_project.Network",
+    dbus::utility::async_method_call(
+        asyncResp, std::move(createIpHandler), "xyz.openbmc_project.Network",
         "/xyz/openbmc_project/network/" + ifaceId,
         "xyz.openbmc_project.Network.IP.Create", "IP",
         "xyz.openbmc_project.Network.IP.Protocol.IPv4", address, prefixLength,
@@ -952,7 +976,8 @@ inline void deleteAndCreateIPAddress(
 {
     std::vector<IPv4AddressData>::const_iterator nicIpEntry =
         getNextStaticIpEntry(ipv4Data.cbegin(), ipv4Data.cend());
-    crow::connections::systemBus->async_method_call(
+    dbus::utility::async_method_call(
+        asyncResp,
         [asyncResp, version, ifaceId, address, prefixLength, gateway,
          nicIpEntry, ipv4Data](const boost::system::error_code& ec) {
             if (ec)
@@ -961,7 +986,8 @@ inline void deleteAndCreateIPAddress(
             }
             std::string protocol = "xyz.openbmc_project.Network.IP.Protocol.";
             protocol += version == IpVersion::IpV4 ? "IPv4" : "IPv6";
-            crow::connections::systemBus->async_method_call(
+            dbus::utility::async_method_call(
+                asyncResp,
                 [asyncResp, address, ifaceId, nicIpEntry,
                  ipv4Data](const boost::system::error_code& ec2) {
                     if (ec2)
@@ -1110,9 +1136,9 @@ inline void createIPv6(const std::string& ifaceId, uint8_t prefixLength,
     };
     // Passing null for gateway, as per redfish spec IPv6StaticAddresses
     // object does not have associated gateway property
-    crow::connections::systemBus->async_method_call(
-        std::move(createIpHandler), "xyz.openbmc_project.Network", path,
-        "xyz.openbmc_project.Network.IP.Create", "IP",
+    dbus::utility::async_method_call(
+        asyncResp, std::move(createIpHandler), "xyz.openbmc_project.Network",
+        path, "xyz.openbmc_project.Network.IP.Create", "IP",
         "xyz.openbmc_project.Network.IP.Protocol.IPv6", address, prefixLength,
         "");
 }
@@ -1133,7 +1159,8 @@ inline void deleteIPv6Gateway(
     sdbusplus::message::object_path path("/xyz/openbmc_project/network");
     path /= ifaceId;
     path /= gatewayId;
-    crow::connections::systemBus->async_method_call(
+    dbus::utility::async_method_call(
+        asyncResp,
         [asyncResp](const boost::system::error_code& ec) {
             if (ec)
             {
@@ -1208,7 +1235,8 @@ inline void deleteAndCreateIPv6DefaultGateway(
     sdbusplus::message::object_path path("/xyz/openbmc_project/network");
     path /= ifaceId;
     path /= gatewayId;
-    crow::connections::systemBus->async_method_call(
+    dbus::utility::async_method_call(
+        asyncResp,
         [asyncResp, ifaceId, gateway](const boost::system::error_code& ec) {
             if (ec)
             {
@@ -2155,8 +2183,6 @@ inline bool validateIPv4Json(
                     "Gateway", gateway            //
                     ))
             {
-                messages::propertyValueFormatError(asyncResp->res, thisJson,
-                                                   pathString);
                 return false;
             }
             if (address && gateway && subnetMask)

@@ -4,18 +4,23 @@
 #include "http/http2_connection.hpp"
 #include "http/http_request.hpp"
 #include "http/http_response.hpp"
+#include "http_connect_types.hpp"
 #include "nghttp2_adapters.hpp"
+#include "test_stream.hpp"
 
 #include <nghttp2/nghttp2.h>
-#include <unistd.h>
+#include <sys/types.h>
 
 #include <boost/asio/buffer.hpp>
-#include <boost/asio/impl/write.hpp>
 #include <boost/asio/io_context.hpp>
+#include <boost/asio/ssl/context.hpp>
+#include <boost/asio/ssl/stream.hpp>
 #include <boost/asio/steady_timer.hpp>
+#include <boost/asio/write.hpp>
 #include <boost/beast/_experimental/test/stream.hpp>
 #include <boost/beast/http/field.hpp>
 
+#include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
@@ -50,7 +55,6 @@ struct FakeHandler
                   "curl/8.5.0");
         EXPECT_EQ(req->getHeaderValue(boost::beast::http::field::accept),
                   "*/*");
-        EXPECT_EQ(req->getHeaderValue(":authority"), "localhost:18080");
         asyncResp->res.write("StringOutput");
     }
 };
@@ -95,8 +99,8 @@ TEST(http_connection, RequestPropogates)
 {
     using namespace std::literals;
     boost::asio::io_context io;
-    boost::beast::test::stream stream(io);
-    boost::beast::test::stream out(io);
+    TestStream stream(io);
+    TestStream out(io);
     stream.connect(out);
     // This is a binary pre-encrypted stream captured from curl for a request to
     // curl https://localhost:18080/redfish/v1/
@@ -123,20 +127,33 @@ TEST(http_connection, RequestPropogates)
     FakeHandler handler;
     boost::asio::steady_timer timer(io);
     std::function<std::string()> date(getDateStr);
-    auto conn = std::make_shared<
-        HTTP2Connection<boost::beast::test::stream, FakeHandler>>(
-        std::move(stream), &handler, date);
+    boost::asio::ssl::context sslCtx(boost::asio::ssl::context::tls_server);
+    auto conn = std::make_shared<HTTP2Connection<TestStream, FakeHandler>>(
+        boost::asio::ssl::stream<TestStream>(std::move(stream), sslCtx),
+        &handler, date, HttpType::HTTP, nullptr);
     conn->start();
 
-    std::string_view expectedPrefix =
-        // Settings frame size 13
-        "\x00\x00\x0c\x04\x00\x00\x00\x00\x00"
+    std::array<std::string_view, 9> expectedPrefix = {
+        // Settings frame size 24
+        "\x00\x00\x18\x04\x00\x00\x00\x00\x00"sv,
         // 4 max concurrent streams
-        "\x00\x03\x00\x00\x00\x04"
+        "\x00\x03\x00\x00\x00\x04"sv,
         // Enable push = false
-        "\x00\x02\x00\x00\x00\x00"
+        "\x00\x02\x00\x00\x00\x00"sv,
+        // Max window size 1 << 20
+        "\x00\x04\x00\x10\x00\x00"sv,
+        // Max frame size 1 << 14
+        "\x00\x05\x00\x00\x40\x00"sv,
+
+        // Frame window update stream 0
+        "\x00\x00\x04\x08\x00\x00\x00\x00\x00\x00\x0f\x00\x01"sv,
+
         // Settings ACK from server to client
-        "\x00\x00\x00\x04\x01\x00\x00\x00\x00"sv;
+        "\x00\x00\x00\x04\x01\x00\x00\x00\x00"sv,
+
+        // Window update stream 1
+        "\x00\x00\x04\x08\x00\x00\x00\x00\x01\x00\x07\x00\x01"sv,
+    };
 
     std::string_view expectedPostfix =
         // Data Frame, Length 12, Stream 1, End Stream flag set
@@ -154,16 +171,25 @@ TEST(http_connection, RequestPropogates)
         ASSERT_GE(outData.size(), minSize);
     };
 
+    size_t expectedPrefixSize = 0;
+    for (const auto prefix : expectedPrefix)
+    {
+        expectedPrefixSize += prefix.size();
+    }
+
     // Wait until we have enough bytes for connection preamble plus one frame
     // header, then parse the HPACK block length from the HEADERS frame.
-    runUntilSize(expectedPrefix.size() + 9U);
+    runUntilSize(expectedPrefixSize + 9U);
 
     std::string_view outStr(outData);
     EXPECT_TRUE(handler.called);
 
     // check the stream output against expected
-    EXPECT_EQ(outStr.substr(0, expectedPrefix.size()), expectedPrefix);
-    outStr.remove_prefix(expectedPrefix.size());
+    for (const auto prefix : expectedPrefix)
+    {
+        EXPECT_EQ(outStr.substr(0, prefix.size()), prefix);
+        outStr.remove_prefix(prefix.size());
+    }
 
     ASSERT_GE(outStr.size(), 9U);
     uint32_t headerSize =
@@ -179,11 +205,11 @@ TEST(http_connection, RequestPropogates)
     EXPECT_EQ(static_cast<uint8_t>(outStr[8]), 1);
 
     size_t fullResponseSize =
-        expectedPrefix.size() + 9U + static_cast<size_t>(headerSize) +
+        expectedPrefixSize + 9U + static_cast<size_t>(headerSize) +
         expectedPostfix.size();
     runUntilSize(fullResponseSize);
     outStr = outData;
-    outStr.remove_prefix(expectedPrefix.size() + 9U);
+    outStr.remove_prefix(expectedPrefixSize + 9U);
     ASSERT_GE(outStr.size(), headerSize + expectedPostfix.size());
 
     std::vector<std::pair<std::string, std::string>> headers;

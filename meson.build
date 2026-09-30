@@ -57,25 +57,17 @@ if (get_option('optimization') == '0')
 endif
 
 # Include Directories
-
-incdir = include_directories(
-    'include',
-    'redfish-core/include',
-    'redfish-core/lib',
-    'http',
-)
-incdir_cli = include_directories(
-  'http',
-  'include'
-)
-
-if (get_option('tests').allowed())
-    summary('unittest', 'NA', section: 'Features')
-    add_project_arguments('-Wno-unused-variable', language: 'cpp')
-endif
+incdir = [
+    include_directories(
+        'include',
+        'redfish-core/include',
+        'redfish-core/lib',
+        'http',
+    ),
+]
 
 # Add compiler arguments
-
+boost_flags = ['-Wno-pedantic']
 if (cxx.get_id() == 'clang')
     if (cxx.version().version_compare('<17.0'))
         error('This project requires clang-17 or higher')
@@ -83,25 +75,40 @@ if (cxx.get_id() == 'clang')
     add_project_arguments(
         '-Weverything',
         '-Wformat=2',
-        '-Wno-c++98-compat-pedantic',
-        '-Wno-c++98-compat',
+        # https://github.com/llvm/llvm-project/issues/101614
+        '-fno-builtin-std-forward_like',
         '-Wno-c++20-extensions',
-        '-Wno-documentation-unknown-command',
+        '-Wno-c++26-extensions',
+        '-Wno-c++98-compat',
+        '-Wno-c++98-compat-pedantic',
+        '-Wno-covered-switch-default',
+        '-Wno-disabled-macro-expansion',
         '-Wno-documentation',
+        '-Wno-documentation-unknown-command',
         '-Wno-exit-time-destructors',
         '-Wno-global-constructors',
         '-Wno-newline-eof',
         '-Wno-padded',
-        '-Wno-used-but-marked-unused',
-        '-Wno-weak-vtables',
+        '-Wno-shadow',
         '-Wno-switch-enum',
-        '-Wno-unused-macros',
-        '-Wno-covered-switch-default',
-        '-Wno-disabled-macro-expansion',
         '-Wno-unneeded-internal-declaration',
         '-Wno-unsafe-buffer-usage-in-container',
+        '-Wno-unsafe-buffer-usage-in-libc-call',
+        '-Wno-unused-macros',
+        '-Wno-used-but-marked-unused',
+        '-Wno-weak-vtables',
         language: 'cpp',
     )
+    if (cxx.version().version_compare('>=21.0'))
+        # TODO(Ed) These warnings look valid and need cleaned up.
+        add_project_arguments(
+            '-Wno-unique-object-duplication',
+            '-Wno-nrvo',
+            language: 'cpp',
+        )
+    endif
+
+    boost_flags += ['-Wno-strict-prototypes', '-Wno-unused-but-set-variable']
 endif
 add_project_arguments('-Wno-error=deprecated-declarations', language: 'cpp')
 
@@ -135,13 +142,11 @@ if (get_option('buildtype') != 'plain')
         # dynamic symbol table entries
 
         add_project_arguments(
-            cxx.get_supported_arguments(
-                [
-                    '-fno-fat-lto-objects',
-                    '-fvisibility=hidden',
-                    '-fvisibility-inlines-hidden',
-                ],
-            ),
+            [
+                '-fno-fat-lto-objects',
+                '-fvisibility=hidden',
+                '-fvisibility-inlines-hidden',
+            ],
             language: 'cpp',
         )
 
@@ -162,48 +167,44 @@ security_flags = [
 ]
 
 ## Add security flags for builds of type 'release','debugoptimized' and 'minsize'
-
-if not (get_option('buildtype') == 'plain'
-or get_option('buildtype').startswith('debug')
-)
-    add_project_arguments(
-        cxx.get_supported_arguments([security_flags]),
-        language: 'cpp',
-    )
+plain = get_option('buildtype') == 'plain'
+debug = get_option('buildtype').startswith('debug')
+if not (plain or debug)
+    add_project_arguments(security_flags, language: 'cpp')
 endif
 
 # Boost dependency configuration
 
 add_project_arguments(
-    cxx.get_supported_arguments(
-        [
-            '-DBOOST_ALL_NO_LIB',
-            '-DBOOST_ALLOW_DEPRECATED_HEADERS',
-            '-DBOOST_ASIO_DISABLE_THREADS',
-            '-DBOOST_ASIO_NO_DEPRECATED',
-            '-DBOOST_ASIO_SEPARATE_COMPILATION',
-            '-DBOOST_BEAST_SEPARATE_COMPILATION',
-            '-DBOOST_DLL_USE_STD_FS',
-            '-DBOOST_URL_DYN_LINK',
-            '-DBOOST_EXCEPTION_DISABLE',
-            '-DBOOST_NO_EXCEPTIONS',
-            '-DBOOST_URL_NO_SOURCE_LOCATION',
-            '-DBOOST_SPIRIT_X3_NO_RTTI',
-            '-DJSON_NOEXCEPTION',
-            '-DOPENSSL_NO_FILENAMES',
-            '-DSDBUSPLUS_DISABLE_BOOST_COROUTINES',
-        ],
-    ),
+    [
+        '-DBOOST_ALL_NO_LIB',
+        '-DBOOST_ALLOW_DEPRECATED_HEADERS',
+        '-DBOOST_ASIO_DISABLE_THREADS',
+        '-DBOOST_ASIO_NO_DEPRECATED',
+        '-DBOOST_ASIO_SEPARATE_COMPILATION',
+        '-DBOOST_BEAST_SEPARATE_COMPILATION',
+        '-DBOOST_DLL_USE_STD_FS',
+        '-DBOOST_URL_DYN_LINK',
+        '-DBOOST_EXCEPTION_DISABLE',
+        '-DBOOST_NO_EXCEPTIONS',
+        '-DBOOST_URL_NO_SOURCE_LOCATION',
+        '-DBOOST_SPIRIT_X3_NO_RTTI',
+        '-DJSON_NOEXCEPTION',
+        '-DJSON_NO_IO',
+        '-DJSON_USE_IMPLICIT_CONVERSIONS=0',
+        '-DOPENSSL_NO_FILENAMES',
+        '-DSDBUSPLUS_DISABLE_BOOST_COROUTINES',
+    ],
     language: 'cpp',
 )
 
 # Find the dependency modules, if not found use meson wrap to get them
 # automatically during the configure step
-bmcweb_dependencies = []
-bmcweb_cli_dependencies = []
+bmcweb_dependencies = [
+    cxx.find_library('pam'),
+    cxx.find_library('atomic'),
+]
 
-pam = cxx.find_library('pam', required: true)
-atomic = cxx.find_library('atomic', required: true)
 if (get_option('tests').enabled())
     add_project_arguments('-Wno-error=unused-parameter', language: 'cpp')
     add_project_arguments('-Wno-error=sign-conversion', language: 'cpp')
@@ -241,54 +242,51 @@ if (get_option('tests').enabled())
     snmp = snmp_proj.get_variable('phosphor_snmp_dep')
     snmp = snmp.as_system('system')
 else
-    snmp = cxx.find_library('snmp', required: true)
+    snmp = cxx.find_library('snmp')
 endif
-bmcweb_dependencies += [pam, atomic, snmp]
+bmcweb_dependencies += snmp
 
-openssl = dependency('openssl', required: false, version: '>=3.0.0')
-if not openssl.found() or get_option('b_sanitize') != 'none'
-    openssl_proj = subproject(
-        'openssl',
-        required: true,
-        default_options: ['warning_level=0', 'werror=false'],
-    )
-    openssl = openssl_proj.get_variable('openssl_dep')
-    openssl = openssl.as_system('system')
+openssl = dependency(
+    'openssl',
+    version: '>=3.0.0',
+    include_type: 'system',
+    default_options: ['warning_level=0', 'werror=false'],
+)
+bmcweb_dependencies += openssl
+
+zstd = dependency('libzstd', required: get_option('http-zstd').allowed())
+if zstd.found()
+    add_project_arguments('-DHAVE_ZSTD', language: 'cpp')
+    bmcweb_dependencies += zstd
 endif
-bmcweb_dependencies += [openssl]
 
-nghttp2 = dependency('libnghttp2', version: '>=1.52.0', required: false)
+nghttp2 = dependency('libnghttp2', version: '>=1.63.0', required: false)
 if not nghttp2.found()
     cmake = import('cmake')
     opt_var = cmake.subproject_options()
     opt_var.add_cmake_defines(
-        {'ENABLE_LIB_ONLY': true, 'ENABLE_STATIC_LIB': true},
+        {
+            'ENABLE_LIB_ONLY': true,
+            'BUILD_STATIC_LIBS': true,
+        },
     )
     nghttp2_ex = cmake.subproject('nghttp2', options: opt_var)
-    nghttp2 = nghttp2_ex.dependency('nghttp2')
+    nghttp2 = nghttp2_ex.dependency('nghttp2_static')
 endif
 bmcweb_dependencies += nghttp2
 
-
-if not (get_option('tests').enabled())
-  sdbusplus = dependency('sdbusplus', required: false, include_type: 'system')
-  if not sdbusplus.found()
-      sdbusplus_proj = subproject('sdbusplus', required: true)
-      sdbusplus = sdbusplus_proj.get_variable('sdbusplus_dep')
-      sdbusplus = sdbusplus.as_system('system')
-  endif
-endif 
-
-bmcweb_dependencies += sdbusplus
-bmcweb_cli_dependencies += sdbusplus
-
-cli11 = dependency('CLI11', required : false, include_type: 'system')
-if not cli11.found()
-  cli11_proj = subproject('cli11', required: true)
-  cli11 = cli11_proj.get_variable('CLI11_dep')
-  cli11 = cli11.as_system('system')
+if not get_option('tests').enabled()
+    sdbusplus = dependency('sdbusplus', required: false, include_type: 'system')
+    if not sdbusplus.found()
+        sdbusplus_proj = subproject('sdbusplus', required: true)
+        sdbusplus = sdbusplus_proj.get_variable('sdbusplus_dep')
+        sdbusplus = sdbusplus.as_system('system')
+    endif
 endif
-bmcweb_cli_dependencies += cli11
+bmcweb_dependencies += sdbusplus
+
+cli11 = dependency('CLI11', include_type: 'system')
+bmcweb_dependencies += cli11
 
 tinyxml = dependency(
     'tinyxml2',
@@ -296,11 +294,6 @@ tinyxml = dependency(
     version: '>=9.0.0',
     default_options: ['tests=false'],
 )
-if not tinyxml.found()
-    tinyxml_proj = subproject('tinyxml2', required: true)
-    tinyxml = tinyxml_proj.get_variable('tinyxml_dep')
-    tinyxml = tinyxml.as_system('system')
-endif
 bmcweb_dependencies += tinyxml
 
 systemd = dependency('systemd')
@@ -322,26 +315,15 @@ bmcweb_dependencies += nlohmann_json_dep
 
 boost = dependency(
     'boost',
-    modules: ['url'],
-    version: '>=1.84.0',
+    modules: ['url', 'process'],
+    version: '>=1.88.0',
+    static: true,
     required: false,
     include_type: 'system',
 )
 
-# Boost version is 1.86 or higher to include the 'process' module
-if boost.version().version_compare('>=1.86.0')
-    boost = dependency(
-        'boost',
-        modules: ['url', 'process'],
-        version: '>=1.86.0',
-        required: false,
-        include_type: 'system',
-    )
-endif
-
 if boost.found() and not get_option('tests').enabled()
     bmcweb_dependencies += [boost]
-    bmcweb_cli_dependencies += [boost]
 else
     cmake = import('cmake')
     opt = cmake.subproject_options()
@@ -359,10 +341,10 @@ else
     ]
     opt.add_cmake_defines(
         {
-# 1.86.0 fails this.  Hopefully fixed in 1.86.1
-            'CMAKE_CXX_FLAGS': '-Wno-unused-parameter',
+            'CMAKE_CXX_FLAGS': '-Wno-pedantic',
             'BOOST_INCLUDE_LIBRARIES': ';'.join(boost_libs),
             'BUILD_SHARED_LIBS': 'OFF',
+            'BOOST_PROCESS_USE_STD_FS': 'ON',
         },
     )
 
@@ -370,14 +352,12 @@ else
      foreach boost_lib : boost_libs
         boost_lib_instance = boost.dependency('boost_' + boost_lib).as_system()
         bmcweb_dependencies += [boost_lib_instance]
-        bmcweb_cli_dependencies += [boost_lib_instance]
     endforeach
 endif
 
-systemd_system_unit_dir = systemd.get_variable('systemdsystemunitdir')
+systemd_system_unit_dir = systemd.get_variable('systemd_system_unit_dir')
 
-bindir = get_option('prefix') + '/' +get_option('bindir')
-libexec = get_option('prefix') + '/' + get_option('libexecdir')
+bindir = get_option('prefix') + '/' + get_option('bindir')
 
 summary(
     {
@@ -394,26 +374,34 @@ subdir('redfish-core')
 # Config subdirectory
 subdir('config')
 bmcweb_dependencies += conf_h_dep
-bmcweb_cli_dependencies += conf_h_dep
+
+test_sources = []
+subdir('features')
 
 # Source files
 fs = import('fs')
 
 srcfiles_bmcweb = files(
     'http/mutual_tls.cpp',
+    'http/routing/sserule.cpp',
+    'http/routing/websocketrule.cpp',
+    'http/zstd_compressor.cpp',
+    'http/zstd_decompressor.cpp',
     'redfish-core/src/dbus_log_watcher.cpp',
-    'redfish-core/src/error_messages.cpp',
     'redfish-core/src/error_message_utils.cpp',
+    'redfish-core/src/error_messages.cpp',
     'redfish-core/src/event_log.cpp',
     'redfish-core/src/filesystem_log_watcher.cpp',
     'redfish-core/src/filter_expr_executor.cpp',
     'redfish-core/src/filter_expr_printer.cpp',
     'redfish-core/src/heartbeat_messages.cpp',
+    'redfish-core/src/journal_read_state.cpp',
     'redfish-core/src/redfish.cpp',
     'redfish-core/src/registries.cpp',
     'redfish-core/src/resource_messages.cpp',
     'redfish-core/src/subscription.cpp',
     'redfish-core/src/task_messages.cpp',
+    'redfish-core/src/update_messages.cpp',
     'redfish-core/src/utils/dbus_utils.cpp',
     'redfish-core/src/utils/json_utils.cpp',
     'redfish-core/src/utils/time_utils.cpp',
@@ -421,9 +409,11 @@ srcfiles_bmcweb = files(
     'src/boost_asio_ssl.cpp',
     'src/boost_beast.cpp',
     'src/dbus_singleton.cpp',
+    'src/dbus_utility.cpp',
     'src/json_html_serializer.cpp',
     'src/ossl_random.cpp',
     'src/ssl_key_handler.cpp',
+    'src/webserver_cli.cpp',
     'src/webserver_run.cpp',
 )
 
@@ -471,175 +461,16 @@ bmcweblib = static_library(
     dependencies: bmcweb_dependencies,
 )
 
-# Generate the bmcwebd daemon
+# Generate the bmcweb daemon
 executable(
-  'bmcwebd',
-  srcfiles_bmcweb + ['src/webserver_main.cpp'],
-  include_directories : incdir,
-  dependencies: bmcweb_dependencies,
-  link_with: bmcweblib,
-  link_args: '-Wl,--gc-sections',
-  install: true,
-  install_dir:libexec,
-  export_dynamic: true,
-)
-# Generate the bmcweb CLI application
-executable(
-  'bmcweb',
-  ['src/webserver_cli.cpp','src/boost_asio.cpp'],
-  include_directories : incdir_cli,
-  dependencies: bmcweb_cli_dependencies,
-  install: true,
-  install_dir:bindir
+    'bmcweb',
+    'src/webserver_main.cpp',
+    include_directories: incdir,
+    dependencies: bmcweb_dependencies,
+    link_with: bmcweblib,
+    link_args: '-Wl,--gc-sections',
+    install: true,
+    install_dir: bindir,
 )
 
-srcfiles_unittest = files(
-    'test/http/crow_getroutes_test.cpp',
-    'test/http/http2_connection_test.cpp',
-    'test/http/http_body_test.cpp',
-    'test/http/http_connection_test.cpp',
-    'test/http/http_response_test.cpp',
-    'test/http/mutual_tls.cpp',
-    'test/http/mutual_tls_meta.cpp',
-    'test/http/parsing_test.cpp',
-    'test/http/router_test.cpp',
-    'test/http/server_sent_event_test.cpp',
-    'test/http/utility_test.cpp',
-    'test/http/verb_test.cpp',
-    'test/include/async_resolve_test.cpp',
-    'test/include/credential_pipe_test.cpp',
-    'test/include/dbus_utility_test.cpp',
-    'test/include/google/google_service_root_test.cpp',
-    'test/include/http_utility_test.cpp',
-    'test/include/human_sort_test.cpp',
-    'test/include/ibm/configfile_test.cpp',
-    'test/include/json_html_serializer.cpp',
-    'test/include/multipart_test.cpp',
-    'test/include/openbmc_dbus_rest_test.cpp',
-    'test/include/ossl_random.cpp',
-    'test/include/ssl_key_handler_test.cpp',
-    'test/include/str_utility_test.cpp',
-    'test/redfish-core/include/dbus_log_watcher_test.cpp',
-    'test/redfish-core/include/event_log_test.cpp',
-    'test/redfish-core/include/event_matches_filter_test.cpp',
-    'test/redfish-core/include/privileges_test.cpp',
-    'test/redfish-core/include/filter_expr_executor_test.cpp',
-    'test/redfish-core/include/filter_expr_parser_test.cpp',
-    'test/redfish-core/include/redfish_aggregator_test.cpp',
-    'test/redfish-core/include/registries_test.cpp',
-    'test/redfish-core/include/submit_test_event_test.cpp',
-    'test/redfish-core/include/utils/dbus_utils.cpp',
-    'test/redfish-core/include/utils/hex_utils_test.cpp',
-    'test/redfish-core/include/utils/ip_utils_test.cpp',
-    'test/redfish-core/include/utils/json_utils_test.cpp',
-    'test/redfish-core/include/redfish_test.cpp',
-    'test/redfish-core/include/utils/query_param_test.cpp',
-    'test/redfish-core/include/utils/sensor_utils_test.cpp',
-    'test/redfish-core/include/utils/stl_utils_test.cpp',
-    'test/redfish-core/include/utils/time_utils_test.cpp',
-    'test/redfish-core/lib/chassis_test.cpp',
-    'test/redfish-core/lib/manager_diagnostic_data_test.cpp',
-    'test/redfish-core/lib/power_subsystem_test.cpp',
-    'test/redfish-core/lib/service_root_test.cpp',
-    'test/redfish-core/lib/thermal_subsystem_test.cpp',
-    'test/redfish-core/lib/update_service_test.cpp',
-)
-
-if (get_option('tests').allowed())
-     gtest = dependency(
-        'gtest_main',
-        main: true,
-        version: '>=1.15.0',
-        required: true,
-    )
-    gmock = dependency('gmock', required: true)
-    gtestlib = static_library('gtestlib', dependencies: [gtest, gmock])
-    gtestdep = declare_dependency(
-        link_with: gtestlib,
-        dependencies: [
-            gtest.partial_dependency(includes: true),
-            gmock.partial_dependency(includes: true),
-        ],
-    )
-# generate the test executable
-    foreach test_src : srcfiles_unittest
-        test_bin = executable(
-            fs.stem(test_src),
-            srcfiles_bmcweb + test_src,
-            link_with: bmcweblib,
-            include_directories: incdir,
-            install_dir: bindir,
-            dependencies: bmcweb_dependencies + [gtestdep],
-        )
-        test(fs.stem(test_src), test_bin, protocol: 'gtest')
-    endforeach
-
-    # boot_order_config_test is built separately so that it links only
-    # against bmcweblib (which already contains all non-inline systems.hpp
-    # symbols compiled from redfish.cpp).  Including srcfiles_bmcweb here
-    # would recompile redfish.cpp alongside the test TU and cause multiple
-    # definition linker errors for the non-inline functions in systems.hpp.
-    boot_order_test_bin = executable(
-        'boot_order_config_test',
-        'test/BootOrderConfig/boot_order_config_test.cpp',
-        link_with: bmcweblib,
-        include_directories: incdir,
-        install_dir: bindir,
-        dependencies: bmcweb_dependencies + [gtestdep],
-    )
-    test('boot_order_config_test', boot_order_test_bin, protocol: 'gtest')
-
-    # system_test links only against bmcweblib to avoid ODR violations from
-    # non-inline functions in systems.hpp being defined in both redfish.cpp
-    # (already compiled into bmcweblib) and the test TU.
-    system_test_bin = executable(
-        'system_test',
-        'test/redfish-core/lib/system_test.cpp',
-        link_with: bmcweblib,
-        include_directories: incdir,
-        install_dir: bindir,
-        dependencies: bmcweb_dependencies + [gtestdep],
-    )
-    test('system_test', system_test_bin, protocol: 'gtest')
-
-    # log_services_dump_test and metadata_test link only against bmcweblib to
-    # avoid ODR violations from non-inline functions in log_services.hpp,
-    # event_service.hpp, and metadata.hpp being defined in both redfish.cpp
-    # (already compiled into bmcweblib) and the test TU.
-    log_services_dump_test_bin = executable(
-        'log_services_dump_test',
-        'test/redfish-core/lib/log_services_dump_test.cpp',
-        link_with: bmcweblib,
-        include_directories: incdir,
-        install_dir: bindir,
-        dependencies: bmcweb_dependencies + [gtestdep],
-    )
-    test('log_services_dump_test', log_services_dump_test_bin, protocol: 'gtest')
-
-    metadata_test_bin = executable(
-        'metadata_test',
-        'test/redfish-core/lib/metadata_test.cpp',
-        link_with: bmcweblib,
-        include_directories: incdir,
-        install_dir: bindir,
-        dependencies: bmcweb_dependencies + [gtestdep],
-    )
-    test('metadata_test', metadata_test_bin, protocol: 'gtest')
-    
-    # Build separately to avoid compiling redfish.cpp and the postcode header
-    # definitions into the same executable twice.
-    systems_logservices_postcode_test_bin = executable(
-        'systems_logservices_postcode',
-        'test/redfish-core/lib/systems_logservices_postcode.cpp',
-        link_with: bmcweblib,
-        include_directories: incdir,
-        install_dir: bindir,
-        dependencies: bmcweb_dependencies + [gtestdep],
-    )
-
-    test(
-        'systems_logservices_postcode',
-        systems_logservices_postcode_test_bin,
-        protocol: 'gtest',
-    )
-endif
+subdir('test')

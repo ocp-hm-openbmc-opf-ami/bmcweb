@@ -3,24 +3,44 @@
 // SPDX-FileCopyrightText: Copyright 2018 Intel Corporation
 #pragma once
 
+#include "bmcweb_config.h"
+
 #include "app.hpp"
+#include "async_resp.hpp"
 #include "dbus_utility.hpp"
 #include "error_messages.hpp"
 #include "generated/enums/resource.hpp"
+#include "http_request.hpp"
+#include "identity.hpp"
+#include "logging.hpp"
+#include "privileges.hpp"
 #include "query.hpp"
 #include "redfish_util.hpp"
 #include "registries/privilege_registry.hpp"
+#include "utils/dbus_utils.hpp"
 #include "utils/json_utils.hpp"
 #include "utils/stl_utils.hpp"
 
+#include <unistd.h>
+
+#include <boost/beast/http/field.hpp>
+#include <boost/beast/http/status.hpp>
+#include <boost/beast/http/verb.hpp>
 #include <boost/system/error_code.hpp>
 #include <boost/url/format.hpp>
 #include <sdbusplus/asio/property.hpp>
+#include <sdbusplus/message/native_types.hpp>
 #include <utils/service_utils.hpp>
 
 #include <array>
+#include <cstddef>
+#include <functional>
+#include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
+#include <tuple>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -28,7 +48,6 @@ namespace redfish
 {
 
 void getNTPProtocolEnabled(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp);
-std::string getHostName();
 
 static constexpr const char* serviceManagerService =
     "xyz.openbmc_project.Control.Service.Manager";
@@ -606,8 +625,7 @@ inline void getNetworkData(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                     std::string("/") + protocolName + "/Port"));
         }
     }
-
-} // namespace redfish
+}
 
 inline void afterSetNTP(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                         const boost::system::error_code& ec)
@@ -888,6 +906,12 @@ inline void handleProtocolRunning(
             {
                 if (entry.first.starts_with(netBasePath))
                 {
+                    if (entry.second.empty())
+                    {
+                        BMCWEB_LOG_ERROR(
+                            "Protocol handler: Mapper returned entry with no service");
+                        continue;
+                    }
                     setDbusProperty(
                         asyncResp, "IPMI/ProtocolEnabled",
                         entry.second.begin()->first, entry.first,
@@ -937,6 +961,13 @@ inline void handleProtocolEnabled(
             {
                 if (entry.first.starts_with(netBasePath))
                 {
+                    if (entry.second.empty())
+                    {
+                        BMCWEB_LOG_ERROR(
+                            "Protocol handler: Mapper returned entry with no service");
+                        continue;
+                    }
+
                     if (protocolEnabled)
                     {
                         BMCWEB_LOG_DEBUG("wait for get properties");
@@ -950,17 +981,6 @@ inline void handleProtocolEnabled(
                 }
             }
         });
-}
-inline std::string getHostName()
-{
-    std::string hostName;
-
-    std::array<char, HOST_NAME_MAX + 1> hostNameCStr{};
-    if (gethostname(hostNameCStr.data(), hostNameCStr.size()) == 0)
-    {
-        hostName = hostNameCStr.data();
-    }
-    return hostName;
 }
 
 inline void getNTPProtocolEnabled(
@@ -1382,19 +1402,6 @@ inline void patchSnmpCommunityString(
 
             asyncResp->res.result(boost::beast::http::status::no_content);
         });
-}
-
-inline void handleBmcNetworkProtocolHead(
-    crow::App& app, const crow::Request& req,
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
-{
-    if (!redfish::setUpRedfishRoute(app, req, asyncResp))
-    {
-        return;
-    }
-    asyncResp->res.addHeader(
-        boost::beast::http::field::link,
-        "</redfish/v1/JsonSchemas/ManagerNetworkProtocol/ManagerNetworkProtocol.json>; rel=describedby");
 }
 
 // Common helper to set a bool property on the SNMP SnmpUtils D-Bus object

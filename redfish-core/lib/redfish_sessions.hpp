@@ -5,25 +5,42 @@
 
 #include "account_service.hpp"
 #include "app.hpp"
+#include "async_resp.hpp"
 #include "cookies.hpp"
+#include "dbus_privileges.hpp"
 #include "error_messages.hpp"
 #include "generated/enums/session.hpp"
 #include "http/utility.hpp"
+#include "http_request.hpp"
+#include "http_response.hpp"
+#include "pam_authenticate.hpp"
 #include "persistent_data.hpp"
+#include "privileges.hpp"
 #include "query.hpp"
 #include "registries/privilege_registry.hpp"
 #include "sdbusplus/unpack_properties.hpp"
+#include "sessions.hpp"
 #include "user_info_utils.hpp"
 #include "utils/json_utils.hpp"
 
+#include <security/_pam_types.h>
+
+#include <boost/beast/http/field.hpp>
+#include <boost/beast/http/status.hpp>
+#include <boost/beast/http/verb.hpp>
 #include <boost/url/format.hpp>
 
+#include <chrono>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace redfish
 {
-
 constexpr const char* SessionManagerService =
     "xyz.openbmc_project.SessionManager";
 constexpr const char* SessionManagerObj = "/xyz/openbmc_project/SessionManager";
@@ -213,8 +230,8 @@ inline std::string getprivilege(int priv)
     if (priv == 1)
         return "Callback";
     else if (priv == 2)
-        return "ReadOnly"; // As per the IPMI specification, the User privilege
-                           // level maps to ReadOnly.
+        return "ReadOnly"; // As per the IPMI specification, the User
+                           // privilege level maps to ReadOnly.
     else if (priv == 3)
         return "Operator";
     else if (priv == 4)
@@ -660,8 +677,8 @@ inline void handleSessionDelete(
 
         // Unregister session
         crow::connections::systemBus->async_method_call(
-            [asyncResp, sessType, SessId,
-             req](const boost::system::error_code& ec, bool value) {
+            [asyncResp, sessType, SessId, currentSession = req.session](
+                const boost::system::error_code& ec, bool value) {
                 if (ec)
                 {
                     BMCWEB_LOG_DEBUG("Failed to unRegister: {}", ec);
@@ -680,8 +697,8 @@ inline void handleSessionDelete(
                         // If session type is Web, clear the session cookies
                         if (session)
                         {
-                            if (req.session != nullptr &&
-                                req.session->uniqueId ==
+                            if (currentSession != nullptr &&
+                                currentSession->uniqueId ==
                                     (persistent_data::getUniqueIdFromSessionID(
                                         static_cast<uint8_t>(SessId))) &&
                                 session->cookieAuth)
@@ -1113,17 +1130,6 @@ inline void handleActiveSessionCollectionGet(
     asyncResp->res.jsonValue["Members@odata.count"] = members.size();
 }
 
-inline void handleSessionCollectionMembersGet(
-    crow::App& app, const crow::Request& req,
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
-{
-    if (!redfish::setUpRedfishRoute(app, req, asyncResp))
-    {
-        return;
-    }
-    asyncResp->res.jsonValue = getSessionCollectionMembers();
-}
-
 inline void processAfterSessionCreation(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
     const crow::Request& req, const std::string& username,
@@ -1146,19 +1152,18 @@ inline void processAfterSessionCreation(
     if (session->isConfigureSelfOnly)
     {
         asyncResp->res.result(boost::beast::http::status::forbidden);
-        messages::passwordChangeRequired(
-            asyncResp->res,
-            boost::urls::format("/redfish/v1/AccountService/Accounts/{}",
-                                session->username));
+        boost::urls::url url = boost::urls::format(
+            "/redfish/v1/AccountService/Accounts/{}", session->username);
+        messages::addMessageToJsonRoot(asyncResp->res.jsonValue,
+                                       messages::passwordChangeRequired(url));
         return;
     }
     asyncResp->res.result(boost::beast::http::status::created);
     session->AMIsessionType = "Redfish";
+    std::string ipStr =
+        redfish::ip_util::extractIPv4FromMappedIPv6(req.serverIPAddress);
     crow::getUserInfo(asyncResp, username, session, req.serverIPAddress,
-                      [asyncResp, session, req]() {
-                          std::string ipStr =
-                              redfish::ip_util::extractIPv4FromMappedIPv6(
-                                  req.serverIPAddress);
+                      [asyncResp, session, ipStr]() {
                           fillSessionObject(asyncResp, *session, ipStr);
                       });
 }
@@ -1643,9 +1648,10 @@ inline void requestRoutesSession(App& app)
 
     // Note, the next two routes technically don't match the privilege
     // registry given the way login mechanisms work.  The base privilege
-    // registry lists this endpoint as requiring login privilege, but because
-    // this is the endpoint responsible for giving the login privilege, and it
-    // is itself its own route, it needs to not require Login
+    // registry lists this endpoint as requiring login privilege, but
+    // because this is the endpoint responsible for giving the login
+    // privilege, and it is itself its own route, it needs to not require
+    // Login
     BMCWEB_ROUTE(app, "/redfish/v1/SessionService/Sessions/")
         .privileges({})
         .methods(boost::beast::http::verb::post)(

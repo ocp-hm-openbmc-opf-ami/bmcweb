@@ -79,8 +79,8 @@ struct DateTimeString
     }
     static bool isDateTimeKey(std::string_view key)
     {
-        auto out = std::equal_range(timeKeys.begin(), timeKeys.end(), key);
-        return out.first != out.second;
+        auto out = std::ranges::equal_range(timeKeys, key);
+        return out.begin() != out.end();
     }
 };
 
@@ -123,7 +123,9 @@ ValueVisitor::result_type ValueVisitor::operator()(
     {
         BMCWEB_LOG_ERROR("Key {} doesn't exist in output, cannot filter",
                          static_cast<std::string>(x));
-        BMCWEB_LOG_DEBUG("Output {}", body.dump());
+        BMCWEB_LOG_DEBUG(
+            "Output {}",
+            body.dump(-1, ' ', true, nlohmann::json::error_handler_t::replace));
         return {};
     }
 
@@ -137,6 +139,17 @@ ValueVisitor::result_type ValueVisitor::operator()(
     if (iValue != nullptr)
     {
         return {*iValue};
+    }
+    const uint64_t* uValue = entry.get_ptr<const uint64_t*>();
+    if (uValue != nullptr)
+    {
+        // For now all values are coerced to signed
+        if (*uValue > std::numeric_limits<int64_t>::max())
+        {
+            BMCWEB_LOG_WARNING("Parsed uint is outside limits");
+            return {};
+        }
+        return {static_cast<int64_t>(*uValue)};
     }
     const std::string* strValue = entry.get_ptr<const std::string*>();
     if (strValue != nullptr)
@@ -186,7 +199,7 @@ bool doDoubleComparison(double left, filter_ast::ComparisonOpEnum comparator,
 {
     if (!std::isfinite(left) || !std::isfinite(right))
     {
-        BMCWEB_LOG_ERROR("Refusing to do comparision of non finite numbers");
+        BMCWEB_LOG_ERROR("Refusing to do comparison of non finite numbers");
         return false;
     }
     switch (comparator)

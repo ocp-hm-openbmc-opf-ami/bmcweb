@@ -3,15 +3,23 @@
 // SPDX-FileCopyrightText: Copyright 2018 Intel Corporation
 #pragma once
 
+#include "bmcweb_config.h"
+
 #include "app.hpp"
+#include "async_resp.hpp"
 #include "boost_formatters.hpp"
 #include "certificate_service.hpp"
 #include "dbus_utility.hpp"
 #include "error_messages.hpp"
 #include "ethernet.hpp"
 #include "generated/enums/account_service.hpp"
+#include "http_request.hpp"
+#include "http_response.hpp"
+#include "logging.hpp"
 #include "multipart_parser.hpp"
+#include "pam_authenticate.hpp"
 #include "persistent_data.hpp"
+#include "privileges.hpp"
 #include "query.hpp"
 #include "registries/privilege_registry.hpp"
 #include "sessions.hpp"
@@ -20,14 +28,27 @@
 #include "utils/ip_utils.hpp"
 #include "utils/json_utils.hpp"
 
+#include <security/_pam_types.h>
+#include <systemd/sd-bus.h>
+
+#include <boost/beast/http/field.hpp>
+#include <boost/beast/http/status.hpp>
+#include <boost/beast/http/verb.hpp>
 #include <boost/url/format.hpp>
 #include <boost/url/url.hpp>
 #include <event_service_manager.hpp>
 #include <nlohmann/json.hpp>
 #include <sdbusplus/asio/property.hpp>
+#include <sdbusplus/message.hpp>
 #include <sdbusplus/unpack_properties.hpp>
 
+#include <algorithm>
 #include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <format>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -44,7 +65,6 @@
 
 namespace redfish
 {
-
 constexpr const char* ldapConfigObjectName =
     "/xyz/openbmc_project/user/ldap/openldap";
 constexpr const char* adConfigObject =
@@ -74,8 +94,6 @@ constexpr const char* ldapRootObject = "/xyz/openbmc_project/user/ldap";
 constexpr const char* ldapDbusService = "xyz.openbmc_project.Ldap.Config";
 constexpr const char* ldapConfigInterface =
     "xyz.openbmc_project.User.Ldap.Config";
-constexpr const char* ldapCreateInterface =
-    "xyz.openbmc_project.User.Ldap.Create";
 constexpr const char* ldapEnableInterface = "xyz.openbmc_project.Object.Enable";
 constexpr const char* ldapPrivMapperInterface =
     "xyz.openbmc_project.User.PrivilegeMapper";
@@ -287,7 +305,8 @@ inline void populateOEMAMIChannelInfo(
         thisUser = req.session->username;
     }
 
-    crow::connections::systemBus->async_method_call(
+    dbus::utility::async_method_call(
+        asyncResp,
         [asyncResp](const boost::system::error_code ec1,
                     const std::map<std::string, dbus::utility::DbusVariantType>&
                         userInfo) {
@@ -319,7 +338,8 @@ inline void populateOEMAMIChannelInfo(
         "xyz.openbmc_project.User.Manager", "/xyz/openbmc_project/user",
         "xyz.openbmc_project.User.Manager", "GetUserInfo", thisUser, serverIp);
 
-    crow::connections::systemBus->async_method_call(
+    dbus::utility::async_method_call(
+        asyncResp,
         [asyncResp, userPrivileges,
          userChannelAccess](const boost::system::error_code& ec,
                             const std::map<uint8_t, std::string>& channelMap) {
@@ -407,17 +427,17 @@ inline bool translateUserGroup(const std::vector<std::string>& userGroups,
         }
         else if (userGroup == "hostconsole")
         {
-            // The hostconsole group controls who can access the host console
-            // port via ssh and websocket.
+            // The hostconsole group controls who can access the host
+            // console port via ssh and websocket.
             accountTypes.emplace_back("HostConsole");
         }
         else if (userGroup == "web")
         {
-            // 'web' is one of the valid groups in the UserGroups property of
-            // the user account in the D-Bus object. This group is currently not
-            // doing anything, and is considered to be equivalent to 'redfish'.
-            // 'redfish' user group is mapped to 'Redfish'and 'WebUI'
-            // AccountTypes, so do nothing here...
+            // 'web' is one of the valid groups in the UserGroups property
+            // of the user account in the D-Bus object. This group is
+            // currently not doing anything, and is considered to be
+            // equivalent to 'redfish'. 'redfish' user group is mapped to
+            // 'Redfish'and 'WebUI' AccountTypes, so do nothing here...
         }
         else if (userGroup == "media")
         {
@@ -467,17 +487,17 @@ inline std::tuple<bool, std::vector<std::string>> translateUserGroupGet(
         }
         else if (userGroup == "hostconsole")
         {
-            // The hostconsole group controls who can access the host console
-            // port via ssh and websocket.
+            // The hostconsole group controls who can access the host
+            // console port via ssh and websocket.
             accountTypes.emplace_back("HostConsole");
         }
         else if (userGroup == "web")
         {
-            // 'web' is one of the valid groups in the UserGroups property of
-            // the user account in the D-Bus object. This group is currently not
-            // doing anything, and is considered to be equivalent to 'redfish'.
-            // 'redfish' user group is mapped to 'Redfish'and 'WebUI'
-            // AccountTypes, so do nothing here...
+            // 'web' is one of the valid groups in the UserGroups property
+            // of the user account in the D-Bus object. This group is
+            // currently not doing anything, and is considered to be
+            // equivalent to 'redfish'. 'redfish' user group is mapped to
+            // 'Redfish'and 'WebUI' AccountTypes, so do nothing here...
         }
         else if (userGroup == "media")
         {
@@ -510,7 +530,8 @@ inline bool getUserGroupFromAccountType(
     crow::Response& res, const std::vector<std::string>& accountTypes,
     std::vector<std::string>& userGroups)
 {
-    // Need both Redfish and WebUI Account Types to map to 'redfish' User Group
+    // Need both Redfish and WebUI Account Types to map to 'redfish' User
+    // Group
     bool redfishType = false;
     bool webUIType = false;
 
@@ -590,8 +611,7 @@ inline void patchAccountTypes(
 {
     // Check if User is disabling own Redfish Account Type
     if (userSelf &&
-        (accountTypes.cend() ==
-         std::find(accountTypes.cbegin(), accountTypes.cend(), "Redfish")))
+        (accountTypes.cend() == std::ranges::find(accountTypes, "Redfish")))
     {
         BMCWEB_LOG_ERROR(
             "User disabling OWN Redfish Account Type is not allowed");
@@ -729,7 +749,10 @@ inline void parseLDAPConfigData(nlohmann::json& jsonResponse,
     nlohmann::json::object_t ldap;
     ldap["ServiceEnabled"] = confData.serviceEnabled;
     nlohmann::json::array_t serviceAddresses;
-    serviceAddresses.emplace_back(confData.uri);
+    if (!confData.uri.empty())
+    {
+        serviceAddresses.emplace_back(confData.uri);
+    }
     ldap["ServiceAddresses"] = std::move(serviceAddresses);
 
     nlohmann::json::object_t authentication;
@@ -742,7 +765,10 @@ inline void parseLDAPConfigData(nlohmann::json& jsonResponse,
     nlohmann::json::object_t ldapService;
     nlohmann::json::object_t searchSettings;
     nlohmann::json::array_t baseDistinguishedNames;
-    baseDistinguishedNames.emplace_back(confData.baseDN);
+    if (!confData.baseDN.empty())
+    {
+        baseDistinguishedNames.emplace_back(confData.baseDN);
+    }
 
     searchSettings["BaseDistinguishedNames"] =
         std::move(baseDistinguishedNames);
@@ -821,7 +847,8 @@ inline void handleRoleMapPatch(
                                        asyncResp);
                     return;
                 }
-                crow::connections::systemBus->async_method_call(
+                dbus::utility::async_method_call(
+                    asyncResp,
                     [asyncResp, roleMapObjData, serverType, index, successCount,
                      pendingCount,
                      totalCount](const boost::system::error_code& ec) {
@@ -1029,7 +1056,8 @@ inline void handleRoleMapPatch(
                 BMCWEB_LOG_DEBUG("Remote Group={},LocalRole={}", *remoteGroup,
                                  *localRole);
 
-                crow::connections::systemBus->async_method_call(
+                dbus::utility::async_method_call(
+                    asyncResp,
                     [asyncResp, serverType, localRole, remoteGroup,
                      successCount, pendingCount,
                      totalCount](const boost::system::error_code& ec) {
@@ -1148,8 +1176,16 @@ inline void getLDAPConfigData(const std::string& ldapType,
                          it != ldapObjects.rend(); ++it)
                     {
                         const auto& object = *it;
-                        // let's find the object whose ldap type is equal to the
-                        // given type
+                        // let's
+                        // find the
+                        // object
+                        // whose
+                        // ldap
+                        // type is
+                        // equal to
+                        // the
+                        // given
+                        // type
                         if (object.first.str.find(searchString) ==
                             std::string::npos)
                         {
@@ -2325,7 +2361,7 @@ inline void setErrorMessageId(
             auto it = msg.find("MessageId");
             if (it != msg.end() && it->is_string())
             {
-                const std::string& id = *it;
+                const std::string& id = it->get<std::string>();
                 if (id.find(messageId) != std::string::npos)
                 {
                     alreadySet = true;
@@ -2433,13 +2469,13 @@ inline void handleAccountServiceClientCertificatesGet(
     {
         return;
     }
-    asyncResp->res.jsonValue["@odata.id"] =
+
+    nlohmann::json& json = asyncResp->res.jsonValue;
+    json["@odata.id"] =
         "/redfish/v1/AccountService/MultiFactorAuth/ClientCertificate/Certificates";
-    asyncResp->res.jsonValue["@odata.type"] =
-        "#CertificateCollection.CertificateCollection";
-    asyncResp->res.jsonValue["Name"] = "Client Certificate Collection";
-    asyncResp->res.jsonValue["Description"] =
-        "A Collection of Client Certificate instances";
+    json["@odata.type"] = json_util::odataType("CertificateCollection");
+    json["Name"] = "Client Certificates Collection";
+    json["Description"] = "Multi-factor Authentication Client Certificates";
     getClientCertificates(asyncResp, "/Members"_json_pointer);
 }
 
@@ -2454,31 +2490,18 @@ inline CertificateMappingAttribute getCertificateMapping(
         {
             return CertificateMappingAttribute::CommonName;
         }
-        break;
         case MTLSCommonNameParseMode::Whole:
         {
             return CertificateMappingAttribute::Whole;
         }
-        break;
         case MTLSCommonNameParseMode::UserPrincipalName:
         {
             return CertificateMappingAttribute::UserPrincipalName;
         }
-        break;
-
-        case MTLSCommonNameParseMode::Meta:
-        {
-            if constexpr (BMCWEB_META_TLS_COMMON_NAME_PARSING)
-            {
-                return CertificateMappingAttribute::CommonName;
-            }
-        }
-        break;
         default:
         {
             return CertificateMappingAttribute::Invalid;
         }
-        break;
     }
 }
 
@@ -2685,9 +2708,10 @@ inline void handleRespondToUnauthenticatedClientsPatch(
 {
     if (req.session != nullptr)
     {
-        // Sanity check.  If the user isn't currently authenticated with mutual
-        // TLS, they very likely are about to permanently lock themselves out.
-        // Make sure they're using mutual TLS before allowing locking.
+        // Sanity check.  If the user isn't currently authenticated with
+        // mutual TLS, they very likely are about to permanently lock
+        // themselves out. Make sure they're using mutual TLS before
+        // allowing locking.
         if (req.session->sessionType != persistent_data::SessionType::MutualTLS)
         {
             messages::propertyValueExternalConflict(
@@ -2942,8 +2966,8 @@ inline void handleRadiusSSLCertificateUploadAction(
                             return;
                         }
 
-                        // Proceed with reading SSL context if both Enable and
-                        // EnableEapTLS are true
+                        // Proceed with reading SSL context if both Enable
+                        // and EnableEapTLS are true
                         readRadiusSSLContext(asyncResp, parser);
                     });
             });
@@ -3718,7 +3742,8 @@ inline void handleAccountServicePatch(
 
     if (passwordcomplexity)
     {
-        crow::connections::systemBus->async_method_call(
+        dbus::utility::async_method_call(
+            asyncResp,
             [asyncResp,
              passwordcomplexity](const boost::system::error_code ec) {
                 if (ec)
@@ -3747,7 +3772,8 @@ inline void handleAccountServicePatch(
             return;
         }
 
-        crow::connections::systemBus->async_method_call(
+        dbus::utility::async_method_call(
+            asyncResp,
             [asyncResp, rememberRange](const boost::system::error_code ec) {
                 if (ec)
                 {
@@ -3790,14 +3816,13 @@ inline void handleAccountServicePatch(
 
     if (unlockTimeout)
     {
-        // Account will be locked permanently after the N number of failed login
-        // attempts if we set unlockTimeout value to be 0.
+        // Account will be locked permanently after the N number of failed
+        // login attempts if we set unlockTimeout value to be 0.
         /*if (unlockTimeout.value() == 0)
         {
-            BMCWEB_LOG_INFO("Unlock timeout value must be greater than zero");
-            messages::propertyValueNotInList(asyncResp->res, "unlockTimeout",
-                                             "AccountLockoutDuration");
-            return;
+            BMCWEB_LOG_INFO("Unlock timeout value must be greater than
+        zero"); messages::propertyValueNotInList(asyncResp->res,
+        "unlockTimeout", "AccountLockoutDuration"); return;
         }*/
         sdbusplus::asio::setProperty(
             *crow::connections::systemBus, "xyz.openbmc_project.User.Manager",
@@ -3877,10 +3902,12 @@ inline void handleAccountCollectionGet(
     {
         thisUser = req.session->username;
     }
+    std::string serverIp = redfish::ip_util::stripIPv6ZoneId(
+        redfish::ip_util::extractIPv4FromMappedIPv6(req.serverIPAddress));
     sdbusplus::message::object_path path("/xyz/openbmc_project/user");
     dbus::utility::getManagedObjects(
         "xyz.openbmc_project.User.Manager", path,
-        [asyncResp, req, thisUser, effectiveUserPrivileges](
+        [asyncResp, serverIp, thisUser, effectiveUserPrivileges](
             const boost::system::error_code& ec,
             const dbus::utility::ManagedObjectType& users) {
             if (ec)
@@ -3897,11 +3924,6 @@ inline void handleAccountCollectionGet(
 
             nlohmann::json& memberArray = asyncResp->res.jsonValue["Members"];
             memberArray = nlohmann::json::array();
-
-            std::string serverIp = redfish::ip_util::stripIPv6ZoneId(
-                redfish::ip_util::extractIPv4FromMappedIPv6(
-                    req.serverIPAddress));
-
             for (const auto& userpath : users)
             {
                 std::string user = userpath.first.filename();
@@ -3913,7 +3935,8 @@ inline void handleAccountCollectionGet(
                     return;
                 }
 
-                crow::connections::systemBus->async_method_call(
+                dbus::utility::async_method_call(
+                    asyncResp,
                     [asyncResp, thisUser, userCanSeeAllAccounts, userCanSeeSelf,
                      user, &memberArray](
                         const boost::system::error_code ec1,
@@ -4061,7 +4084,8 @@ inline void processAfterCreateUser(
         sdbusplus::message::object_path tempObjPath(rootUserDbusPath);
         tempObjPath /= username;
         const std::string userPath(tempObjPath);
-        crow::connections::systemBus->async_method_call(
+        dbus::utility::async_method_call(
+            asyncResp,
             [asyncResp, retval](const boost::system::error_code& ec3) {
                 if (ec3)
                 {
@@ -4095,7 +4119,8 @@ inline void processAfterCreateUser(
     // Handle password change requirement
     if (username != "root" && passwordChangeRequired)
     {
-        crow::connections::systemBus->async_method_call(
+        dbus::utility::async_method_call(
+            asyncResp,
             [asyncResp](const boost::system::error_code& ec4) {
                 if (ec4)
                 {
@@ -4216,7 +4241,8 @@ inline void processAfterGetAllGroups(
             return;
         }
 
-        crow::connections::systemBus->async_method_call(
+        dbus::utility::async_method_call(
+            asyncResp,
             [=](const boost::system::error_code& ec2, sdbusplus::message_t& m) {
                 if (ec2)
                 {
@@ -4252,7 +4278,8 @@ inline void processAfterGetAllGroups(
             return;
         }
 
-        crow::connections::systemBus->async_method_call(
+        dbus::utility::async_method_call(
+            asyncResp,
             [=](const boost::system::error_code& ec1,
                 sdbusplus::message_t& m1) {
                 processAfterCreateUser(asyncResp, username, password, ec1, m1,
@@ -4281,7 +4308,8 @@ inline void validateChannelPrivilegesCreateUser(
     nlohmann::json userChannelPrivileges, bool channelPrivilegesProvided,
     std::optional<std::string> smtpMailId)
 {
-    crow::connections::systemBus->async_method_call(
+    dbus::utility::async_method_call(
+        asyncResp,
         [asyncResp, username, password, roleIdJson, enabled, accountTypes,
          passwordChangeRequired, algorithm, encryption, accessMode, hasSNMP,
          userChannelPrivileges, channelPrivilegesProvided,
@@ -4439,7 +4467,8 @@ inline void validateChannelPrivilegesCreateUser(
                             validChannelPrivFlag = false;
                         }
                         else if (validChannelPrivileges.find(
-                                     entry["ChannelPrivilege"]) ==
+                                     entry["ChannelPrivilege"]
+                                         .get<std::string>()) ==
                                  validChannelPrivileges.end())
                         {
                             messages::propertyValueNotInList(
@@ -4485,8 +4514,8 @@ inline void validateChannelPrivilegesCreateUser(
                         {
                             for (const auto& entry : userChannelPrivileges)
                             {
-                                // Use auto for get<> result if the compiler is
-                                // being strict
+                                // Use auto for get<> result if the compiler
+                                // is being strict
                                 auto channelId =
                                     entry["ChannelId"].get<uint8_t>();
                                 if (channelId == channel)
@@ -4869,11 +4898,12 @@ inline void handleAccountGet(
     }
 
     sdbusplus::message::object_path path("/xyz/openbmc_project/user");
+    auto reqCopy = std::make_shared<crow::Request>(req.copy());
     dbus::utility::getManagedObjects(
         "xyz.openbmc_project.User.Manager", path,
         [asyncResp, accountName,
-         req](const boost::system::error_code& ec,
-              const dbus::utility::ManagedObjectType& users) {
+         reqCopy](const boost::system::error_code& ec,
+                  const dbus::utility::ManagedObjectType& users) {
             if (ec)
             {
                 messages::internalError(asyncResp->res);
@@ -4997,7 +5027,7 @@ inline void handleAccountGet(
                     asyncResp->res.jsonValue["Oem"]["Ami"]["@odata.type"] =
                         json_util::odataType("AmiManagerAccount");
                     populateOEMAMIChannelInfo(userPrivileges, userChannelAccess,
-                                              asyncResp, req);
+                                              asyncResp, *reqCopy);
 
                     if (snmpAccessEnableStatus == nullptr)
                     {
@@ -5096,7 +5126,8 @@ inline void handleAccountDelete(
             }
 
             auto deleteUserManagerAccount = [asyncResp, username, userPath]() {
-                crow::connections::systemBus->async_method_call(
+                dbus::utility::async_method_call(
+                    asyncResp,
                     [asyncResp, username](const boost::system::error_code& ec) {
                         if (ec)
                         {
@@ -5118,7 +5149,8 @@ inline void handleAccountDelete(
 
             if (hasSNMPuserPath)
             {
-                crow::connections::systemBus->async_method_call(
+                dbus::utility::async_method_call(
+                    asyncResp,
                     [asyncResp, username, deleteUserManagerAccount](
                         const boost::system::error_code& ec) {
                         if (ec)
@@ -6020,11 +6052,12 @@ inline void handleAccountPatch(
     }
 
     sdbusplus::message::object_path path("/xyz/openbmc_project/user");
+    auto reqCopy = std::make_shared<crow::Request>(req.copy());
     dbus::utility::getManagedObjects(
         "xyz.openbmc_project.User.Manager", path,
         [asyncResp, username,
-         req](const boost::system::error_code& ec,
-              const dbus::utility::ManagedObjectType& users) {
+         reqCopy](const boost::system::error_code& ec,
+                  const dbus::utility::ManagedObjectType& users) {
             if (ec)
             {
                 messages::internalError(asyncResp->res);
@@ -6082,10 +6115,11 @@ inline void handleAccountPatch(
             }
 
             Privileges effectiveUserPrivileges =
-                redfish::getUserPrivileges(*req.session);
+                redfish::getUserPrivileges(*reqCopy->session);
             Privileges configureUsers = {"ConfigureUsers"};
             bool userHasConfigureUsers =
-                effectiveUserPrivileges.isSupersetOf(configureUsers);
+                effectiveUserPrivileges.isSupersetOf(configureUsers) &&
+                !reqCopy->session->isConfigureSelfOnly;
 
             UserUpdateParams userParams;
             std::optional<std::vector<nlohmann::json>>
@@ -6093,12 +6127,12 @@ inline void handleAccountPatch(
             std::optional<nlohmann::json> snmpJson; // SNMP sub-object
             std::optional<nlohmann::json> smtpJson; // SMTP sub-object
 
-            userParams.userSelf = (username == req.session->username);
+            userParams.userSelf = (username == reqCopy->session->username);
 
             if (userHasConfigureUsers)
             {
                 if (!json_util::readJsonPatch(
-                        req, asyncResp->res,                                //
+                        *reqCopy, asyncResp->res,                           //
                         "UserName", userParams.username,                    //
                         "Password", userParams.password,                    //
                         "RoleId", userParams.roleId,                        //
@@ -6124,8 +6158,8 @@ inline void handleAccountPatch(
                 }
 
                 // ConfigureSelf accounts can only modify their password
-                if (!json_util::readJsonPatch(req, asyncResp->res, "Password",
-                                              userParams.password))
+                if (!json_util::readJsonPatch(*reqCopy, asyncResp->res,
+                                              "Password", userParams.password))
                 {
                     BMCWEB_LOG_DEBUG(
                         "User with ConfigureSelf attempting to modify restricted properties.");
@@ -6268,7 +6302,8 @@ inline void handleAccountPatch(
             // updating user properties other then username. If username
             // provided doesn't match the URI, then we are treating this as
             // user rename request.
-            userParams.session = req.session; // Pass session for ConfigureSelf
+            userParams.session =
+                reqCopy->session; // Pass session for ConfigureSelf
 
             // If Username is same as current user name skip rename
             if (userParams.username && *userParams.username != username)
@@ -6287,9 +6322,9 @@ inline void handleAccountPatch(
                 else
                 {
                     crow::connections::systemBus->async_method_call(
-                        [asyncResp, username, userParams, existingUserParams,
-                         req](const boost::system::error_code& ec,
-                              sdbusplus::message_t& m) mutable {
+                        [asyncResp, username, userParams, existingUserParams](
+                            const boost::system::error_code& ec,
+                            sdbusplus::message_t& m) mutable {
                             std::string newUser =
                                 userParams.username.value_or("");
 
@@ -6416,8 +6451,8 @@ inline void requestAccountServiceRoutes(App& app)
 
     BMCWEB_ROUTE(app, "/redfish/v1/AccountService/Accounts/<str>/")
         // TODO this privilege should be using the generated endpoints, but
-        // because of the special handling of ConfigureSelf, it's not able to
-        // yet
+        // because of the special handling of ConfigureSelf, it's not able
+        // to yet
         .privileges({{"ConfigureUsers"}, {"ConfigureSelf"}})
         .methods(boost::beast::http::verb::patch)(
             std::bind_front(handleAccountPatch, std::ref(app)));

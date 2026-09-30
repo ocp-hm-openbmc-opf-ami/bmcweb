@@ -17,6 +17,15 @@ enum class PCIeTypes{
     Gen6,
 };
 
+enum class CXLDynamicCapacityPolicies{
+    Invalid,
+    Free,
+    Contiguous,
+    Prescriptive,
+    TagBased,
+    EnableSharedAccess,
+};
+
 enum class DeviceType{
     Invalid,
     SingleFunction,
@@ -53,12 +62,13 @@ enum class CXLDeviceType{
     Type3,
 };
 
-enum class CXLDynamicCapacityPolicies{
+enum class CXLProtocolVersion{
     Invalid,
-    Free,
-    Contiguous,
-    Prescriptive,
-    TagBased,
+    CXL1_1,
+    CXL2_0,
+    CXL3_0,
+    CXL3_1,
+    CXL3_2,
 };
 
 NLOHMANN_JSON_SERIALIZE_ENUM(PCIeTypes, {
@@ -69,6 +79,15 @@ NLOHMANN_JSON_SERIALIZE_ENUM(PCIeTypes, {
     {PCIeTypes::Gen4, "Gen4"},
     {PCIeTypes::Gen5, "Gen5"},
     {PCIeTypes::Gen6, "Gen6"},
+});
+
+NLOHMANN_JSON_SERIALIZE_ENUM(CXLDynamicCapacityPolicies, {
+    {CXLDynamicCapacityPolicies::Invalid, "Invalid"},
+    {CXLDynamicCapacityPolicies::Free, "Free"},
+    {CXLDynamicCapacityPolicies::Contiguous, "Contiguous"},
+    {CXLDynamicCapacityPolicies::Prescriptive, "Prescriptive"},
+    {CXLDynamicCapacityPolicies::TagBased, "TagBased"},
+    {CXLDynamicCapacityPolicies::EnableSharedAccess, "EnableSharedAccess"},
 });
 
 NLOHMANN_JSON_SERIALIZE_ENUM(DeviceType, {
@@ -107,13 +126,14 @@ NLOHMANN_JSON_SERIALIZE_ENUM(CXLDeviceType, {
     {CXLDeviceType::Type3, "Type3"},
 });
 
-NLOHMANN_JSON_SERIALIZE_ENUM(CXLDynamicCapacityPolicies, {
-    {CXLDynamicCapacityPolicies::Invalid, "Invalid"},
-    {CXLDynamicCapacityPolicies::Free, "Free"},
-    {CXLDynamicCapacityPolicies::Contiguous, "Contiguous"},
-    {CXLDynamicCapacityPolicies::Prescriptive, "Prescriptive"},
-    {CXLDynamicCapacityPolicies::TagBased, "TagBased"},
+NLOHMANN_JSON_SERIALIZE_ENUM(CXLProtocolVersion, {
+    {CXLProtocolVersion::Invalid, "Invalid"},
+    {CXLProtocolVersion::CXL1_1, "CXL1_1"},
+    {CXLProtocolVersion::CXL2_0, "CXL2_0"},
+    {CXLProtocolVersion::CXL3_0, "CXL3_0"},
+    {CXLProtocolVersion::CXL3_1, "CXL3_1"},
+    {CXLProtocolVersion::CXL3_2, "CXL3_2"},
 });
 
-}
 // clang-format on
+} // namespace pcie_device

@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!---->
 <!--################################################################################       -->
-<!--# Redfish Schema:  CXLLogicalDevice v1.2.1                                             -->
+<!--# Redfish Schema:  CXLLogicalDevice v1.4.0                                             -->
 <!--#                                                                                      -->
 <!--# For a detailed change log, see the README file contained in the DSP8010 bundle,      -->
 <!--# available at http://www.dmtf.org/standards/redfish                                   -->
-<!--# Copyright 2014-2024 DMTF.                                                            -->
+<!--# Copyright 2014-2026 DMTF.                                                            -->
 <!--# For the full DMTF copyright policy, see http://www.dmtf.org/about/policies/copyright -->
 <!--################################################################################       -->
 <!---->
@@ -46,6 +46,12 @@
   <edmx:Reference Uri="http://redfish.dmtf.org/schemas/v1/MemoryRegionCollection_v1.xml">
     <edmx:Include Namespace="MemoryRegionCollection"/>
   </edmx:Reference>
+  <edmx:Reference Uri="http://redfish.dmtf.org/schemas/v1/MemoryExtent_v1.xml">
+    <edmx:Include Namespace="MemoryExtent"/>
+  </edmx:Reference>
+  <edmx:Reference Uri="http://redfish.dmtf.org/schemas/v1/PCIeDevice_v1.xml">
+    <edmx:Include Namespace="PCIeDevice"/>
+  </edmx:Reference>
 
   <edmx:DataServices>
 
@@ -78,6 +84,184 @@
           </Collection>
         </Annotation>
       </EntityType>
+
+      <Action Name="PassphraseSecureErase" IsBound="true">
+        <Annotation Term="OData.Description" String="This action securely erases the CXL logical device."/>
+        <Annotation Term="OData.LongDescription" String="This action shall perform a CXL Specification-defined secure erase of the CXL logical device."/>
+        <Parameter Name="CXLLogicalDevice" Type="CXLLogicalDevice.v1_0_0.Actions"/>
+        <Parameter Name="Passphrase" Type="Edm.String" Nullable="false">
+          <Annotation Term="OData.Description" String="The passphrase required to complete the operation."/>
+          <Annotation Term="OData.LongDescription" String="This property shall contain the passphrase required to complete this action."/>
+        </Parameter>
+        <Parameter Name="PassphraseType" Type="CXLLogicalDevice.v1_3_0.PassphraseType" Nullable="false">
+          <Annotation Term="OData.Description" String="The type of passphrase supplied for the operation."/>
+          <Annotation Term="OData.LongDescription" String="This property shall contain the type of passphrase supplied for the operation."/>
+        </Parameter>
+        <Annotation Term="Redfish.Revisions">
+          <Collection>
+            <Record>
+              <PropertyValue Property="Kind" EnumMember="Redfish.RevisionKind/Added"/>
+              <PropertyValue Property="Version" String="v1_3_0"/>
+            </Record>
+          </Collection>
+        </Annotation>
+      </Action>
+
+      <Action Name="FreezeSecurityState" IsBound="true">
+        <Annotation Term="OData.Description" String="Freezes the security state of the CXL logical device."/>
+        <Annotation Term="OData.LongDescription" String="This action shall freeze the security state of the CXL logical device."/>
+        <Parameter Name="CXLLogicalDevice" Type="CXLLogicalDevice.v1_0_0.Actions"/>
+        <Annotation Term="Redfish.Revisions">
+          <Collection>
+            <Record>
+              <PropertyValue Property="Kind" EnumMember="Redfish.RevisionKind/Added"/>
+              <PropertyValue Property="Version" String="v1_3_0"/>
+            </Record>
+          </Collection>
+        </Annotation>
+      </Action>
+
+      <Action Name="SetPassphrase" IsBound="true">
+        <Annotation Term="OData.Description" String="Sets the passphrase for the CXL logical device."/>
+        <Annotation Term="OData.LongDescription" String="This action shall set the passphrase for the CXL logical device."/>
+        <Parameter Name="CXLLogicalDevice" Type="CXLLogicalDevice.v1_0_0.Actions"/>
+        <Parameter Name="PassphraseType" Type="CXLLogicalDevice.v1_3_0.PassphraseType" Nullable="false">
+          <Annotation Term="OData.Description" String="The type of passphrase supplied for the operation."/>
+          <Annotation Term="OData.LongDescription" String="This property shall contain the type of passphrase supplied for the operation."/>
+        </Parameter>
+        <Parameter Name="Passphrase" Type="Edm.String" Nullable="false">
+          <Annotation Term="OData.Description" String="The passphrase required to complete the operation."/>
+          <Annotation Term="OData.LongDescription" String="This property shall contain the passphrase required to complete this action."/>
+        </Parameter>
+        <Parameter Name="NewPassphrase" Type="Edm.String" Nullable="false">
+          <Annotation Term="OData.Description" String="The new passphrase to set for the CXL logical device."/>
+          <Annotation Term="OData.LongDescription" String="This parameter shall contain the new passphrase to set for the CXL logical device."/>
+        </Parameter>
+        <Annotation Term="Redfish.Revisions">
+          <Collection>
+            <Record>
+              <PropertyValue Property="Kind" EnumMember="Redfish.RevisionKind/Added"/>
+              <PropertyValue Property="Version" String="v1_3_0"/>
+            </Record>
+          </Collection>
+        </Annotation>
+      </Action>
+
+      <Action Name="DisablePassphrase" IsBound="true">
+        <Annotation Term="OData.Description" String="Disables the passphrase for the CXL logical device."/>
+        <Annotation Term="OData.LongDescription" String="This action shall disable the passphrase for the CXL logical device."/>
+        <Parameter Name="CXLLogicalDevice" Type="CXLLogicalDevice.v1_0_0.Actions"/>
+        <Parameter Name="PassphraseType" Type="CXLLogicalDevice.v1_3_0.PassphraseType" Nullable="false">
+          <Annotation Term="OData.Description" String="The type of passphrase supplied for the operation."/>
+          <Annotation Term="OData.LongDescription" String="This property shall contain the type of passphrase supplied for the operation."/>
+        </Parameter>
+        <Parameter Name="Passphrase" Type="Edm.String" Nullable="false">
+          <Annotation Term="OData.Description" String="The passphrase required to complete the operation."/>
+          <Annotation Term="OData.LongDescription" String="This property shall contain the passphrase required to complete this action."/>
+        </Parameter>
+        <Annotation Term="Redfish.Revisions">
+          <Collection>
+            <Record>
+              <PropertyValue Property="Kind" EnumMember="Redfish.RevisionKind/Added"/>
+              <PropertyValue Property="Version" String="v1_3_0"/>
+            </Record>
+          </Collection>
+        </Annotation>
+      </Action>
+
+      <Action Name="Unlock" IsBound="true">
+        <Annotation Term="OData.Description" String="Unlocks the CXL logical device."/>
+        <Annotation Term="OData.LongDescription" String="This action shall unlock the CXL logical device."/>
+        <Parameter Name="CXLLogicalDevice" Type="CXLLogicalDevice.v1_0_0.Actions"/>
+        <Parameter Name="PassphraseType" Type="CXLLogicalDevice.v1_3_0.PassphraseType" Nullable="false">
+          <Annotation Term="OData.Description" String="The type of passphrase supplied for the operation."/>
+          <Annotation Term="OData.LongDescription" String="This property shall contain the type of passphrase supplied for the operation."/>
+        </Parameter>
+        <Parameter Name="Passphrase" Type="Edm.String" Nullable="false">
+          <Annotation Term="OData.Description" String="The passphrase required to complete the operation."/>
+          <Annotation Term="OData.LongDescription" String="This property shall contain the passphrase required to complete this action."/>
+        </Parameter>
+        <Annotation Term="Redfish.Revisions">
+          <Collection>
+            <Record>
+              <PropertyValue Property="Kind" EnumMember="Redfish.RevisionKind/Added"/>
+              <PropertyValue Property="Version" String="v1_3_0"/>
+            </Record>
+          </Collection>
+        </Annotation>
+      </Action>
+
+      <Action Name="DynamicCapacityAdd" IsBound="true">
+        <Annotation Term="OData.Description" String="Adds dynamic capacity to this CXL logical device."/>
+        <Annotation Term="OData.LongDescription" String="This action shall add dynamic capacity to this CXL logical device."/>
+        <Parameter Name="CXLLogicalDevice" Type="CXLLogicalDevice.v1_0_0.Actions"/>
+        <Parameter Name="Policy" Type="PCIeDevice.CXLDynamicCapacityPolicies" Nullable="false">
+          <Annotation Term="OData.Description" String="The policy to apply to this operation."/>
+          <Annotation Term="OData.LongDescription" String="This parameter shall contain the policy to apply to this operation."/>
+        </Parameter>
+        <Parameter Name="RegionNumber" Type="Edm.Int64">
+          <Annotation Term="OData.Description" String="The memory region number."/>
+          <Annotation Term="OData.LongDescription" String="This parameter shall contain the number of memory region for the new capacity.  This parameter shall be required if `Policy` contains `Free`, `Contiguous`, or `EnableSharedAccess`."/>
+        </Parameter>
+        <Parameter Name="Length" Type="Edm.Int64">
+          <Annotation Term="OData.Description" String="The size of the dynamic capacity to add."/>
+          <Annotation Term="OData.LongDescription" String="This parameter shall contain the size of the dynamic capacity to add.  This parameter shall be required if `Policy` contains `Free` or `Contiguous`."/>
+        </Parameter>
+        <Parameter Name="Tag" Type="Edm.String">
+          <Annotation Term="OData.Description" String="The tag assigned to the dynamic capacity to add."/>
+          <Annotation Term="OData.LongDescription" String="This parameter shall contain the tag assigned to the dynamic capacity to add.  This parameter shall be required if `Policy` contains `Free`, `Contiguous`, or `EnableSharedAccess`."/>
+        </Parameter>
+        <Parameter Name="ExtentList" Type="Collection(MemoryExtent.MemoryExtent)">
+          <Annotation Term="OData.Description" String="The array of links to memory extents to add."/>
+          <Annotation Term="OData.LongDescription" String="This parameter shall contain an array of links to resources of type `MemoryExtent` that represent the dynamic capacity to add.  This parameter shall be required if `Policy` contains `Prescriptive`."/>
+        </Parameter>
+        <Annotation Term="Redfish.Revisions">
+          <Collection>
+            <Record>
+              <PropertyValue Property="Kind" EnumMember="Redfish.RevisionKind/Added"/>
+              <PropertyValue Property="Version" String="v1_4_0"/>
+            </Record>
+          </Collection>
+        </Annotation>
+      </Action>
+
+      <Action Name="DynamicCapacityRelease" IsBound="true">
+        <Annotation Term="OData.Description" String="Releases dynamic capacity from this CXL logical device."/>
+        <Annotation Term="OData.LongDescription" String="This action shall release dynamic capacity from this CXL logical device."/>
+        <Parameter Name="CXLLogicalDevice" Type="CXLLogicalDevice.v1_0_0.Actions"/>
+        <Parameter Name="Policy" Type="PCIeDevice.CXLDynamicCapacityPolicies" Nullable="false">
+          <Annotation Term="OData.Description" String="The policy to apply to this operation."/>
+          <Annotation Term="OData.LongDescription" String="This parameter shall contain the policy to apply to this operation."/>
+        </Parameter>
+        <Parameter Name="ForcedRemoval" Type="Edm.Boolean" Nullable="false">
+          <Annotation Term="OData.Description" String="Indicates whether to perform a forced removal of the dynamic capacity."/>
+          <Annotation Term="OData.LongDescription" String="This parameter shall indicate whether to perform a forced removal of the dynamic capacity.  If `true`, the device will not wait for a host response and the host immediately loses access to released capacity."/>
+        </Parameter>
+        <Parameter Name="SanitizeOnRelease" Type="Edm.Boolean" Nullable="false">
+          <Annotation Term="OData.Description" String="Indicates whether the dynamic capacity is sanitized after release."/>
+          <Annotation Term="OData.LongDescription" String="This parameter shall indicate whether the dynamic capacity is sanitized after release."/>
+        </Parameter>
+        <Parameter Name="Length" Type="Edm.Int64">
+          <Annotation Term="OData.Description" String="The size of dynamic capacity to release."/>
+          <Annotation Term="OData.LongDescription" String="This parameter shall contain the size of dynamic capacity to release.  This parameter shall be required if `Policy` contains `TagBased`."/>
+        </Parameter>
+        <Parameter Name="Tag" Type="Edm.String">
+          <Annotation Term="OData.Description" String="The tag assigned to the dynamic capacity to release."/>
+          <Annotation Term="OData.LongDescription" String="This parameter shall contain the tag assigned to the dynamic capacity to release.  This parameter shall be required if `Policy` contains `TagBased`."/>
+        </Parameter>
+        <Parameter Name="ExtentList" Type="Collection(MemoryExtent.MemoryExtent)">
+          <Annotation Term="OData.Description" String="The array of links to memory extents to release."/>
+          <Annotation Term="OData.LongDescription" String="This parameter shall contain an array of links to resources of type `MemoryExtent` that represent the dynamic capacity to release.  This parameter shall be required if `Policy` contains `Prescriptive`."/>
+        </Parameter>
+        <Annotation Term="Redfish.Revisions">
+          <Collection>
+            <Record>
+              <PropertyValue Property="Kind" EnumMember="Redfish.RevisionKind/Added"/>
+              <PropertyValue Property="Version" String="v1_4_0"/>
+            </Record>
+          </Collection>
+        </Annotation>
+      </Action>
     </Schema>
 
     <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="CXLLogicalDevice.v1_0_0">
@@ -304,6 +488,54 @@
       <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
       <Annotation Term="OData.Description" String="This version was created to clarify the description of `MemorySizeMiB`."/>
       <EntityType Name="CXLLogicalDevice" BaseType="CXLLogicalDevice.v1_2_0.CXLLogicalDevice"/>
+    </Schema>
+
+    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="CXLLogicalDevice.v1_3_0">
+      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
+      <Annotation Term="Redfish.Release" String="2025.3"/>
+      <Annotation Term="OData.Description" String="This version was created to add the `SetPassphrase`, `DisablePassphrase`, `PassphraseSecureErase`, `FreezeSecurityState`, and `Unlock` actions."/>
+
+      <EntityType Name="CXLLogicalDevice" BaseType="CXLLogicalDevice.v1_2_1.CXLLogicalDevice"/>
+
+      <EnumType Name="PassphraseType">
+        <Member Name="User">
+          <Annotation Term="OData.Description" String="User passphrase."/>
+          <Annotation Term="OData.LongDescription" String="This value shall indicate a user-defined passphrase."/>
+        </Member>
+        <Member Name="Master">
+          <Annotation Term="OData.Description" String="Master passphrase."/>
+          <Annotation Term="OData.LongDescription" String="This value shall indicate an administrator-defined master passphrase."/>
+        </Member>
+      </EnumType>
+    </Schema>
+
+    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="CXLLogicalDevice.v1_4_0">
+      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
+      <Annotation Term="Redfish.Release" String="2026.1"/>
+      <Annotation Term="OData.Description" String="This version was created to add the `DynamicCapacityAdd` and `DynamicCapacityAdd` actions."/>
+
+      <EntityType Name="CXLLogicalDevice" BaseType="CXLLogicalDevice.v1_3_0.CXLLogicalDevice">
+        <Property Name="TotalSupportedExtents" Type="Edm.Int64" Nullable="false">
+          <Annotation Term="OData.Permissions" EnumMember="OData.Permission/Read"/>
+          <Annotation Term="OData.Description" String="The total number of extents supported on this logical device."/>
+          <Annotation Term="OData.LongDescription" String="This property shall contain the total number of extents that the device supports on this logical device."/>
+        </Property>
+        <Property Name="AvailableExtents" Type="Edm.Int64" Nullable="false">
+          <Annotation Term="OData.Permissions" EnumMember="OData.Permission/Read"/>
+          <Annotation Term="OData.Description" String="The number of available extents on this logical device."/>
+          <Annotation Term="OData.LongDescription" String="This property shall contain the number of extents available on this logical device."/>
+        </Property>
+        <Property Name="TotalSupportedTags" Type="Edm.Int64" Nullable="false">
+          <Annotation Term="OData.Permissions" EnumMember="OData.Permission/Read"/>
+          <Annotation Term="OData.Description" String="The total number of tags supported on this logical device."/>
+          <Annotation Term="OData.LongDescription" String="This property shall contain the total number of tags that the device supports on this logical device."/>
+        </Property>
+        <Property Name="AvailableTags" Type="Edm.Int64" Nullable="false">
+          <Annotation Term="OData.Permissions" EnumMember="OData.Permission/Read"/>
+          <Annotation Term="OData.Description" String="The number of available tags on this logical device."/>
+          <Annotation Term="OData.LongDescription" String="This property shall contain the number of tags available on this logical device."/>
+        </Property>
+      </EntityType>
     </Schema>
 
   </edmx:DataServices>
