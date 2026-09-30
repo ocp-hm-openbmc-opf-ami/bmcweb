@@ -1,9 +1,9 @@
 [wrap-file]
-directory = boost-1.90.0
+directory = boost-1.86.0
 
-source_url = https://github.com/boostorg/boost/releases/download/boost-1.90.0/boost-1.90.0-cmake.tar.gz
-source_hash = 913ca43d49e93d1b158c9862009add1518a4c665e7853b349a6492d158b036d4
-source_filename = 1_90_0.tar.gz
+source_url = https://github.com/boostorg/boost/releases/download/boost-1.86.0/boost-1.86.0-cmake.tar.gz
+source_hash = c62ce6e64d34414864fef946363db91cea89c1b90360eabed0515f0eda74c75c
+source_filename = 1_86_0.tar.gz
 
 [provide]
 boost = boost_dep

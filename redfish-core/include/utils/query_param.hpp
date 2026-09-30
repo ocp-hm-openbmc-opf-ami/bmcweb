@@ -5,22 +5,19 @@
 
 #include "app.hpp"
 #include "async_resp.hpp"
-#include "error_code.hpp"
+#include "error_message_utils.hpp"
 #include "error_messages.hpp"
 #include "filter_expr_executor.hpp"
-#include "filter_expr_parser_ast.hpp"
 #include "filter_expr_printer.hpp"
 #include "http_request.hpp"
 #include "http_response.hpp"
 #include "json_formatters.hpp"
 #include "logging.hpp"
-#include "redfishoemrule.hpp"
 #include "str_utility.hpp"
-#include "sub_request.hpp"
-#include "utils/json_utils.hpp"
 
-#include <unistd.h>
+#include <sys/types.h>
 
+#include <boost/beast/http/message.hpp>
 #include <boost/beast/http/status.hpp>
 #include <boost/beast/http/verb.hpp>
 #include <boost/url/params_view.hpp>
@@ -30,7 +27,7 @@
 #include <array>
 #include <cctype>
 #include <charconv>
-#include <cstddef>
+#include <compare>
 #include <cstdint>
 #include <functional>
 #include <iterator>
@@ -487,56 +484,32 @@ inline bool processOnly(crow::App& app, crow::Response& res,
                         const crow::Request& req)
 {
     BMCWEB_LOG_DEBUG("Processing only query param");
-    const nlohmann::json::object_t* obj =
-        res.jsonValue.get_ptr<const nlohmann::json::object_t*>();
-    if (obj == nullptr)
+    auto itMembers = res.jsonValue.find("Members");
+    if (itMembers == res.jsonValue.end())
     {
         messages::queryNotSupportedOnResource(res);
         completionHandler(res);
         return false;
     }
-    auto itMembers = obj->find("Members");
-    if (itMembers == obj->end())
-    {
-        messages::queryNotSupportedOnResource(res);
-        completionHandler(res);
-        return false;
-    }
-    const nlohmann::json::array_t* arrMembers =
-        itMembers->second.get_ptr<const nlohmann::json::array_t*>();
-    if (arrMembers == nullptr)
-    {
-        messages::queryNotSupportedOnResource(res);
-        completionHandler(res);
-        return false;
-    }
-    auto itMemBegin = arrMembers->begin();
-    if (itMemBegin == arrMembers->end() || arrMembers->size() != 1)
+    auto itMemBegin = itMembers->begin();
+    if (itMemBegin == itMembers->end() || itMembers->size() != 1)
     {
         BMCWEB_LOG_DEBUG(
             "Members contains {} element, returning full collection.",
-            arrMembers->size());
+            itMembers->size());
         completionHandler(res);
         return false;
     }
 
-    const nlohmann::json::object_t* member =
-        itMemBegin->get_ptr<const nlohmann::json::object_t*>();
-    if (member == nullptr)
-    {
-        messages::internalError(res);
-        completionHandler(res);
-        return false;
-    }
-    auto itUrl = member->find("@odata.id");
-    if (itUrl == member->end())
+    auto itUrl = itMemBegin->find("@odata.id");
+    if (itUrl == itMemBegin->end())
     {
         BMCWEB_LOG_DEBUG("No found odata.id");
         messages::internalError(res);
         completionHandler(res);
         return false;
     }
-    const std::string* url = itUrl->second.get_ptr<const std::string*>();
+    const std::string* url = itUrl->get_ptr<const std::string*>();
     if (url == nullptr)
     {
         BMCWEB_LOG_DEBUG("@odata.id wasn't a string????");
@@ -771,6 +744,85 @@ inline std::optional<std::string> formatQueryForExpand(const Query& query)
     return str;
 }
 
+// Propagates the worst error code to the final response.
+// The order of error code is (from high to low)
+// 500 Internal Server Error
+// 511 Network Authentication Required
+// 510 Not Extended
+// 508 Loop Detected
+// 507 Insufficient Storage
+// 506 Variant Also Negotiates
+// 505 HTTP Version Not Supported
+// 504 Gateway Timeout
+// 503 Service Unavailable
+// 502 Bad Gateway
+// 501 Not Implemented
+// 401 Unauthorized
+// 451 - 409 Error codes (not listed explicitly)
+// 408 Request Timeout
+// 407 Proxy Authentication Required
+// 406 Not Acceptable
+// 405 Method Not Allowed
+// 404 Not Found
+// 403 Forbidden
+// 402 Payment Required
+// 400 Bad Request
+inline unsigned propogateErrorCode(unsigned finalCode, unsigned subResponseCode)
+{
+    // We keep a explicit list for error codes that this project often uses
+    // Higher priority codes are in lower indexes
+    constexpr std::array<unsigned, 13> orderedCodes = {
+        500, 507, 503, 502, 501, 401, 412, 409, 406, 405, 404, 403, 400};
+    size_t finalCodeIndex = std::numeric_limits<size_t>::max();
+    size_t subResponseCodeIndex = std::numeric_limits<size_t>::max();
+    for (size_t i = 0; i < orderedCodes.size(); ++i)
+    {
+        if (orderedCodes[i] == finalCode)
+        {
+            finalCodeIndex = i;
+        }
+        if (orderedCodes[i] == subResponseCode)
+        {
+            subResponseCodeIndex = i;
+        }
+    }
+    if (finalCodeIndex != std::numeric_limits<size_t>::max() &&
+        subResponseCodeIndex != std::numeric_limits<size_t>::max())
+    {
+        return finalCodeIndex <= subResponseCodeIndex
+                   ? finalCode
+                   : subResponseCode;
+    }
+    if (subResponseCode == 500 || finalCode == 500)
+    {
+        return 500;
+    }
+    if (subResponseCode > 500 || finalCode > 500)
+    {
+        return std::max(finalCode, subResponseCode);
+    }
+    if (subResponseCode == 401)
+    {
+        return subResponseCode;
+    }
+    return std::max(finalCode, subResponseCode);
+}
+
+// Propagates all error messages into |finalResponse|
+inline void propogateError(crow::Response& finalResponse,
+                           crow::Response& subResponse)
+{
+    // no errors
+    if (subResponse.resultInt() >= 200 && subResponse.resultInt() < 400)
+    {
+        return;
+    }
+    messages::moveErrorsToErrorJson(finalResponse.jsonValue,
+                                    subResponse.jsonValue);
+    finalResponse.result(
+        propogateErrorCode(finalResponse.resultInt(), subResponse.resultInt()));
+}
+
 class MultiAsyncResp : public std::enable_shared_from_this<MultiAsyncResp>
 {
   public:
@@ -780,11 +832,7 @@ class MultiAsyncResp : public std::enable_shared_from_this<MultiAsyncResp>
     // class manages the final "merge" of the json resources.
     MultiAsyncResp(crow::App& appIn,
                    std::shared_ptr<bmcweb::AsyncResp> finalResIn) :
-        app(&appIn), finalRes(std::move(finalResIn))
-    {}
-
-    explicit MultiAsyncResp(std::shared_ptr<bmcweb::AsyncResp> finalResIn) :
-        app(nullptr), finalRes(std::move(finalResIn))
+        app(appIn), finalRes(std::move(finalResIn))
     {}
 
     void addAwaitingResponse(
@@ -800,20 +848,17 @@ class MultiAsyncResp : public std::enable_shared_from_this<MultiAsyncResp>
     {
         BMCWEB_LOG_DEBUG("placeResult for {}", locationToPlace);
         propogateError(finalRes->res, res);
-        nlohmann::json::object_t* obj =
-            res.jsonValue.get_ptr<nlohmann::json::object_t*>();
-        if (obj == nullptr || res.jsonValue.empty())
+        if (!res.jsonValue.is_object() || res.jsonValue.empty())
         {
             return;
         }
         nlohmann::json& finalObj = finalRes->res.jsonValue[locationToPlace];
-        finalObj = std::move(*obj);
+        finalObj = std::move(res.jsonValue);
     }
 
     // Handles the very first level of Expand, and starts a chain of sub-queries
     // for deeper levels.
-    void startQuery(const Query& query, const Query& delegated,
-                    const crow::Request& req)
+    void startQuery(const Query& query, const Query& delegated)
     {
         std::vector<ExpandNode> nodes = findNavigationReferences(
             query.expandType, query.expandLevel, delegated.expandLevel,
@@ -840,56 +885,12 @@ class MultiAsyncResp : public std::enable_shared_from_this<MultiAsyncResp>
                 return;
             }
 
-            if (req.session == nullptr)
-            {
-                BMCWEB_LOG_ERROR("Session is null");
-                messages::internalError(finalRes->res);
-                return;
-            }
-            // Share the session from the original request
-            newReq->session = req.session;
-
             auto asyncResp = std::make_shared<bmcweb::AsyncResp>();
             BMCWEB_LOG_DEBUG("setting completion handler on {}",
                              logPtr(&asyncResp->res));
 
             addAwaitingResponse(asyncResp, node.location);
-            if (app != nullptr)
-            {
-                app->handle(newReq, asyncResp);
-            }
-        }
-    }
-
-    static void startMultiFragmentHandle(
-        const std::shared_ptr<redfish::SubRequest>& req,
-        const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-        const std::shared_ptr<std::vector<OemBaseRule*>>& fragments,
-        const std::shared_ptr<std::vector<std::string>>& params,
-        const crow::Response& resIn)
-    {
-        asyncResp->res.jsonValue = resIn.jsonValue;
-        auto multi = std::make_shared<MultiAsyncResp>(asyncResp);
-        for (OemBaseRule* fragment : *fragments)
-        {
-            if (fragment != nullptr)
-            {
-                OemBaseRule& fragmentRule = *fragment;
-                auto rsp = std::make_shared<bmcweb::AsyncResp>();
-                BMCWEB_LOG_DEBUG("Matched fragment rule '{}' method '{}'",
-                                 fragmentRule.rule,
-                                 boost::beast::http::to_string(req->method()));
-                BMCWEB_LOG_DEBUG(
-                    "Handling fragment rules: setting completion handler on {}",
-                    logPtr(&rsp->res));
-                std::optional<nlohmann::json::json_pointer> jsonFragmentPtr =
-                    json_util::createJsonPointerFromFragment(fragmentRule.rule);
-                if (jsonFragmentPtr)
-                {
-                    multi->addAwaitingResponse(rsp, *jsonFragmentPtr);
-                    fragmentRule.handle(*req, rsp, *params);
-                }
-            }
+            app.handle(newReq, asyncResp);
         }
     }
 
@@ -902,7 +903,7 @@ class MultiAsyncResp : public std::enable_shared_from_this<MultiAsyncResp>
         multi->placeResult(locationToPlace, res);
     }
 
-    crow::App* app;
+    crow::App& app;
     std::shared_ptr<bmcweb::AsyncResp> finalRes;
 };
 
@@ -967,19 +968,19 @@ inline void recursiveSelect(nlohmann::json& currRoot,
     if (object != nullptr)
     {
         BMCWEB_LOG_DEBUG("Current JSON is an object");
-        auto it = object->begin();
-        while (it != object->end())
+        auto it = currRoot.begin();
+        while (it != currRoot.end())
         {
             auto nextIt = std::next(it);
-            BMCWEB_LOG_DEBUG("key={}", it->first);
-            const SelectTrieNode* nextNode = currNode.find(it->first);
+            BMCWEB_LOG_DEBUG("key={}", it.key());
+            const SelectTrieNode* nextNode = currNode.find(it.key());
             // Per the Redfish spec section 7.3.3, the service shall select
             // certain properties as if $select was omitted. This applies to
             // every TrieNode that contains leaves and the root.
             constexpr std::array<std::string_view, 5> reservedProperties = {
                 "@odata.id", "@odata.type", "@odata.context", "@odata.etag",
                 "error"};
-            bool reserved = std::ranges::find(reservedProperties, it->first) !=
+            bool reserved = std::ranges::find(reservedProperties, it.key()) !=
                             reservedProperties.end();
             if (reserved || (nextNode != nullptr && nextNode->isSelected()))
             {
@@ -988,15 +989,14 @@ inline void recursiveSelect(nlohmann::json& currRoot,
             }
             if (nextNode != nullptr)
             {
-                BMCWEB_LOG_DEBUG("Recursively select: {}", it->first);
-                recursiveSelect(it->second, *nextNode);
+                BMCWEB_LOG_DEBUG("Recursively select: {}", it.key());
+                recursiveSelect(*it, *nextNode);
                 it = nextIt;
                 continue;
             }
-            BMCWEB_LOG_DEBUG("{} is getting removed!", it->first);
-            it = object->erase(it);
+            BMCWEB_LOG_DEBUG("{} is getting removed!", it.key());
+            it = currRoot.erase(it);
         }
-        return;
     }
     nlohmann::json::array_t* array =
         currRoot.get_ptr<nlohmann::json::array_t*>();
@@ -1063,7 +1063,7 @@ inline void processAllParams(
 
         asyncResp->res.setCompleteRequestHandler(std::move(completionHandler));
         auto multi = std::make_shared<MultiAsyncResp>(app, asyncResp);
-        multi->startQuery(query, delegated, req);
+        multi->startQuery(query, delegated);
         return;
     }
     // Commented below if Condition due to rep Crash

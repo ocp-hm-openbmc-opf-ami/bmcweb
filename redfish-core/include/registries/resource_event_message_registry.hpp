@@ -17,11 +17,9 @@
 
 // clang-format off
 
-namespace redfish::registries
+namespace redfish::registries::resource_event
 {
-struct ResourceEvent
-{
-static constexpr Header header = {
+const Header header = {
     "Copyright 2014-2023 DMTF in cooperation with the Storage Networking Industry Association (SNIA). All rights reserved.",
     "#MessageRegistry.v1_6_0.MessageRegistry",
     1,
@@ -33,11 +31,10 @@ static constexpr Header header = {
     "ResourceEvent",
     "DMTF",
 };
-
-static constexpr const char* url =
+constexpr const char* url =
     "https://redfish.dmtf.org/registries/ResourceEvent.1.3.0.json";
 
-static constexpr std::array registry =
+constexpr std::array registry =
 {
     MessageEntry{
         "AggregationSourceDiscovered",
@@ -398,9 +395,4 @@ enum class Index
     testMessage = 25,
     uRIForResourceChanged = 26,
 };
-}; // struct resource_event
-
-[[gnu::constructor]] inline void registerResourceEvent()
-{ registerRegistry<ResourceEvent>(); }
-
-} // namespace redfish::registries
+} // namespace redfish::registries::resource_event

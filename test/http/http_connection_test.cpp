@@ -4,12 +4,9 @@
 #include "http/http_connection.hpp"
 #include "http/http_request.hpp"
 #include "http/http_response.hpp"
-#include "http_connect_types.hpp"
-#include "test_stream.hpp"
 
 #include <boost/asio/buffer.hpp>
 #include <boost/asio/io_context.hpp>
-#include <boost/asio/ssl/context.hpp>
 #include <boost/asio/steady_timer.hpp>
 #include <boost/beast/_experimental/test/stream.hpp>
 #include <boost/beast/http/field.hpp>
@@ -28,11 +25,10 @@ namespace crow
 
 struct FakeHandler
 {
-    template <typename Adaptor>
     static void handleUpgrade(
         const std::shared_ptr<Request>& /*req*/,
         const std::shared_ptr<bmcweb::AsyncResp>& /*asyncResp*/,
-        Adaptor&& /*adaptor*/)
+        boost::beast::test::stream&& /*adaptor*/)
     {
         // Handle Upgrade should never be called
         EXPECT_FALSE(true);
@@ -68,8 +64,8 @@ TEST(http_connection, RequestPropogates)
 {
     boost::asio::io_context io;
     ClockFake clock;
-    TestStream stream(io);
-    TestStream out(io);
+    boost::beast::test::stream stream(io);
+    boost::beast::test::stream out(io);
     stream.connect(out);
 
     out.write_some(boost::asio::buffer(
@@ -78,13 +74,10 @@ TEST(http_connection, RequestPropogates)
     boost::asio::steady_timer timer(io);
     std::function<std::string()> date(
         std::bind_front(&ClockFake::getDateStr, &clock));
-
-    boost::asio::ssl::context context{boost::asio::ssl::context::tls};
-    std::shared_ptr<Connection<TestStream, FakeHandler>> conn =
-        std::make_shared<Connection<TestStream, FakeHandler>>(
-            &handler, HttpType::HTTP, std::move(timer), date,
-            boost::asio::ssl::stream<TestStream>(std::move(stream), context));
-    conn->disableAuth();
+    std::shared_ptr<crow::Connection<boost::beast::test::stream, FakeHandler>>
+        conn = std::make_shared<
+            crow::Connection<boost::beast::test::stream, FakeHandler>>(
+            &handler, std::move(timer), date, std::move(stream));
     conn->start();
     io.run_for(std::chrono::seconds(1000));
     EXPECT_TRUE(handler.called);

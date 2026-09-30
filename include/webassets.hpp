@@ -3,30 +3,19 @@
 #pragma once
 
 #include "app.hpp"
-#include "async_resp.hpp"
-#include "forward_unauthorized.hpp"
-#include "http_body.hpp"
 #include "http_request.hpp"
 #include "http_response.hpp"
-#include "logging.hpp"
-#include "str_utility.hpp"
+#include "routing.hpp"
 #include "webroutes.hpp"
 
-#include <boost/beast/http/field.hpp>
-#include <boost/beast/http/status.hpp>
 #include <boost/container/flat_set.hpp>
 
 #include <algorithm>
 #include <array>
 #include <filesystem>
-#include <format>
-#include <memory>
-#include <ranges>
+#include <fstream>
 #include <string>
 #include <string_view>
-#include <system_error>
-#include <utility>
-#include <vector>
 
 namespace crow
 {
@@ -35,10 +24,9 @@ namespace webassets
 
 inline std::string getStaticEtag(const std::filesystem::path& webpath)
 {
-    // Build tools output production chunks in the form:
+    // webpack outputs production chunks in the form:
     // <filename>.<hash>.<extension>
-    // Webpack example: app.63e2c453.css (8 hex chars)
-    // Vite example: app.DhhjLIym.js (8 alphanumeric chars)
+    // For example app.63e2c453.css
     // Try to detect this, so we can use the hash as the ETAG
     std::vector<std::string> split;
     bmcweb::split(split, webpath.filename().string(), '.');
@@ -51,15 +39,13 @@ inline std::string getStaticEtag(const std::filesystem::path& webpath)
     // get the second to last element
     std::string hash = split.rbegin()[1];
 
-    // Build tool hashes are 8 characters long
+    // Webpack hashes are 8 characters long
     if (hash.size() != 8)
     {
         return "";
     }
-    // Build tool hashes only include alphanumeric characters
-    if (hash.find_first_not_of(
-            "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") !=
-        std::string::npos)
+    // Webpack hashes only include hex printable characters
+    if (hash.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos)
     {
         return "";
     }
@@ -74,7 +60,6 @@ struct StaticFile
     std::string_view contentType;
     std::string_view contentEncoding;
     std::string etag;
-    bmcweb::CompressionType onDiskComp = bmcweb::CompressionType::Raw;
     bool renamed = false;
 };
 
@@ -116,8 +101,7 @@ inline void handleStaticAsset(
         }
     }
 
-    if (asyncResp->res.openFile(file.absolutePath, bmcweb::EncodingType::Raw,
-                                file.onDiskComp) != crow::OpenCode::Success)
+    if (asyncResp->res.openFile(file.absolutePath) != crow::OpenCode::Success)
     {
         BMCWEB_LOG_DEBUG("failed to read file");
         asyncResp->res.result(
@@ -182,7 +166,6 @@ inline void addFile(App& app, const std::filesystem::directory_entry& dir)
         // Use the non-gzip version for determining content type
         extension = webpath.extension().string();
         file.contentEncoding = "gzip";
-        file.onDiskComp = bmcweb::CompressionType::Gzip;
     }
     else if (extension == ".zstd")
     {
@@ -190,13 +173,11 @@ inline void addFile(App& app, const std::filesystem::directory_entry& dir)
         // Use the non-zstd version for determining content type
         extension = webpath.extension().string();
         file.contentEncoding = "zstd";
-        file.onDiskComp = bmcweb::CompressionType::Zstd;
     }
 
     file.etag = getStaticEtag(webpath);
 
-    if (webpath.filename().string().starts_with("index.") &&
-        webpath.extension() == ".html")
+    if (webpath.filename().string().starts_with("index."))
     {
         webpath = webpath.parent_path();
         if (webpath.string().empty() || webpath.string().back() != '/')
@@ -234,7 +215,7 @@ inline void addFile(App& app, const std::filesystem::directory_entry& dir)
 
     if (webpath == "/")
     {
-        forward_unauthorized::hasWebuiRoute() = true;
+        forward_unauthorized::hasWebuiRoute = true;
     }
 
     app.routeDynamic(webpath)(
@@ -263,7 +244,7 @@ inline void requestRoutes(App& app)
     // guaranteed to get the gzip version first.
     std::vector<std::filesystem::directory_entry> paths(
         std::filesystem::begin(dirIter), std::filesystem::end(dirIter));
-    std::ranges::sort(std::ranges::reverse_view(paths));
+    std::sort(paths.rbegin(), paths.rend());
 
     for (const std::filesystem::directory_entry& dir : paths)
     {

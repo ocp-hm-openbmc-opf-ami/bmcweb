@@ -1,6 +1,18 @@
-// SPDX-License-Identifier: Apache-2.0
-// SPDX-FileCopyrightText: Copyright OpenBMC Authors
-// SPDX-FileCopyrightText: Copyright 2020 Intel Corporation
+/*
+Copyright (c) 2020 Intel Corporation
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
 #include "subscription.hpp"
 
 #include "dbus_singleton.hpp"
@@ -14,16 +26,17 @@
 #include "http_client.hpp"
 #include "http_response.hpp"
 #include "logging.hpp"
+#include "metric_report.hpp"
 #include "registries.hpp"
 #include "server_sent_event.hpp"
 #include "ssl_key_handler.hpp"
-#include "telemetry_readings.hpp"
 #include "utils/time_utils.hpp"
 
 #include <boost/asio/error.hpp>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/steady_timer.hpp>
 #include <boost/beast/http/field.hpp>
+#include <boost/beast/http/fields.hpp>
 #include <boost/beast/http/verb.hpp>
 #include <boost/system/errc.hpp>
 #include <boost/url/format.hpp>
@@ -35,6 +48,9 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
+#include <ctime>
+#include <format>
 #include <functional>
 #include <memory>
 #include <span>
@@ -68,9 +84,7 @@ Subscription::Subscription(
     policy->invalidResp = retryRespHandler;
 }
 
-// callback for subscription sendData
-void Subscription::resHandler(const std::shared_ptr<Subscription>& /*self*/,
-                              const crow::Response& res)
+void Subscription::resHandler(const crow::Response& res)
 {
     BMCWEB_LOG_DEBUG("Response handled with return code: {}", res.resultInt());
     if (!client)
@@ -106,23 +120,23 @@ void Subscription::sendHeartbeatEvent()
 {
     // send the heartbeat message
     nlohmann::json eventMessage = messages::redfishServiceFunctional();
+    std::string heartEventId = std::to_string(eventSeqNum);
+    eventMessage["EventId"] = heartEventId;
     eventMessage["EventTimestamp"] = time_utils::getDateTimeOffsetNow().first;
-    eventMessage["OriginOfCondition"] = boost::urls::format(
-        "/redfish/v1/EventService/Subscriptions/{}", userSub->id);
+    eventMessage["OriginOfCondition"] =
+        std::format("/redfish/v1/EventService/Subscriptions/{}", userSub->id);
     eventMessage["MemberId"] = "0";
     nlohmann::json::array_t eventRecord;
     eventRecord.emplace_back(std::move(eventMessage));
     nlohmann::json msgJson;
     msgJson["@odata.type"] = json_util::odataType("Event");
     msgJson["Name"] = "Heartbeat";
+    msgJson["Id"] = heartEventId;
     msgJson["Events"] = std::move(eventRecord);
     std::string strMsg =
         msgJson.dump(2, ' ', true, nlohmann::json::error_handler_t::replace);
-
-    // Note, eventId here is always zero, because this is a a per subscription
-    // event and doesn't have an "ID"
-    uint64_t eventId = 0;
-    sendEventToSubscriber(eventId, std::move(strMsg));
+    sendEventToSubscriber(std::move(strMsg));
+    eventSeqNum++;
 }
 
 void Subscription::scheduleNextHeartbeatEvent()
@@ -171,7 +185,7 @@ void Subscription::onHbTimeout(const std::weak_ptr<Subscription>& weakSelf,
     scheduleNextHeartbeatEvent();
 }
 
-bool Subscription::sendEventToSubscriber(uint64_t eventId, std::string&& msg)
+bool Subscription::sendEventToSubscriber(std::string&& msg)
 {
     if (userSub->subscriptionType == "SNMPTrap")
     {
@@ -217,14 +231,13 @@ bool Subscription::sendEventToSubscriber(uint64_t eventId, std::string&& msg)
             static_cast<ensuressl::VerifyCertificate>(
                 userSub->verifyCertificate),
             httpHeadersCopy, boost::beast::http::verb::post,
-            std::bind_front(&Subscription::resHandler, this,
-                            shared_from_this()));
+            std::bind_front(&Subscription::resHandler, this));
         return true;
     }
 
     if (sseConn != nullptr)
     {
-        sseConn->sendSseEvent(std::to_string(eventId), msg);
+        sseConn->sendSseEvent(std::to_string(eventSeqNum), msg);
     }
     return true;
 }
@@ -267,6 +280,7 @@ bool Subscription::sendSNMPTrap(uint32_t eventId, std::string timestamp,
             phosphor::network::snmp::OBMCErrorNotification>(
             static_cast<uint32_t>(eventId), trapTimestamp, severity,
             std::move(msg));
+        eventSeqNum++;
         return true;
     }
     catch (const sdbusplus::exception_t& e)
@@ -277,7 +291,7 @@ bool Subscription::sendSNMPTrap(uint32_t eventId, std::string timestamp,
 }
 
 void Subscription::filterAndsendSNMPTrap(
-    uint64_t eventId, const std::vector<EventLogObjectsType>& eventRecords)
+    const std::vector<EventLogObjectsType>& eventRecords)
 {
     nlohmann::json::array_t logEntryArray;
     for (const EventLogObjectsType& logEntry : eventRecords)
@@ -323,7 +337,7 @@ void Subscription::filterAndsendSNMPTrap(
             continue;
         }
         std::string messageSeverity{message->messageSeverity};
-        this->sendSNMPTrap(static_cast<uint32_t>(eventId), idStr,
+        this->sendSNMPTrap(static_cast<uint32_t>(eventSeqNum), idStr,
                            messageSeverity == "Ok"         ? "Ok"
                            : messageSeverity == "Warning"  ? "Warning"
                            : messageSeverity == "Critical" ? "Critical"
@@ -332,7 +346,100 @@ void Subscription::filterAndsendSNMPTrap(
     }
 }
 
-bool Subscription::sendTestSNMPTrap(uint64_t eventId)
+bool Subscription::sendTestEventLog(TestEvent& testEvent)
+{
+    nlohmann::json::array_t logEntryArray;
+    nlohmann::json& logEntryJson = logEntryArray.emplace_back();
+
+    if (testEvent.eventGroupId)
+    {
+        logEntryJson["EventGroupId"] = *testEvent.eventGroupId;
+    }
+
+    if (testEvent.eventId)
+    {
+        logEntryJson["EventId"] = *testEvent.eventId;
+    }
+
+    if (testEvent.eventTimestamp)
+    {
+        logEntryJson["EventTimestamp"] = *testEvent.eventTimestamp;
+    }
+    else
+    {
+        logEntryJson["EventTimestamp"] =
+            redfish::time_utils::getDateTimeOffsetNow().first;
+    }
+
+    if (testEvent.originOfCondition)
+    {
+        logEntryJson["OriginOfCondition"]["@odata.id"] =
+            *testEvent.originOfCondition;
+    }
+    else
+    {
+        logEntryJson["OriginOfCondition"]["@odata.id"] =
+            "/redfish/v1/EventService/Actions/EventService.SubmitTestEvent";
+    }
+
+    if (testEvent.severity)
+    {
+        logEntryJson["Severity"] = *testEvent.severity;
+    }
+    else
+    {
+        logEntryJson["Severity"] = "OK";
+    }
+
+    if (testEvent.message)
+    {
+        logEntryJson["Message"] = *testEvent.message;
+    }
+    else
+    {
+        logEntryJson["Message"] = "SubmitTestEvent Action has been triggered";
+    }
+
+    if (testEvent.resolution)
+    {
+        logEntryJson["Resolution"] = *testEvent.resolution;
+    }
+
+    if (testEvent.messageId)
+    {
+        logEntryJson["MessageId"] = *testEvent.messageId;
+    }
+
+    if (testEvent.messageArgs)
+    {
+        logEntryJson["MessageArgs"] = *testEvent.messageArgs;
+    }
+    else
+    {
+        logEntryJson["MessageArgs"] = {*testEvent.eventId};
+    }
+
+    // MemberId is 0 : since we are sending one event record.
+    logEntryJson["MemberId"] = "0";
+    //  Adding EventType property as "Other" since it is deprecated but a
+    //  required property
+    logEntryJson["EventType"] = "Other";
+    logEntryJson["Context"] = "Test_Event_Subcription";
+
+    nlohmann::json msg;
+    msg["@odata.type"] = json_util::odataType("Event");
+    msg["Id"] = std::to_string(eventSeqNum);
+    msg["Name"] = "Event Log";
+    msg["Events@odata.count"] = logEntryArray.size();
+    msg["Events"] = std::move(logEntryArray);
+    msg["Context"] = "Test_Event_Subcription";
+
+    std::string strMsg =
+        msg.dump(2, ' ', true, nlohmann::json::error_handler_t::replace);
+    return sendEventToSubscriber(std::move(strMsg));
+}
+
+bool Subscription::sendTestSNMPTrap()
 {
     std::string timestamp = redfish::time_utils::getDateTimeOffsetNow().first;
     std::tm timeStruct = {};
@@ -348,7 +455,7 @@ bool Subscription::sendTestSNMPTrap(uint64_t eventId)
 
     try
     {
-        this->sendSNMPTrap(static_cast<uint32_t>(eventId), timeString, "Ok",
+        this->sendSNMPTrap(static_cast<uint32_t>(eventSeqNum), timeString, "Ok",
                            msg);
     }
     catch (const std::exception& e)
@@ -358,8 +465,9 @@ bool Subscription::sendTestSNMPTrap(uint64_t eventId)
     }
     return true;
 }
+
 void Subscription::filterAndSendEventLogs(
-    uint64_t eventId, const std::vector<EventLogObjectsType>& eventRecords)
+    const std::vector<EventLogObjectsType>& eventRecords)
 {
     nlohmann::json::array_t logEntryArray;
     for (const EventLogObjectsType& logEntry : eventRecords)
@@ -369,11 +477,11 @@ void Subscription::filterAndSendEventLogs(
         std::vector<std::string_view> messageArgsView(
             logEntry.messageArgs.begin(), logEntry.messageArgs.end());
         std::string origin = getOrigin(logEntry.sensorType);
-        std::string memberId = std::to_string(eventId);
+        std::string memberId = std::to_string(eventSeqNum);
 
         nlohmann::json::object_t bmcLogEntry;
         if (event_log::formatEventLogEntry(
-                eventId, logEntry.id, logEntry.messageId, messageArgsView,
+                logEntry.id, logEntry.messageId, messageArgsView,
                 logEntry.timestamp, userSub->customText, origin, memberId,
                 logEntry.registryName, bmcLogEntry) != 0)
         {
@@ -383,10 +491,7 @@ void Subscription::filterAndSendEventLogs(
 
         if (!eventMatchesFilter(*userSub, bmcLogEntry, ""))
         {
-            nlohmann::json jsonEntry = bmcLogEntry;
-            std::string strEntry = jsonEntry.dump(
-                -1, ' ', true, nlohmann::json::error_handler_t::replace);
-            BMCWEB_LOG_DEBUG("Event {} did not match the filter", strEntry);
+            BMCWEB_LOG_DEBUG("Read eventLog entry failed");
             continue;
         }
 
@@ -400,7 +505,6 @@ void Subscription::filterAndSendEventLogs(
         }
 
         logEntryArray.emplace_back(std::move(bmcLogEntry));
-        eventId++;
     }
 
     if (logEntryArray.empty())
@@ -411,18 +515,18 @@ void Subscription::filterAndSendEventLogs(
 
     nlohmann::json msg;
     msg["@odata.type"] = json_util::odataType("Event");
-    msg["Id"] = std::to_string(eventId);
+    msg["Id"] = std::to_string(eventSeqNum);
     msg["Name"] = "Event Log";
     msg["Context"] = userSub->customText;
     msg["Events@odata.count"] = logEntryArray.size();
     msg["Events"] = std::move(logEntryArray);
     std::string strMsg =
         msg.dump(2, ' ', true, nlohmann::json::error_handler_t::replace);
-    sendEventToSubscriber(eventId, std::move(strMsg));
+    sendEventToSubscriber(std::move(strMsg));
+    eventSeqNum++;
 }
 
-void Subscription::filterAndSendReports(uint64_t eventId,
-                                        const std::string& reportId,
+void Subscription::filterAndSendReports(const std::string& reportId,
                                         const telemetry::TimestampReadings& var)
 {
     boost::urls::url mrdUri = boost::urls::format(
@@ -457,7 +561,7 @@ void Subscription::filterAndSendReports(uint64_t eventId,
 
     std::string strMsg =
         msg.dump(2, ' ', true, nlohmann::json::error_handler_t::replace);
-    sendEventToSubscriber(eventId, std::move(strMsg));
+    sendEventToSubscriber(std::move(strMsg));
 }
 
 void Subscription::updateRetryConfig(uint32_t retryAttempts,
@@ -470,6 +574,11 @@ void Subscription::updateRetryConfig(uint32_t retryAttempts,
     }
     policy->maxRetryAttempts = retryAttempts;
     policy->retryIntervalSecs = std::chrono::seconds(retryTimeoutInterval);
+}
+
+uint64_t Subscription::getEventSeqNum() const
+{
+    return eventSeqNum;
 }
 
 std::optional<std::string> Subscription::getSubscriptionId(

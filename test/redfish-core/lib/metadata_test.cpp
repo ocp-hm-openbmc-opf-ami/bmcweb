@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright OpenBMC Authors
-#include "duplicatable_file_handle.hpp"
+#include "file_test_utilities.hpp"
 #include "metadata.hpp"
 
 #include <string>
@@ -37,9 +37,9 @@ constexpr std::string_view content =
 
 TEST(MetadataGet, GetOneFile)
 {
-    DuplicatableFileHandle file(content);
+    TemporaryFileHandle file(content);
 
-    std::filesystem::path path{file.filePath};
+    std::filesystem::path path{file.stringPath};
     EXPECT_EQ(
         getMetadataPieceForFile(path),
         std::format("    <edmx:Reference Uri=\"/redfish/v1/Schemas/{}\">\n"

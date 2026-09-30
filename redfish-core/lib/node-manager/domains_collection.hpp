@@ -367,13 +367,13 @@ static void getLimitingPolicies(
         "xyz.openbmc_project.NodeManager.PolicyManager", "GetSelectedPolicies");
 }
 
-void getDomainObjectPath(const crow::Request& /*req*/,
+void getDomainObjectPath(const crow::Request& req,
                          const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                          const std::string& domainName,
                          std::function<void(const std::string&)> handler)
 {
     crow::connections::systemBus->async_method_call(
-        [asyncResp, domainName,
+        [req, asyncResp, domainName,
          handler](const boost::system::error_code ec,
                   const std::vector<std::string>& objects) {
             if (ec)
@@ -526,14 +526,14 @@ inline void requestRoutesNodeManagerDomains([[maybe_unused]] App& app)
         .privileges(redfish::privileges::privilegeSetLogin)
         .methods(boost::beast::http::verb::post,
                  boost::beast::http::verb::delete_)(
-            [](const crow::Request&,
+            [](const crow::Request& req,
                const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                const std::string& domainName) {
                 asyncResp->res.clearHeader(boost::beast::http::field::allow);
 
                 std::function<void(const std::string&)> handler;
                 crow::connections::systemBus->async_method_call(
-                    [asyncResp, domainName,
+                    [req, asyncResp, domainName,
                      handler](const boost::system::error_code ec,
                               const std::vector<std::string>& objects) {
                         if (ec)
@@ -586,16 +586,15 @@ inline void requestRoutesNodeManagerDomains([[maybe_unused]] App& app)
                const std::string& domainName) {
                 asyncResp->res.clearHeader(boost::beast::http::field::allow);
                 asyncResp->res.addHeader("Allow", "GET, PATCH");
-                auto reqCopy = std::make_shared<crow::Request>(req.copy());
 
                 getDomainObjectPath(
                     req, asyncResp, domainName,
-                    [reqCopy, asyncResp,
+                    [req, asyncResp,
                      domainName](const std::string& domainObjectPath) {
                         std::optional<nlohmann::json> capabilitiesCollection;
                         std::optional<nlohmann::json> limitBiasCollection;
                         if (!json_util::readJsonAction(
-                                *reqCopy, asyncResp->res, "Capabilities",
+                                req, asyncResp->res, "Capabilities",
                                 capabilitiesCollection, "LimitBias",
                                 limitBiasCollection))
                         {
@@ -639,7 +638,7 @@ inline void requestRoutesNodeManagerDomains([[maybe_unused]] App& app)
                 BMCWEB_LOG_DEBUG("Domain.ResetStatistics");
                 getDomainObjectPath(
                     req, asyncResp, domainName,
-                    [asyncResp,
+                    [req, asyncResp,
                      domainName](const std::string& domainObjectPath) {
                         resetStatistics(asyncResp, domainObjectPath);
 
@@ -660,12 +659,11 @@ inline void requestRoutesNodeManagerDomains([[maybe_unused]] App& app)
             [](const crow::Request& req,
                const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                const std::string& domainName) {
-                auto reqCopy = std::make_shared<crow::Request>(req.copy());
                 getDomainObjectPath(
                     req, asyncResp, domainName,
-                    [reqCopy, asyncResp,
+                    [req, asyncResp,
                      domainName](const std::string& domainObjectPath) {
-                        changeDbusObjectState(*reqCopy, asyncResp, domainName,
+                        changeDbusObjectState(req, asyncResp, domainName,
                                               "NmDomain.ChangeState",
                                               domainObjectPath);
                         return;

@@ -2,51 +2,18 @@
 // SPDX-FileCopyrightText: Copyright OpenBMC Authors
 #pragma once
 
-#include "bmcweb_config.h"
-
 #include "app.hpp"
-#include "async_resp.hpp"
-#include "dbus_utility.hpp"
-#include "error_messages.hpp"
 #include "generated/enums/log_service.hpp"
-#include "http_request.hpp"
-#include "http_utility.hpp"
-#include "logging.hpp"
 #include "query.hpp"
-#include "registries.hpp"
+#include "registries/openbmc_message_registry.hpp"
 #include "registries/privilege_registry.hpp"
-#include "str_utility.hpp"
 #include "system_utils.hpp"
-#include "utility.hpp"
-#include "utils/etag_utils.hpp"
-#include "utils/hex_utils.hpp"
-#include "utils/query_param.hpp"
 #include "utils/time_utils.hpp"
 
-#include <asm-generic/errno.h>
-
-#include <boost/beast/http/field.hpp>
-#include <boost/beast/http/status.hpp>
-#include <boost/beast/http/verb.hpp>
-#include <boost/container/flat_map.hpp>
-#include <boost/url/format.hpp>
-
-#include <algorithm>
-#include <array>
-#include <charconv>
-#include <cstddef>
 #include <cstdint>
-#include <format>
-#include <functional>
-#include <iomanip>
-#include <ios>
 #include <memory>
 #include <ranges>
-#include <sstream>
-#include <string>
 #include <string_view>
-#include <system_error>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -145,8 +112,8 @@ inline void handleSystemsLogServicesPostCodesGet(
     {
         return;
     }
-    asyncResp->res.jsonValue["@odata.id"] = boost::urls::format(
-        "/redfish/v1/Systems/{}/LogServices/PostCodes", systemName);
+    asyncResp->res.jsonValue["@odata.id"] =
+        std::format("/redfish/v1/Systems/{}/LogServices/PostCodes", systemName);
     asyncResp->res.jsonValue["@odata.type"] =
         json_util::odataType("LogService");
     asyncResp->res.jsonValue["Name"] = "POST Code Log Service";
@@ -155,7 +122,7 @@ inline void handleSystemsLogServicesPostCodesGet(
     asyncResp->res.jsonValue["OverWritePolicy"] =
         log_service::OverWritePolicy::WrapsWhenFull;
     asyncResp->res.jsonValue["MaxNumberOfRecords"] = 150;
-    asyncResp->res.jsonValue["Entries"]["@odata.id"] = boost::urls::format(
+    asyncResp->res.jsonValue["Entries"]["@odata.id"] = std::format(
         "/redfish/v1/Systems/{}/LogServices/PostCodes/Entries", systemName);
 
     auto [dateTime, offsetStr] = redfish::time_utils::getLocalDateTimeOffset();
@@ -166,8 +133,6 @@ inline void handleSystemsLogServicesPostCodesGet(
         .jsonValue["Actions"]["#LogService.ClearLog"]["target"] = std::format(
         "/redfish/v1/Systems/{}/LogServices/PostCodes/Actions/LogService.ClearLog",
         systemName);
-
-    etag_utils::setEtagOmitDateTimeHandler(asyncResp);
 }
 
 inline void handleSystemsLogServicesPostCodesPost(
@@ -197,8 +162,7 @@ inline void handleSystemsLogServicesPostCodesPost(
     std::string object = getPostCodeObject(computerSystemIndex);
 
     // Make call to post-code service to request clear all
-    dbus::utility::async_method_call(
-        asyncResp,
+    crow::connections::systemBus->async_method_call(
         [asyncResp](const boost::system::error_code& ec) {
             if (ec)
             {
@@ -457,8 +421,7 @@ inline void getPostCodeForEntry(
     std::string service = getPostCodeService(computerSystemIndex);
     std::string object = getPostCodeObject(computerSystemIndex);
 
-    dbus::utility::async_method_call(
-        asyncResp,
+    crow::connections::systemBus->async_method_call(
         [asyncResp, entryId, bootIndex, codeIndex, systemName](
             const boost::system::error_code& ec,
             const boost::container::flat_map<
@@ -495,8 +458,7 @@ inline void getPostCodeForBoot(
     const std::string& systemName, const std::string& service,
     const std::string& object)
 {
-    dbus::utility::async_method_call(
-        asyncResp,
+    crow::connections::systemBus->async_method_call(
         [asyncResp, bootIndex, bootCount, entryCount, skip, top, systemName,
          service,
          object](const boost::system::error_code& ec,
@@ -622,7 +584,7 @@ inline void handleSystemsLogServicesPostCodesEntriesGet(
 
     asyncResp->res.jsonValue["@odata.type"] =
         "#LogEntryCollection.LogEntryCollection";
-    asyncResp->res.jsonValue["@odata.id"] = boost::urls::format(
+    asyncResp->res.jsonValue["@odata.id"] = std::format(
         "/redfish/v1/Systems/{}/LogServices/PostCodes/Entries", systemName);
     asyncResp->res.jsonValue["Name"] = "BIOS POST Code Log Entries";
     asyncResp->res.jsonValue["Description"] =
@@ -671,8 +633,7 @@ inline void handleSystemsLogServicesPostCodesEntriesEntryAdditionalDataGet(
         return;
     }
 
-    dbus::utility::async_method_call(
-        asyncResp,
+    crow::connections::systemBus->async_method_call(
         [asyncResp, postCodeID, currentValue, computerSystemIndex](
             const boost::system::error_code& ec,
             const std::vector<std::tuple<std::vector<uint8_t>,
@@ -713,7 +674,8 @@ inline void handleSystemsLogServicesPostCodesEntriesEntryAdditionalDataGet(
 
             asyncResp->res.addHeader(boost::beast::http::field::content_type,
                                      "application/octet-stream");
-            asyncResp->res.addHeader("Content-Transfer-Encoding", "Base64");
+            asyncResp->res.addHeader(
+                boost::beast::http::field::content_transfer_encoding, "Base64");
             asyncResp->res.write(crow::utility::base64encode(strData));
         },
         getPostCodeService(computerSystemIndex),
@@ -761,8 +723,7 @@ inline void requestRoutesSystemsLogServicesPostCode(App& app)
     BMCWEB_ROUTE(
         app,
         "/redfish/v1/Systems/<str>/LogServices/PostCodes/Actions/LogService.ClearLog/")
-        .privileges(redfish::privileges::
-                        postLogServiceSubOverComputerSystemLogServiceCollection)
+        .privileges({{"ConfigureManager"}})
         .methods(boost::beast::http::verb::post)(std::bind_front(
             handleSystemsLogServicesPostCodesPost, std::ref(app)));
 

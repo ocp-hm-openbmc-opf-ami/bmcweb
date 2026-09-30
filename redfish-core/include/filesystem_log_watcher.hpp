@@ -1,11 +1,10 @@
 #pragma once
 
-#include <boost/asio/io_context.hpp>
 #include <boost/asio/posix/stream_descriptor.hpp>
 
-#include <array>
-#include <cstddef>
-#include <iosfwd>
+#include <optional>
+#include <string_view>
+
 namespace redfish
 {
 

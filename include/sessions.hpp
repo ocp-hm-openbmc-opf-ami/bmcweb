@@ -2,35 +2,23 @@
 // SPDX-FileCopyrightText: Copyright OpenBMC Authors
 #pragma once
 
-#include "bmcweb_config.h"
-
 #include "dbus_singleton.hpp"
 #include "logging.hpp"
 #include "ossl_random.hpp"
+#include "utility.hpp"
 #include "utils/ip_utils.hpp"
 
-// misc-include-cleaner complains if this isn't included,
-// modernize-deprecated-headers complains if it is included.
-// NOLINTNEXTLINE(modernize-deprecated-headers)
-#include <signal.h>
-
-#include <boost/asio/ip/address.hpp>
 #include <nlohmann/json.hpp>
 #include <sdbusplus/bus.hpp>
 #include <sdbusplus/bus/match.hpp>
 #include <sdbusplus/message.hpp>
 
-#include <chrono>
+#include <algorithm>
 #include <csignal>
-#include <cstddef>
-#include <cstdint>
-#include <fstream>
-#include <functional>
 #include <memory>
 #include <optional>
+#include <random>
 #include <string>
-#include <string_view>
-#include <unordered_map>
 #include <vector>
 
 namespace persistent_data
@@ -188,6 +176,7 @@ enum class MTLSCommonNameParseMode
     // Intentional gap for future DMTF-defined enums
 
     // OEM parsing modes for various OEMs
+    Meta = 100,
 };
 
 inline MTLSCommonNameParseMode getMTLSCommonNameParseMode(std::string_view name)
@@ -203,7 +192,15 @@ inline MTLSCommonNameParseMode getMTLSCommonNameParseMode(std::string_view name)
     }
     if (name == "UserPrincipalName")
     {
-        return MTLSCommonNameParseMode::UserPrincipalName;
+        // Not yet supported
+        // return MTLSCommonNameParseMode::UserPrincipalName;
+    }
+    if constexpr (BMCWEB_META_TLS_COMMON_NAME_PARSING)
+    {
+        if (name == "Meta")
+        {
+            return MTLSCommonNameParseMode::Meta;
+        }
     }
     return MTLSCommonNameParseMode::Invalid;
 }
@@ -266,16 +263,14 @@ struct AuthConfigMethods
             {
                 if (element.first == "MTLSCommonNameParseMode")
                 {
-                    MTLSCommonNameParseMode tmpMTLSCommonNameParseMode =
-                        static_cast<MTLSCommonNameParseMode>(*intValue);
-                    if (tmpMTLSCommonNameParseMode <=
-                        MTLSCommonNameParseMode::UserPrincipalName)
+                    if (*intValue <= 2 || *intValue == 100)
                     {
-                        mTLSCommonNameParsingMode = tmpMTLSCommonNameParseMode;
+                        mTLSCommonNameParsingMode =
+                            static_cast<MTLSCommonNameParseMode>(*intValue);
                     }
                     else
                     {
-                        BMCWEB_LOG_WARNING(
+                        BMCWEB_LOG_ERROR(
                             "Json value of {} was out of range of the enum.  Ignoring",
                             *intValue);
                     }
@@ -501,7 +496,6 @@ class SessionStore
         if (isTLSchanged)
         {
             // recreate socket connections with new settings
-            // NOLINTNEXTLINE(misc-include-cleaner)
             std::raise(SIGHUP);
         }
     }
@@ -685,15 +679,9 @@ class SessionStore
             return 0;
         }
 
-        // JSON_NO_IO disables stream input_adapter; read into string first
-        std::string content((std::istreambuf_iterator<char>(file)),
-                            std::istreambuf_iterator<char>());
-        nlohmann::json config = nlohmann::json::parse(content, nullptr, false);
-        if (config.is_discarded())
-        {
-            BMCWEB_LOG_ERROR("Failed to parse config file: {}", filePath);
-            return 0;
-        }
+        nlohmann::json config;
+
+        file >> config;
 
         // Now, find the service and retrieve the max_session_limit
         try
@@ -702,21 +690,18 @@ class SessionStore
             {
                 if (service["name"] == ServiceName)
                 {
-                    std::size_t value =
-                        service["max_session_limit"].get<std::size_t>();
+                    std::size_t value = service["max_session_limit"];
                     return value;
                 }
                 else if (ServiceName == "redfish" &&
                          service["name"] == "bmcweb")
                 {
-                    std::size_t value =
-                        service["redfish_max_session_limit"].get<std::size_t>();
+                    std::size_t value = service["redfish_max_session_limit"];
                     return value;
                 }
                 else if (ServiceName == "web" && service["name"] == "bmcweb")
                 {
-                    std::size_t value =
-                        service["web_max_session_limit"].get<std::size_t>();
+                    std::size_t value = service["web_max_session_limit"];
                     return value;
                 }
             }

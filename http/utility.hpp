@@ -4,33 +4,29 @@
 
 #include "bmcweb_config.h"
 
-#include "str_utility.hpp"
-
-#include <sys/types.h>
-
+#include <boost/callable_traits.hpp>
 #include <boost/date_time/posix_time/posix_time.hpp>
-#include <boost/url/segments_view.hpp>
+#include <boost/url/parse.hpp>
 #include <boost/url/url.hpp>
+#include <boost/url/url_view.hpp>
 #include <boost/url/url_view_base.hpp>
-#include <nlohmann/adl_serializer.hpp>
 #include <nlohmann/json.hpp>
 
 #include <array>
-#include <bit>
 #include <chrono>
-#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <ctime>
 #include <fstream>
 #include <functional>
-#include <initializer_list>
+#include <iomanip>
 #include <limits>
 #include <regex>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -83,43 +79,18 @@ constexpr uint64_t getParameterTag(std::string_view url)
     return tagValue;
 }
 
-constexpr static std::array<char, 64> base64key = {
-    'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M',
-    'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
-    'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm',
-    'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
-    '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '+', '/'};
-
-static constexpr char nop = static_cast<char>(-1);
-constexpr std::array<char, 256> getDecodeTable(bool urlSafe)
-{
-    std::array<char, 256> decodeTable{};
-    decodeTable.fill(nop);
-
-    for (size_t index = 0; index < base64key.size(); index++)
-    {
-        char character = base64key[index];
-        decodeTable[std::bit_cast<uint8_t>(character)] =
-            static_cast<char>(index);
-    }
-
-    if (urlSafe)
-    {
-        // Urlsafe decode tables replace the last two characters with - and _
-        decodeTable['+'] = nop;
-        decodeTable['/'] = nop;
-        decodeTable['-'] = 62;
-        decodeTable['_'] = 63;
-    }
-
-    return decodeTable;
-}
-
 class Base64Encoder
 {
     char overflow1 = '\0';
     char overflow2 = '\0';
     uint8_t overflowCount = 0;
+
+    constexpr static std::array<char, 64> key = {
+        'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M',
+        'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
+        'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm',
+        'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
+        '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '+', '/'};
 
     // Takes 3 ascii chars, and encodes them as 4 base64 chars
     static void encodeTriple(char first, char second, char third,
@@ -128,18 +99,18 @@ class Base64Encoder
         size_t keyIndex = 0;
 
         keyIndex = static_cast<size_t>(first & 0xFC) >> 2;
-        output += base64key[keyIndex];
+        output += key[keyIndex];
 
         keyIndex = static_cast<size_t>(first & 0x03) << 4;
         keyIndex += static_cast<size_t>(second & 0xF0) >> 4;
-        output += base64key[keyIndex];
+        output += key[keyIndex];
 
         keyIndex = static_cast<size_t>(second & 0x0F) << 2;
         keyIndex += static_cast<size_t>(third & 0xC0) >> 6;
-        output += base64key[keyIndex];
+        output += key[keyIndex];
 
         keyIndex = static_cast<size_t>(third & 0x3F);
-        output += base64key[keyIndex];
+        output += key[keyIndex];
     }
 
   public:
@@ -198,19 +169,19 @@ class Base64Encoder
             return;
         }
         size_t keyIndex = static_cast<size_t>(overflow1 & 0xFC) >> 2;
-        output += base64key[keyIndex];
+        output += key[keyIndex];
 
         keyIndex = static_cast<size_t>(overflow1 & 0x03) << 4;
         if (overflowCount == 2)
         {
             keyIndex += static_cast<size_t>(overflow2 & 0xF0) >> 4;
-            output += base64key[keyIndex];
+            output += key[keyIndex];
             keyIndex = static_cast<size_t>(overflow2 & 0x0F) << 2;
-            output += base64key[keyIndex];
+            output += key[keyIndex];
         }
         else
         {
-            output += base64key[keyIndex];
+            output += key[keyIndex];
             output += '=';
         }
         output += '=';
@@ -238,28 +209,38 @@ inline std::string base64encode(std::string_view data)
     return out;
 }
 
-inline std::string createBasicAuthHeader(std::string_view username,
-                                         std::string_view password)
-{
-    std::string credentials = "Basic ";
-    Base64Encoder enc;
-    enc.encode(username, credentials);
-    enc.encode(":", credentials);
-    enc.encode(password, credentials);
-    enc.finalize(credentials);
-    return credentials;
-}
-
-template <bool urlsafe = false>
+// TODO this is temporary and should be deleted once base64 is refactored out of
+// crow
 inline bool base64Decode(std::string_view input, std::string& output)
 {
+    static const char nop = static_cast<char>(-1);
+    // See note on encoding_data[] in above function
+    static const std::array<char, 256> decodingData = {
+        nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop,
+        nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop,
+        nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop,
+        nop, 62,  nop, nop, nop, 63,  52,  53,  54,  55,  56,  57,  58,  59,
+        60,  61,  nop, nop, nop, nop, nop, nop, nop, 0,   1,   2,   3,   4,
+        5,   6,   7,   8,   9,   10,  11,  12,  13,  14,  15,  16,  17,  18,
+        19,  20,  21,  22,  23,  24,  25,  nop, nop, nop, nop, nop, nop, 26,
+        27,  28,  29,  30,  31,  32,  33,  34,  35,  36,  37,  38,  39,  40,
+        41,  42,  43,  44,  45,  46,  47,  48,  49,  50,  51,  nop, nop, nop,
+        nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop,
+        nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop,
+        nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop,
+        nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop,
+        nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop,
+        nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop,
+        nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop,
+        nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop,
+        nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop, nop,
+        nop, nop, nop, nop};
+
     size_t inputLength = input.size();
 
     // allocate space for output string
     output.clear();
     output.reserve(((inputLength + 2) / 3) * 4);
-
-    static constexpr auto decodingData = getDecodeTable(urlsafe);
 
     auto getCodeValue = [](char c) {
         auto code = static_cast<unsigned char>(c);
@@ -597,45 +578,14 @@ inline bool readUrlSegments(const boost::urls::url_view_base& url,
     boost::urls::segments_view::const_iterator it = urlSegments.begin();
     boost::urls::segments_view::const_iterator end = urlSegments.end();
 
-    std::string fragment = url.fragment();
-    std::vector<std::string> fragmentParts;
-    bmcweb::split(fragmentParts, fragment, '/');
-    auto fragIt = fragmentParts.begin();
-    auto fragEnd = fragmentParts.end();
-
-    // Url fragments start with a /, so we need to skip the first empty string
-    if (fragIt != fragEnd)
-    {
-        if (fragIt->empty())
-        {
-            fragIt++;
-        }
-    }
-
-    // There will be an empty segment at the end if the URI ends with a "/"
-    // e.g. /redfish/v1/Chassis/
-    if ((it != end) && urlSegments.back().empty())
-    {
-        end--;
-    }
-
     for (const auto& segment : segments)
     {
-        UrlParseResult res = UrlParseResult::Fail;
         if (it == end)
         {
-            if (fragIt == fragEnd)
-            {
-                return std::holds_alternative<OrMorePaths>(segment);
-            }
-            res = std::visit(UrlSegmentMatcherVisitor(*fragIt), segment);
-            fragIt++;
+            // If the request ends with an "any" path, this was successful
+            return std::holds_alternative<OrMorePaths>(segment);
         }
-        else
-        {
-            res = std::visit(UrlSegmentMatcherVisitor(*it), segment);
-            it++;
-        }
+        UrlParseResult res = std::visit(UrlSegmentMatcherVisitor(*it), segment);
         if (res == UrlParseResult::Done)
         {
             return true;
@@ -644,8 +594,15 @@ inline bool readUrlSegments(const boost::urls::url_view_base& url,
         {
             return false;
         }
+        it++;
     }
 
+    // There will be an empty segment at the end if the URI ends with a "/"
+    // e.g. /redfish/v1/Chassis/
+    if ((it != end) && urlSegments.back().empty())
+    {
+        it++;
+    }
     return it == end;
 }
 

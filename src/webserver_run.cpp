@@ -8,17 +8,15 @@
 #include "dbus_monitor.hpp"
 #include "dbus_singleton.hpp"
 #include "event_service_manager.hpp"
-#include "google_service_root.hpp"
+#include "google/google_service_root.hpp"
 #include "hostname_monitor.hpp"
-#include "ibm_management_console_rest.hpp"
+#include "ibm/management_console_rest.hpp"
 #include "image_upload.hpp"
-#include "io_context_singleton.hpp"
 #include "kvm_websocket.hpp"
 #include "logging.hpp"
 #include "login_routes.hpp"
 #include "obmc_console.hpp"
 #include "openbmc_dbus_rest.hpp"
-#include "persistent_data.hpp"
 #include "redfish.hpp"
 #include "redfish_aggregator.hpp"
 #include "system_utils.hpp"
@@ -26,17 +24,13 @@
 #include "user_monitor.hpp"
 #include "vm_websocket.hpp"
 #include "vm_websocket1.hpp"
-#include "watchdog.hpp"
 #include "webassets.hpp"
 
 #include <boost/asio/io_context.hpp>
 #include <sdbusplus/asio/connection.hpp>
 #include <sdbusplus/asio/object_server.hpp>
 
-#include <algorithm>
 #include <memory>
-#include <string>
-#include <string_view>
 
 static void setLogLevel(const std::string& logLevel)
 {
@@ -51,13 +45,13 @@ static void setLogLevel(const std::string& logLevel)
     BMCWEB_LOG_INFO("Requested log-level change to: {}", logLevel);
 }
 
-int runWebserver()
+int run()
 {
-    boost::asio::io_context& io = getIoContext();
-    App app;
+    auto io = std::make_shared<boost::asio::io_context>();
+    App app(io);
 
     std::shared_ptr<sdbusplus::asio::connection> systemBus =
-        std::make_shared<sdbusplus::asio::connection>(io);
+        std::make_shared<sdbusplus::asio::connection>(*io);
     crow::connections::systemBus = systemBus.get();
 
 #ifdef ONETREE_RTP
@@ -72,9 +66,6 @@ int runWebserver()
 
     iface->register_method("SetLogLevel", setLogLevel);
     iface->initialize();
-
-    // Load the persistent data
-    persistent_data::getConfig();
 
     // Static assets need to be initialized before Authorization, because auth
     // needs to build the whitelist from the static routes
@@ -91,20 +82,20 @@ int runWebserver()
 
     if constexpr (BMCWEB_REDFISH)
     {
-        redfish::RedfishService::getInstance(app);
+        redfish::RedfishService redfish(app);
 
         // Initialize config JSON file for SSDP service ,
         // /home/root/bmcweb_persistent_data.json
         persistent_data::getConfig().readData();
 
-        // Create EventServiceManager instance and initialize Config
+        // Create EventServiceManager instance and initialize Config after
         // loading data from bmcweb_persistent_data.json
-        redfish::EventServiceManager::getInstance();
+        redfish::EventServiceManager::getInstance(&*io);
 
         if constexpr (BMCWEB_REDFISH_AGGREGATION)
         {
             // Create RedfishAggregator instance and initialize Config
-            redfish::RedfishAggregator::getInstance();
+            redfish::RedfishAggregator::getInstance(&*io);
         }
     }
 
@@ -140,8 +131,9 @@ int runWebserver()
 
     if constexpr (BMCWEB_REDFISH_DBUS_LOG)
     {
-        auto& eventServiceManager = redfish::EventServiceManager::getInstance();
-        eventServiceManager.startdbusEventLogMonitor();
+        auto eventServiceManager =
+            std::make_unique<redfish::EventServiceManager>(*io);
+        eventServiceManager->startdbusEventLogMonitor();
     }
 
     if constexpr (!BMCWEB_INSECURE_DISABLE_SSL)
@@ -154,10 +146,8 @@ int runWebserver()
 
     systemBus->request_name("xyz.openbmc_project.bmcweb");
 
-    bmcweb::ServiceWatchdog watchdog;
-
     app.run();
-    io.run();
+    io->run();
 
     crow::connections::systemBus = nullptr;
 

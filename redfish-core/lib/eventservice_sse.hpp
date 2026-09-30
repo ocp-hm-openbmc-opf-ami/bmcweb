@@ -2,22 +2,14 @@
 // SPDX-FileCopyrightText: Copyright OpenBMC Authors
 #pragma once
 
-#include "filter_expr_parser_ast.hpp"
-#include "filter_expr_printer.hpp"
-#include "http_request.hpp"
-#include "logging.hpp"
+#include "filter_expr_executor.hpp"
+#include "privileges.hpp"
 #include "registries/privilege_registry.hpp"
-#include "server_sent_event.hpp"
-#include "subscription.hpp"
 
 #include <app.hpp>
-#include <boost/url/param.hpp>
-#include <boost/url/params_base.hpp>
 #include <event_service_manager.hpp>
 
-#include <format>
 #include <memory>
-#include <optional>
 #include <string>
 
 namespace redfish
@@ -28,7 +20,8 @@ inline void createSubscription(
     const crow::Request& req,
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
 {
-    EventServiceManager& manager = EventServiceManager::getInstance();
+    EventServiceManager& manager =
+        EventServiceManager::getInstance(&conn->getIoContext());
     if ((manager.getNumberOfSubscriptions() >= maxNoOfSubscriptions) ||
         manager.getNumberOfSSESubscriptions() >= maxNoOfSSESubscriptions)
     {
@@ -50,12 +43,11 @@ inline void createSubscription(
         req.url().params().find("$filter");
     if (filterIt != req.url().params().end())
     {
-        const boost::urls::param& filterParam = *filterIt;
-        filter = parseFilter(filterParam.value);
+        std::string_view filterValue = (*filterIt).value;
+        filter = parseFilter(filterValue);
         if (!filter)
         {
-            // conn.close(std::format("Bad $filter param: {}",
-            // filterParam.value));
+            // conn.close(std::format("Bad $filter param: {}", filterValue));
             return;
         }
     }
@@ -166,8 +158,9 @@ inline void createSubscription(
                 // Check for Message ID in each of the selected Registry
                 for (const std::string& it : registryPrefix)
                 {
-                    const redfish::registries::MessageEntries registry =
-                        redfish::registries::getRegistryMessagesFromPrefix(it);
+                    const std::span<const redfish::registries::MessageEntry>
+                        registry =
+                            redfish::registries::getRegistryFromPrefix(it);
 
                     if (std::any_of(
                             registry.begin(), registry.end(),
@@ -232,14 +225,15 @@ inline void createSubscription(
 inline void deleteSubscription(
     std::shared_ptr<crow::sse_socket::Connection>& conn)
 {
-    EventServiceManager::getInstance().deleteSseSubscription(conn);
+    redfish::EventServiceManager::getInstance(&conn->getIoContext())
+        .deleteSseSubscription(conn);
 }
 
 inline void requestRoutesEventServiceSse(App& app)
 {
     // Note, this endpoint is given the same privilege level as creating a
     // subscription, because functionally, that's the operation being done
-    BMCWEB_ROUTE(app, "/redfish/v1/EventService/SSE/")
+    BMCWEB_ROUTE(app, "/redfish/v1/EventService/SSE")
         .serverSentEvent()
         .privileges(redfish::privileges::postEventDestinationCollection)
         .onopen(createSubscription)

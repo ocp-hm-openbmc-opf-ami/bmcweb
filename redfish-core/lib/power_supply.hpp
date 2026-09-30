@@ -3,38 +3,21 @@
 #pragma once
 
 #include "app.hpp"
-#include "async_resp.hpp"
 #include "dbus_utility.hpp"
-#include "error_messages.hpp"
 #include "generated/enums/resource.hpp"
-#include "http_request.hpp"
-#include "led.hpp"
-#include "logging.hpp"
 #include "query.hpp"
 #include "registries/privilege_registry.hpp"
-#include "utils/asset_utils.hpp"
 #include "utils/chassis_utils.hpp"
 #include "utils/dbus_utils.hpp"
 #include "utils/json_utils.hpp"
 #include "utils/time_utils.hpp"
 
-#include <asm-generic/errno.h>
-
-#include <boost/beast/http/field.hpp>
-#include <boost/beast/http/verb.hpp>
 #include <boost/system/error_code.hpp>
 #include <boost/url/format.hpp>
-#include <nlohmann/json.hpp>
-#include <sdbusplus/unpack_properties.hpp>
 
-#include <array>
-#include <cstdint>
-#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
-#include <string_view>
-#include <utility>
 
 namespace redfish
 {
@@ -301,21 +284,56 @@ inline void getPowerSupplyAsset(
                                 return;
                             }
 
-                            asset_utils::extractAssetInfo(asyncResp,
-                                                          ""_json_pointer,
-                                                          propertiesList, true);
-
+                            const std::string* partNumber = nullptr;
+                            const std::string* serialNumber = nullptr;
+                            const std::string* manufacturer = nullptr;
+                            const std::string* model = nullptr;
+                            const std::string* sparePartNumber = nullptr;
                             const std::string* buildDate = nullptr;
 
                             const bool success =
                                 sdbusplus::unpackPropertiesNoThrow(
                                     dbus_utils::UnpackErrorPrinter(),
-                                    propertiesList, "BuildDate", buildDate);
+                                    propertiesList, "PartNumber", partNumber,
+                                    "SerialNumber", serialNumber,
+                                    "Manufacturer", manufacturer, "Model",
+                                    model, "SparePartNumber", sparePartNumber,
+                                    "BuildDate", buildDate);
 
                             if (!success)
                             {
                                 messages::internalError(asyncResp->res);
                                 return;
+                            }
+
+                            if (partNumber != nullptr)
+                            {
+                                asyncResp->res.jsonValue["PartNumber"] =
+                                    *partNumber;
+                            }
+
+                            if (serialNumber != nullptr)
+                            {
+                                asyncResp->res.jsonValue["SerialNumber"] =
+                                    *serialNumber;
+                            }
+
+                            if (manufacturer != nullptr)
+                            {
+                                asyncResp->res.jsonValue["Manufacturer"] =
+                                    *manufacturer;
+                            }
+
+                            if (model != nullptr)
+                            {
+                                asyncResp->res.jsonValue["Model"] = *model;
+                            }
+
+                            if (sparePartNumber != nullptr &&
+                                !sparePartNumber->empty())
+                            {
+                                asyncResp->res.jsonValue["SparePartNumber"] =
+                                    *sparePartNumber;
                             }
 
                             if (buildDate != nullptr)
@@ -665,7 +683,6 @@ inline void doPowerSupplyGet(
                 });
 
             getEfficiencyPercent(asyncResp);
-            getLocationIndicatorActive(asyncResp, powerSupplyPath);
         });
 }
 
@@ -715,56 +732,6 @@ inline void handlePowerSupplyGet(
         std::bind_front(doPowerSupplyGet, asyncResp, chassisId, powerSupplyId));
 }
 
-inline void doPatchPowerSupply(
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    const bool locationIndicatorActive, const std::string& powerSupplyPath)
-{
-    setLocationIndicatorActive(asyncResp, powerSupplyPath,
-                               locationIndicatorActive);
-}
-
-inline void handlePowerSupplyPatch(
-    App& app, const crow::Request& req,
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    const std::string& chassisId, const std::string& powerSupplyId)
-{
-    if (!redfish::setUpRedfishRoute(app, req, asyncResp))
-    {
-        return;
-    }
-
-    std::optional<bool> locationIndicatorActive;
-    if (!json_util::readJsonPatch(                             //
-            req, asyncResp->res,                               //
-            "LocationIndicatorActive", locationIndicatorActive //
-            ))
-    {
-        return;
-    }
-
-    if (locationIndicatorActive)
-    {
-        redfish::chassis_utils::getValidChassisPath(
-            asyncResp, chassisId,
-            [asyncResp, chassisId, powerSupplyId, locationIndicatorActive](
-                const std::optional<std::string>& validChassisPath) {
-                if (!validChassisPath)
-                {
-                    messages::resourceNotFound(asyncResp->res, "Chassis",
-                                               chassisId);
-                    return;
-                }
-
-                // Get the correct power supply Path that matches the input
-                // parameters.
-                getValidPowerSupplyPath(
-                    asyncResp, powerSupplyId,
-                    std::bind_front(doPatchPowerSupply, asyncResp,
-                                    *locationIndicatorActive));
-            });
-    }
-}
-
 inline void requestRoutesPowerSupply(App& app)
 {
     BMCWEB_ROUTE(
@@ -778,12 +745,6 @@ inline void requestRoutesPowerSupply(App& app)
         .privileges(redfish::privileges::getPowerSupply)
         .methods(boost::beast::http::verb::get)(
             std::bind_front(handlePowerSupplyGet, std::ref(app)));
-
-    BMCWEB_ROUTE(
-        app, "/redfish/v1/Chassis/<str>/PowerSubsystem/PowerSupplies/<str>/")
-        .privileges(redfish::privileges::patchPowerSupply)
-        .methods(boost::beast::http::verb::patch)(
-            std::bind_front(handlePowerSupplyPatch, std::ref(app)));
 }
 
 } // namespace redfish

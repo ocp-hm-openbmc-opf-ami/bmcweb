@@ -10,7 +10,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <optional>
 #include <string>
 #include <system_error>
@@ -392,22 +391,6 @@ TEST(ReadJsonPatch, VerifyReadJsonPatchIntegerReturnsOutOfRange)
     EXPECT_THAT(resExtInfo[0]["MessageSeverity"], "Warning");
 }
 
-TEST(ReadJsonPatch, VerifyReadJsonPatchBadVectorObject)
-{
-    crow::Response res;
-    std::error_code ec;
-    nlohmann::json jsonRequest = {{"NotVector", 1}};
-
-    std::vector<int> indices;
-    ASSERT_FALSE(readJson(jsonRequest, res, "NotVector", indices));
-    EXPECT_EQ(res.result(), boost::beast::http::status::bad_request);
-
-    const nlohmann::json& argsExtInfo =
-        res.jsonValue["NotVector@Message.ExtendedInfo"][0];
-    EXPECT_THAT(argsExtInfo["MessageArgs"][0], "1");
-    EXPECT_THAT(argsExtInfo["MessageArgs"][1], "NotVector");
-}
-
 TEST(ReadJsonAction, ValidElementsReturnsTrueResponseOkValuesUnpackedCorrectly)
 {
     crow::Response res;
@@ -471,11 +454,8 @@ TEST(odataObjectCmp, PositiveCases)
 
 TEST(SortJsonArrayByOData, ElementMissingKeyReturnsFalseArrayIsPartlySorted)
 {
-    nlohmann::json::array_t array;
-    array.push_back(R"({"@odata.id" : "/redfish/v1/100"})"_json);
-    array.push_back(R"({"@odata.id" : "/redfish/v1/1"})"_json);
-    array.push_back(R"({"@odata.id" : "/redfish/v1/20"})"_json);
-
+    nlohmann::json::array_t array =
+        R"([{"@odata.id" : "/redfish/v1/100"}, {"@odata.id": "/redfish/v1/1"}, {"@odata.id" : "/redfish/v1/20"}])"_json;
     sortJsonArrayByOData(array);
     // Objects with other keys are always larger than those with the specified
     // key.
@@ -487,11 +467,8 @@ TEST(SortJsonArrayByOData, ElementMissingKeyReturnsFalseArrayIsPartlySorted)
 
 TEST(SortJsonArrayByOData, SortedByStringValueOnSuccessArrayIsSorted)
 {
-    nlohmann::json::array_t array;
-    array.push_back(R"({"@odata.id" : "/redfish/v1/20"})"_json);
-    array.push_back(R"({"@odata.id" : "/redfish/v1"})"_json);
-    array.push_back(R"({"@odata.id" : "/redfish/v1/100"})"_json);
-
+    nlohmann::json::array_t array =
+        R"([{"@odata.id": "/redfish/v1/20"}, {"@odata.id" : "/redfish/v1"}, {"@odata.id" : "/redfish/v1/100"}])"_json;
     sortJsonArrayByOData(array);
     EXPECT_THAT(array,
                 ElementsAre(R"({"@odata.id": "/redfish/v1"})"_json,
@@ -546,11 +523,8 @@ TEST(objectKeyCmp, PositiveCases)
 }
 TEST(SortJsonArrayByKey, ElementMissingKeyReturnsFalseArrayIsPartlySorted)
 {
-    nlohmann::json::array_t array;
-    array.push_back(R"({"@odata.id" : "/redfish/v1/100"})"_json);
-    array.push_back(R"({"Name": "/redfish/v1/5"})"_json);
-    array.push_back(R"({"@odata.id" : "/redfish/v1/1"})"_json);
-    array.push_back(R"({"@odata.id" : "/redfish/v1/20"})"_json);
+    nlohmann::json::array_t array =
+        R"([{"@odata.id" : "/redfish/v1/100"}, {"Name" : "/redfish/v1/5"}, {"@odata.id": "/redfish/v1/1"}, {"@odata.id" : "/redfish/v1/20"}])"_json;
     sortJsonArrayByKey(array, "@odata.id");
     // Objects with other keys are always smaller than those with the specified
     // key.
@@ -562,11 +536,8 @@ TEST(SortJsonArrayByKey, ElementMissingKeyReturnsFalseArrayIsPartlySorted)
 }
 TEST(SortJsonArrayByKey, SortedByStringValueOnSuccessArrayIsSorted)
 {
-    nlohmann::json::array_t array;
-    array.push_back(R"({"@odata.id" : "/redfish/v1/20", "Name": "a"})"_json);
-    array.push_back(R"({"@odata.id" : "/redfish/v1", "Name": "c"})"_json);
-    array.push_back(R"({"@odata.id" : "/redfish/v1/100", "Name": "b"})"_json);
-
+    nlohmann::json::array_t array =
+        R"([{"@odata.id": "/redfish/v1/20", "Name": "a"}, {"@odata.id" : "/redfish/v1", "Name": "c"}, {"@odata.id" : "/redfish/v1/100", "Name": "b"}])"_json;
     sortJsonArrayByKey(array, "@odata.id");
     EXPECT_THAT(
         array,
@@ -634,41 +605,6 @@ TEST(GetEstimatedJsonSize, ObjectsReturnsSumWithKeyAndValue)
     // 1 array value of 3 numbers
     expected += uint64_t(3) * 8;
     EXPECT_EQ(getEstimatedJsonSize(obj), expected);
-}
-
-TEST(hashJsonWithoutKey, HashObject)
-{
-    nlohmann::json obj = R"(
-{
-  "key0": 123,
-  "key1": "123",
-  "key2": [1, 2, 3],
-  "key3": {"key4": "123"}
-}
-)"_json;
-
-    // Returns same value as std::hash when no key is ignored
-    size_t originalHash = std::hash<nlohmann::json>{}(obj);
-    EXPECT_EQ(originalHash, hashJsonWithoutKey(obj, "other"));
-
-    nlohmann::json modifiedObj;
-    // ast-grep-ignore: bmcweb.common-errors.throwing-json-items
-    for (const auto& element : obj.items())
-    {
-        // Hash with ignored key is different from original hash
-        EXPECT_NE(originalHash, hashJsonWithoutKey(obj, element.key()));
-
-        // Hash with ignored key is different than just removing the key
-        modifiedObj = obj;
-        modifiedObj.erase(element.key());
-        EXPECT_NE(std::hash<nlohmann::json>{}(modifiedObj),
-                  hashJsonWithoutKey(obj, element.key()));
-    }
-
-    // Ignored key is not removed recursively
-    modifiedObj = obj;
-    modifiedObj["key3"].erase("key4");
-    EXPECT_EQ(originalHash, hashJsonWithoutKey(obj, "key4"));
 }
 
 } // namespace

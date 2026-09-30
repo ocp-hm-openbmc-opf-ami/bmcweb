@@ -4,30 +4,16 @@
 #pragma once
 
 #include "async_resp.hpp"
-#include "boost_formatters.hpp"
-#include "dbus_singleton.hpp"
 #include "dbus_utility.hpp"
 #include "error_messages.hpp"
-#include "logging.hpp"
-#include "utils/chassis_utils.hpp"
 
-#include <boost/system/errc.hpp>
 #include <boost/system/error_code.hpp>
-#include <sdbusplus/message/native_types.hpp>
+#include <sdbusplus/asio/property.hpp>
 
-#include <algorithm>
+#include <array>
 #include <charconv>
-#include <cstddef>
-#include <cstdint>
-#include <memory>
 #include <ranges>
-#include <span>
-#include <string>
 #include <string_view>
-#include <system_error>
-#include <tuple>
-#include <utility>
-#include <vector>
 
 namespace redfish
 {
@@ -133,7 +119,7 @@ void getPortStatusAndPath(
         protocolToDBus,
     CallbackFunc&& callback)
 {
-    dbus::utility::async_method_call(
+    crow::connections::systemBus->async_method_call(
         [protocolToDBus, callback = std::forward<CallbackFunc>(callback)](
             const boost::system::error_code& ec,
             const std::vector<UnitStruct>& r) {

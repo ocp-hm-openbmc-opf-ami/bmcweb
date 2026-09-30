@@ -7,22 +7,6 @@ namespace resource
 {
 // clang-format off
 
-enum class Id{
-    Invalid,
-};
-
-enum class Description{
-    Invalid,
-};
-
-enum class Name{
-    Invalid,
-};
-
-enum class UUID{
-    Invalid,
-};
-
 enum class State{
     Invalid,
     Enabled,
@@ -62,8 +46,6 @@ enum class ResetType{
     Pause,
     Resume,
     FullPowerCycle,
-    Sleep,
-    Hibernate,
 };
 
 enum class IndicatorLED{
@@ -80,8 +62,6 @@ enum class PowerState{
     PoweringOn,
     PoweringOff,
     Paused,
-    Sleeping,
-    Hibernating,
 };
 
 enum class DurableNameFormat{
@@ -135,29 +115,6 @@ enum class Orientation{
     RightToLeft,
 };
 
-enum class ConditionType{
-    Invalid,
-    Alert,
-    Informational,
-    Subsystem,
-};
-
-NLOHMANN_JSON_SERIALIZE_ENUM(Id, {
-    {Id::Invalid, "Invalid"},
-});
-
-NLOHMANN_JSON_SERIALIZE_ENUM(Description, {
-    {Description::Invalid, "Invalid"},
-});
-
-NLOHMANN_JSON_SERIALIZE_ENUM(Name, {
-    {Name::Invalid, "Invalid"},
-});
-
-NLOHMANN_JSON_SERIALIZE_ENUM(UUID, {
-    {UUID::Invalid, "Invalid"},
-});
-
 NLOHMANN_JSON_SERIALIZE_ENUM(State, {
     {State::Invalid, "Invalid"},
     {State::Enabled, "Enabled"},
@@ -197,8 +154,6 @@ NLOHMANN_JSON_SERIALIZE_ENUM(ResetType, {
     {ResetType::Pause, "Pause"},
     {ResetType::Resume, "Resume"},
     {ResetType::FullPowerCycle, "FullPowerCycle"},
-    {ResetType::Sleep, "Sleep"},
-    {ResetType::Hibernate, "Hibernate"},
 });
 
 NLOHMANN_JSON_SERIALIZE_ENUM(IndicatorLED, {
@@ -215,8 +170,6 @@ NLOHMANN_JSON_SERIALIZE_ENUM(PowerState, {
     {PowerState::PoweringOn, "PoweringOn"},
     {PowerState::PoweringOff, "PoweringOff"},
     {PowerState::Paused, "Paused"},
-    {PowerState::Sleeping, "Sleeping"},
-    {PowerState::Hibernating, "Hibernating"},
 });
 
 NLOHMANN_JSON_SERIALIZE_ENUM(DurableNameFormat, {
@@ -270,12 +223,5 @@ NLOHMANN_JSON_SERIALIZE_ENUM(Orientation, {
     {Orientation::RightToLeft, "RightToLeft"},
 });
 
-NLOHMANN_JSON_SERIALIZE_ENUM(ConditionType, {
-    {ConditionType::Invalid, "Invalid"},
-    {ConditionType::Alert, "Alert"},
-    {ConditionType::Informational, "Informational"},
-    {ConditionType::Subsystem, "Subsystem"},
-});
-
+}
 // clang-format on
-} // namespace resource

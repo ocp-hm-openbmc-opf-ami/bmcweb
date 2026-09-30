@@ -17,11 +17,9 @@
 
 // clang-format off
 
-namespace redfish::registries
+namespace redfish::registries::sensor_event
 {
-struct SensorEvent
-{
-static constexpr Header header = {
+const Header header = {
     "Copyright 2022-2023 DMTF. All rights reserved.",
     "#MessageRegistry.v1_6_2.MessageRegistry",
     1,
@@ -33,11 +31,10 @@ static constexpr Header header = {
     "SensorEvent",
     "DMTF",
 };
-
-static constexpr const char* url =
+constexpr const char* url =
     "https://redfish.dmtf.org/registries/SensorEvent.1.0.1.json";
 
-static constexpr std::array registry =
+constexpr std::array registry =
 {
     MessageEntry{
         "InvalidSensorReading",
@@ -304,9 +301,4 @@ enum class Index
     sensorReadingNormalRange = 15,
     sensorRestored = 16,
 };
-}; // struct sensor_event
-
-[[gnu::constructor]] inline void registerSensorEvent()
-{ registerRegistry<SensorEvent>(); }
-
-} // namespace redfish::registries
+} // namespace redfish::registries::sensor_event

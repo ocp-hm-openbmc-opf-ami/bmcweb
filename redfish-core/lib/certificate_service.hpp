@@ -2,61 +2,28 @@
 // SPDX-FileCopyrightText: Copyright OpenBMC Authors
 #pragma once
 
-#include "bmcweb_config.h"
-
 #include "app.hpp"
 #include "async_resp.hpp"
-#include "dbus_singleton.hpp"
 #include "dbus_utility.hpp"
-#include "error_messages.hpp"
 #include "http/parsing.hpp"
-#include "http_request.hpp"
 #include "http_response.hpp"
-#include "io_context_singleton.hpp"
-#include "logging.hpp"
-#include "privileges.hpp"
 #include "query.hpp"
 #include "registries/privilege_registry.hpp"
-#include "utility.hpp"
 #include "utils/dbus_utils.hpp"
 #include "utils/json_utils.hpp"
 #include "utils/time_utils.hpp"
 
-#include <systemd/sd-bus.h>
-
-#include <boost/asio/error.hpp>
 #include <boost/asio/steady_timer.hpp>
-#include <boost/beast/http/field.hpp>
-#include <boost/beast/http/status.hpp>
-#include <boost/beast/http/verb.hpp>
 #include <boost/system/linux_error.hpp>
-#include <boost/system/result.hpp>
 #include <boost/url/format.hpp>
-#include <boost/url/parse.hpp>
-#include <boost/url/url.hpp>
-#include <nlohmann/json.hpp>
+#include <sdbusplus/asio/property.hpp>
 #include <sdbusplus/bus/match.hpp>
-#include <sdbusplus/message.hpp>
-#include <sdbusplus/message/native_types.hpp>
 #include <sdbusplus/unpack_properties.hpp>
 
 #include <array>
 #include <chrono>
-#include <cstddef>
-#include <cstdint>
-#include <cstdlib>
-#include <filesystem>
-#include <format>
-#include <fstream>
-#include <functional>
-#include <iterator>
 #include <memory>
-#include <optional>
-#include <string>
 #include <string_view>
-#include <system_error>
-#include <utility>
-#include <vector>
 
 namespace redfish
 {
@@ -66,6 +33,8 @@ constexpr const char* certInstallIntf = "xyz.openbmc_project.Certs.Install";
 constexpr const char* certReplaceIntf = "xyz.openbmc_project.Certs.Replace";
 constexpr const char* objDeleteIntf = "xyz.openbmc_project.Object.Delete";
 constexpr const char* certPropIntf = "xyz.openbmc_project.Certs.Certificate";
+constexpr const char* dbusPropIntf = "org.freedesktop.DBus.Properties";
+constexpr const char* dbusObjManagerIntf = "org.freedesktop.DBus.ObjectManager";
 constexpr const char* httpsServiceName =
     "xyz.openbmc_project.Certs.Manager.Server.Https";
 constexpr const char* ldapServiceName =
@@ -210,7 +179,6 @@ class CertificateFile
         std::array<char, 18> dirTemplate = {'/', 't', 'm', 'p', '/', 'C',
                                             'e', 'r', 't', 's', '.', 'X',
                                             'X', 'X', 'X', 'X', 'X', '\0'};
-        // NOLINTNEXTLINE(misc-include-cleaner)
         char* tempDirectory = mkdtemp(dirTemplate.data());
         if (tempDirectory != nullptr)
         {
@@ -602,8 +570,7 @@ inline void deleteCertificate(
     const std::string& service,
     const sdbusplus::message::object_path& objectPath)
 {
-    dbus::utility::async_method_call(
-        asyncResp,
+    crow::connections::systemBus->async_method_call(
         [asyncResp,
          id{objectPath.filename()}](const boost::system::error_code& ec) {
             if (ec)
@@ -1109,8 +1076,7 @@ inline void getCSR(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
 {
     BMCWEB_LOG_DEBUG("getCSR CertObjectPath{} CSRObjectPath={} service={}",
                      certObjPath, csrObjPath, service);
-    dbus::utility::async_method_call(
-        asyncResp,
+    crow::connections::systemBus->async_method_call(
         [asyncResp,
          certURI](const boost::system::error_code& ec, const std::string& csr) {
             if (ec)
@@ -1382,8 +1348,14 @@ inline void handleGenerateCSRAction(
         return;
     }
 
+    if (req.ioService == nullptr)
+    {
+        messages::internalError(asyncResp->res);
+        return;
+    }
+
     // Make this static so it survives outside this method
-    static boost::asio::steady_timer timeout(getIoContext());
+    static boost::asio::steady_timer timeout(*req.ioService);
     timeout.expires_after(std::chrono::seconds(timeOut));
     timeout.async_wait([asyncResp](const boost::system::error_code& ec) {
         csrMatcher = nullptr;
@@ -1413,6 +1385,13 @@ inline void handleGenerateCSRAction(
         *crow::connections::systemBus, match,
         [asyncResp, service, objectPath, certURI](sdbusplus::message_t& m) {
             timeout.cancel();
+            if (m.is_method_error())
+            {
+                BMCWEB_LOG_ERROR("Dbus method error!!!");
+                messages::internalError(asyncResp->res);
+                return;
+            }
+
             dbus::utility::DBusInterfacesMap interfacesProperties;
 
             sdbusplus::message::object_path csrObjectPath;
@@ -1428,8 +1407,7 @@ inline void handleGenerateCSRAction(
                 }
             }
         });
-    dbus::utility::async_method_call(
-        asyncResp,
+    crow::connections::systemBus->async_method_call(
         [asyncResp](const boost::system::error_code& ec, const std::string&) {
             if (ec)
             {
@@ -1622,9 +1600,8 @@ inline void handleHTTPSCertificateCollectionPost(
     std::shared_ptr<CertificateFile> certFile =
         std::make_shared<CertificateFile>(certHttpBody);
 
-    dbus::utility::async_method_call(
-        asyncResp,
-        [req = req.copy(), asyncResp, certFile, certHttpBody](
+    crow::connections::systemBus->async_method_call(
+        [req, asyncResp, certFile, certHttpBody](
             const boost::system::error_code& ec,
             const sdbusplus::message_t& msg, const std::string& objectPath) {
             if (ec)
@@ -1809,9 +1786,8 @@ inline void handleLDAPCertificateCollectionPost(
     std::shared_ptr<CertificateFile> certFile =
         std::make_shared<CertificateFile>(certHttpBody);
 
-    dbus::utility::async_method_call(
-        asyncResp,
-        [req = req.copy(), asyncResp, certFile, certHttpBody](
+    crow::connections::systemBus->async_method_call(
+        [req, asyncResp, certFile, certHttpBody](
             const boost::system::error_code& ec,
             const sdbusplus::message_t& msg, const std::string& objectPath) {
             if (ec)
@@ -2017,9 +1993,8 @@ inline void handleTrustStoreCertificateCollectionPost(
 
     std::shared_ptr<CertificateFile> certFile =
         std::make_shared<CertificateFile>(certHttpBody);
-    dbus::utility::async_method_call(
-        asyncResp,
-        [req = req.copy(), asyncResp, certFile, certHttpBody](
+    crow::connections::systemBus->async_method_call(
+        [req, asyncResp, certFile, certHttpBody](
             const boost::system::error_code& ec,
             const sdbusplus::message_t& msg, const std::string& objectPath) {
             if (ec)

@@ -2,57 +2,38 @@
 // SPDX-FileCopyrightText: Copyright OpenBMC Authors
 #pragma once
 
-#include "app.hpp"
-#include "async_resp.hpp"
-#include "dbus_singleton.hpp"
 #include "dbus_utility.hpp"
-#include "error_messages.hpp"
 #include "generated/enums/resource.hpp"
-#include "http_request.hpp"
-#include "http_response.hpp"
-#include "logging.hpp"
 #include "query.hpp"
 #include "registries/privilege_registry.hpp"
 #include "utils/collection.hpp"
 #include "utils/dbus_utils.hpp"
+#include "utils/json_utils.hpp"
 
-#include <asm-generic/errno.h>
-
-#include <boost/beast/http/verb.hpp>
 #include <boost/system/error_code.hpp>
 #include <boost/url/format.hpp>
-#include <boost/url/url.hpp>
-#include <sdbusplus/message/native_types.hpp>
+#include <sdbusplus/asio/property.hpp>
 #include <sdbusplus/unpack_properties.hpp>
 
 #include <array>
-#include <cmath>
-#include <functional>
-#include <memory>
-#include <string>
 #include <string_view>
 
 namespace redfish
 {
-
-constexpr std::array<std::string_view, 1> cableInterfaces = {
-    "xyz.openbmc_project.Inventory.Item.Cable"};
-
 /**
  * @brief Fill cable specific properties.
- * @param[in,out]   asyncResp   Async HTTP response.
+ * @param[in,out]   resp        HTTP response.
  * @param[in]       ec          Error code corresponding to Async method call.
  * @param[in]       properties  List of Cable Properties key/value pairs.
  */
 inline void fillCableProperties(
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    const boost::system::error_code& ec,
+    crow::Response& resp, const boost::system::error_code& ec,
     const dbus::utility::DBusPropertiesMap& properties)
 {
     if (ec)
     {
         BMCWEB_LOG_ERROR("DBUS response error {}", ec);
-        messages::internalError(asyncResp->res);
+        messages::internalError(resp);
         return;
     }
 
@@ -65,13 +46,13 @@ inline void fillCableProperties(
 
     if (!success)
     {
-        messages::internalError(asyncResp->res);
+        messages::internalError(resp);
         return;
     }
 
     if (cableTypeDescription != nullptr)
     {
-        asyncResp->res.jsonValue["CableType"] = *cableTypeDescription;
+        resp.jsonValue["CableType"] = *cableTypeDescription;
     }
 
     if (length != nullptr)
@@ -81,45 +62,15 @@ inline void fillCableProperties(
             // Cable length is NaN by default, do not throw an error
             if (!std::isnan(*length))
             {
-                BMCWEB_LOG_ERROR("Cable length value is invalid");
-                messages::internalError(asyncResp->res);
+                messages::internalError(resp);
                 return;
             }
         }
         else
         {
-            asyncResp->res.jsonValue["LengthMeters"] = *length;
+            resp.jsonValue["LengthMeters"] = *length;
         }
     }
-}
-
-inline void fillCableHealthState(
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    const std::string& cableObjectPath, const std::string& service)
-{
-    dbus::utility::getProperty<bool>(
-        *crow::connections::systemBus, service, cableObjectPath,
-        "xyz.openbmc_project.Inventory.Item", "Present",
-        [asyncResp,
-         cableObjectPath](const boost::system::error_code& ec, bool present) {
-            if (ec)
-            {
-                if (ec.value() != EBADR)
-                {
-                    BMCWEB_LOG_ERROR(
-                        "get presence failed for Cable {} with error {}",
-                        cableObjectPath, ec.value());
-                    messages::internalError(asyncResp->res);
-                }
-                return;
-            }
-
-            if (!present)
-            {
-                asyncResp->res.jsonValue["Status"]["State"] =
-                    resource::State::Absent;
-            }
-        });
 }
 
 /**
@@ -143,89 +94,40 @@ inline void getCableProperties(
             if (interface == "xyz.openbmc_project.Inventory.Item.Cable")
             {
                 dbus::utility::getAllProperties(
-                    *crow::connections::systemBus, service, cableObjectPath,
-                    interface, std::bind_front(fillCableProperties, asyncResp));
+                    service, cableObjectPath, interface,
+                    [asyncResp](
+                        const boost::system::error_code& ec,
+                        const dbus::utility::DBusPropertiesMap& properties) {
+                        fillCableProperties(asyncResp->res, ec, properties);
+                    });
             }
             else if (interface == "xyz.openbmc_project.Inventory.Item")
             {
-                fillCableHealthState(asyncResp, cableObjectPath, service);
+                dbus::utility::getProperty<bool>(
+                    service, cableObjectPath, interface, "Present",
+                    [asyncResp, cableObjectPath](
+                        const boost::system::error_code& ec, bool present) {
+                        if (ec)
+                        {
+                            BMCWEB_LOG_DEBUG(
+                                "get presence failed for Cable {} with error {}",
+                                cableObjectPath, ec);
+                            if (ec.value() != EBADR)
+                            {
+                                messages::internalError(asyncResp->res);
+                            }
+                            return;
+                        }
+
+                        if (!present)
+                        {
+                            asyncResp->res.jsonValue["Status"]["State"] =
+                                resource::State::Absent;
+                        }
+                    });
             }
         }
     }
-}
-
-inline void afterHandleCableGet(
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    const std::string& cableId, const boost::system::error_code& ec,
-    const dbus::utility::MapperGetSubTreeResponse& subtree)
-{
-    if (ec.value() == EBADR)
-    {
-        messages::resourceNotFound(asyncResp->res, "Cable", cableId);
-        return;
-    }
-
-    if (ec)
-    {
-        BMCWEB_LOG_ERROR("DBUS response error {}", ec.value());
-        messages::internalError(asyncResp->res);
-        return;
-    }
-
-    for (const auto& [objectPath, serviceMap] : subtree)
-    {
-        sdbusplus::message::object_path path(objectPath);
-        if (path.filename() != cableId)
-        {
-            continue;
-        }
-
-        asyncResp->res.jsonValue["@odata.type"] = json_util::odataType("Cable");
-        asyncResp->res.jsonValue["@odata.id"] =
-            boost::urls::format("/redfish/v1/Cables/{}", cableId);
-        asyncResp->res.jsonValue["Id"] = cableId;
-        asyncResp->res.jsonValue["Name"] = "Cable";
-        asyncResp->res.jsonValue["Status"]["State"] = resource::State::Enabled;
-
-        getCableProperties(asyncResp, objectPath, serviceMap);
-        return;
-    }
-    messages::resourceNotFound(asyncResp->res, "Cable", cableId);
-}
-
-inline void handleCableGet(App& app, const crow::Request& req,
-                           const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-                           const std::string& cableId)
-{
-    if (!redfish::setUpRedfishRoute(app, req, asyncResp))
-    {
-        return;
-    }
-
-    BMCWEB_LOG_DEBUG("Cable Id: {}", cableId);
-
-    dbus::utility::getSubTree(
-        "/xyz/openbmc_project/inventory", 0, cableInterfaces,
-        std::bind_front(afterHandleCableGet, asyncResp, cableId));
-}
-
-inline void handleCableCollectionGet(
-    App& app, const crow::Request& req,
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
-{
-    if (!redfish::setUpRedfishRoute(app, req, asyncResp))
-    {
-        return;
-    }
-
-    asyncResp->res.jsonValue["@odata.type"] =
-        "#CableCollection.CableCollection";
-    asyncResp->res.jsonValue["@odata.id"] = "/redfish/v1/Cables";
-    asyncResp->res.jsonValue["Name"] = "Cable Collection";
-    asyncResp->res.jsonValue["Description"] = "Collection of Cable Entries";
-    collection_util::getCollectionMembers(
-        asyncResp, boost::urls::url("/redfish/v1/Cables"), cableInterfaces,
-        "/xyz/openbmc_project/inventory");
 }
 
 /**
@@ -236,7 +138,62 @@ inline void requestRoutesCable(App& app)
     BMCWEB_ROUTE(app, "/redfish/v1/Cables/<str>/")
         .privileges(redfish::privileges::getCable)
         .methods(boost::beast::http::verb::get)(
-            std::bind_front(handleCableGet, std::ref(app)));
+            [&app](const crow::Request& req,
+                   const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+                   const std::string& cableId) {
+                if (!redfish::setUpRedfishRoute(app, req, asyncResp))
+                {
+                    return;
+                }
+                BMCWEB_LOG_DEBUG("Cable Id: {}", cableId);
+                constexpr std::array<std::string_view, 1> interfaces = {
+                    "xyz.openbmc_project.Inventory.Item.Cable"};
+                dbus::utility::getSubTree(
+                    "/xyz/openbmc_project/inventory", 0, interfaces,
+                    [asyncResp,
+                     cableId](const boost::system::error_code& ec,
+                              const dbus::utility::MapperGetSubTreeResponse&
+                                  subtree) {
+                        if (ec.value() == EBADR)
+                        {
+                            messages::resourceNotFound(asyncResp->res, "Cable",
+                                                       cableId);
+                            return;
+                        }
+
+                        if (ec)
+                        {
+                            BMCWEB_LOG_ERROR("DBUS response error {}", ec);
+                            messages::internalError(asyncResp->res);
+                            return;
+                        }
+
+                        for (const auto& [objectPath, serviceMap] : subtree)
+                        {
+                            sdbusplus::message::object_path path(objectPath);
+                            if (path.filename() != cableId)
+                            {
+                                continue;
+                            }
+
+                            asyncResp->res.jsonValue["@odata.type"] =
+                                json_util::odataType("Cable");
+                            asyncResp->res.jsonValue["@odata.id"] =
+                                boost::urls::format("/redfish/v1/Cables/{}",
+                                                    cableId);
+                            asyncResp->res.jsonValue["Id"] = cableId;
+                            asyncResp->res.jsonValue["Name"] = "Cable";
+                            asyncResp->res.jsonValue["Status"]["State"] =
+                                resource::State::Enabled;
+
+                            getCableProperties(asyncResp, objectPath,
+                                               serviceMap);
+                            return;
+                        }
+                        messages::resourceNotFound(asyncResp->res, "Cable",
+                                                   cableId);
+                    });
+            });
 }
 
 /**
@@ -247,7 +204,24 @@ inline void requestRoutesCableCollection(App& app)
     BMCWEB_ROUTE(app, "/redfish/v1/Cables/")
         .privileges(redfish::privileges::getCableCollection)
         .methods(boost::beast::http::verb::get)(
-            std::bind_front(handleCableCollectionGet, std::ref(app)));
+            [&app](const crow::Request& req,
+                   const std::shared_ptr<bmcweb::AsyncResp>& asyncResp) {
+                if (!redfish::setUpRedfishRoute(app, req, asyncResp))
+                {
+                    return;
+                }
+                asyncResp->res.jsonValue["@odata.type"] =
+                    "#CableCollection.CableCollection";
+                asyncResp->res.jsonValue["@odata.id"] = "/redfish/v1/Cables";
+                asyncResp->res.jsonValue["Name"] = "Cable Collection";
+                asyncResp->res.jsonValue["Description"] =
+                    "Collection of Cable Entries";
+                constexpr std::array<std::string_view, 1> interfaces{
+                    "xyz.openbmc_project.Inventory.Item.Cable"};
+                collection_util::getCollectionMembers(
+                    asyncResp, boost::urls::url("/redfish/v1/Cables"),
+                    interfaces, "/xyz/openbmc_project/inventory");
+            });
 }
 
 } // namespace redfish

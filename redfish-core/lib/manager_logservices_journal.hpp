@@ -2,33 +2,23 @@
 // SPDX-FileCopyrightText: Copyright OpenBMC Authors
 #pragma once
 
-#include "bmcweb_config.h"
-
 #include "app.hpp"
-#include "async_resp.hpp"
-#include "dbus_singleton.hpp"
 #include "error_messages.hpp"
-#include "http_request.hpp"
-#include "logging.hpp"
+#include "generated/enums/log_entry.hpp"
 #include "query.hpp"
+#include "registries/base_message_registry.hpp"
 #include "registries/privilege_registry.hpp"
-#include "utility.hpp"
-#include "utils/etag_utils.hpp"
 #include "utils/journal_utils.hpp"
-#include "utils/query_param.hpp"
 #include "utils/time_utils.hpp"
 
-#include <boost/asio/post.hpp>
-#include <boost/beast/http/verb.hpp>
-#include <boost/url/format.hpp>
+#include <systemd/sd-journal.h>
 
-#include <cstddef>
-#include <cstdint>
-#include <functional>
+#include <boost/beast/http/verb.hpp>
+
+#include <array>
 #include <memory>
 #include <string>
 #include <string_view>
-#include <utility>
 
 namespace redfish
 {
@@ -70,9 +60,12 @@ inline void handleManagersLogServiceJournalGet(
     asyncResp->res.jsonValue["Entries"]["@odata.id"] = boost::urls::format(
         "/redfish/v1/Managers/{}/LogServices/Journal/Entries",
         BMCWEB_REDFISH_MANAGER_URI_NAME);
-
-    etag_utils::setEtagOmitDateTimeHandler(asyncResp);
 }
+
+struct JournalReadState
+{
+    std::unique_ptr<sd_journal, decltype(&sd_journal_close)> journal;
+};
 
 inline void readJournalEntries(
     uint64_t topEntryCount, const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
@@ -113,14 +106,15 @@ inline void readJournalEntries(
         }
 
         nlohmann::json::object_t bmcJournalLogEntry;
-        if (!fillBMCJournalLogEntryJson(readState, bmcJournalLogEntry))
+        if (!fillBMCJournalLogEntryJson(readState.journal.get(),
+                                        bmcJournalLogEntry))
         {
             messages::internalError(asyncResp->res);
             return;
         }
         logEntryArray->emplace_back(std::move(bmcJournalLogEntry));
 
-        int ret = readState.next();
+        int ret = sd_journal_next(readState.journal.get());
         if (ret < 0)
         {
             messages::internalError(asyncResp->res);
@@ -181,23 +175,28 @@ inline void handleManagersJournalLogEntryCollectionGet(
 
     // Go through the journal and use the timestamp to create a
     // unique ID for each entry
-    std::optional<JournalReadState> journalOpt =
-        JournalReadState::openDefaults();
-    if (!journalOpt)
+    sd_journal* journalTmp = nullptr;
+    int ret = sd_journal_open(&journalTmp, SD_JOURNAL_LOCAL_ONLY);
+    if (ret < 0)
     {
+        BMCWEB_LOG_ERROR("failed to open journal: {}", ret);
         messages::internalError(asyncResp->res);
         return;
     }
-    JournalReadState& journal = *journalOpt;
+
+    std::unique_ptr<sd_journal, decltype(&sd_journal_close)> journal(
+        journalTmp, sd_journal_close);
+    journalTmp = nullptr;
+
     // Seek to the end
-    if (journal.seekTail() < 0)
+    if (sd_journal_seek_tail(journal.get()) < 0)
     {
         messages::internalError(asyncResp->res);
         return;
     }
 
     // Get the last entry
-    if (journal.previous() < 0)
+    if (sd_journal_previous(journal.get()) < 0)
     {
         messages::internalError(asyncResp->res);
         return;
@@ -205,21 +204,25 @@ inline void handleManagersJournalLogEntryCollectionGet(
 
     // Get the last sequence number
     uint64_t endSeqNum = 0;
-    if (journal.getSeqnum(endSeqNum) < 0)
+#if LIBSYSTEMD_VERSION >= 254
     {
-        messages::internalError(asyncResp->res);
-        return;
+        if (sd_journal_get_seqnum(journal.get(), &endSeqNum, nullptr) < 0)
+        {
+            messages::internalError(asyncResp->res);
+            return;
+        }
     }
+#endif
 
     // Seek to the beginning
-    if (journal.seekHead() < 0)
+    if (sd_journal_seek_head(journal.get()) < 0)
     {
         messages::internalError(asyncResp->res);
         return;
     }
 
     // Get the first entry
-    if (journal.next() < 0)
+    if (sd_journal_next(journal.get()) < 0)
     {
         messages::internalError(asyncResp->res);
         return;
@@ -227,11 +230,15 @@ inline void handleManagersJournalLogEntryCollectionGet(
 
     // Get the first sequence number
     uint64_t startSeqNum = 0;
-    if (journal.getSeqnum(startSeqNum) < 0)
+#if LIBSYSTEMD_VERSION >= 254
     {
-        messages::internalError(asyncResp->res);
-        return;
+        if (sd_journal_get_seqnum(journal.get(), &startSeqNum, nullptr) < 0)
+        {
+            messages::internalError(asyncResp->res);
+            return;
+        }
     }
+#endif
 
     BMCWEB_LOG_DEBUG("journal Sequence IDs start:{} end:{}", startSeqNum,
                      endSeqNum);
@@ -252,7 +259,7 @@ inline void handleManagersJournalLogEntryCollectionGet(
     uint64_t index = 0;
     if (skip > 0)
     {
-        if (journal.nextSkip(skip) < 0)
+        if (sd_journal_next_skip(journal.get(), skip) < 0)
         {
             messages::internalError(asyncResp->res);
             return;
@@ -273,7 +280,7 @@ inline void handleManagersJournalLogEntryCollectionGet(
             top = static_cast<size_t>(totalEntries);
         }
 
-        if (journal.nextSkip(skip) < 0)
+        if (sd_journal_next_skip(journal.get(), skip) < 0)
         {
             messages::internalError(asyncResp->res);
             return;
@@ -303,15 +310,17 @@ inline void handleManagersJournalEntriesLogEntryGet(
         return;
     }
     asyncResp->res.addHeader("Allow", "GET");
-
-    std::optional<JournalReadState> journalOpt =
-        JournalReadState::openDefaults();
-    if (!journalOpt)
+    sd_journal* journalTmp = nullptr;
+    int ret = sd_journal_open(&journalTmp, SD_JOURNAL_LOCAL_ONLY);
+    if (ret < 0)
     {
+        BMCWEB_LOG_ERROR("failed to open journal: {}", ret);
         messages::internalError(asyncResp->res);
         return;
     }
-    JournalReadState& journal = *journalOpt;
+    std::unique_ptr<sd_journal, decltype(&sd_journal_close)> journal(
+        journalTmp, sd_journal_close);
+    journalTmp = nullptr;
 
     std::string cursor;
     if (!crow::utility::base64Decode(entryID, cursor))
@@ -320,20 +329,19 @@ inline void handleManagersJournalEntriesLogEntryGet(
         return;
     }
     // Go to the cursor in the log
-    int ret = journal.seekCursor(cursor);
+    ret = sd_journal_seek_cursor(journal.get(), cursor.c_str());
     if (ret < 0)
     {
         messages::resourceNotFound(asyncResp->res, "LogEntry", entryID);
         return;
     }
-
-    if (journal.next() < 0)
+    if (sd_journal_next(journal.get()) < 0)
     {
         messages::internalError(asyncResp->res);
         return;
     }
 
-    ret = journal.testCursor(cursor);
+    ret = sd_journal_test_cursor(journal.get(), cursor.c_str());
     if (ret == 0)
     {
         messages::resourceNotFound(asyncResp->res, "LogEntry", entryID);
@@ -346,7 +354,7 @@ inline void handleManagersJournalEntriesLogEntryGet(
     }
 
     nlohmann::json::object_t bmcJournalLogEntry;
-    if (!fillBMCJournalLogEntryJson(journal, bmcJournalLogEntry))
+    if (!fillBMCJournalLogEntryJson(journal.get(), bmcJournalLogEntry))
     {
         messages::internalError(asyncResp->res);
         return;

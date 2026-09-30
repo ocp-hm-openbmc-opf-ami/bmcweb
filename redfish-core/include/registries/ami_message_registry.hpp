@@ -10,11 +10,9 @@
 
 // clang-format off
 
-namespace redfish::registries
+namespace redfish::registries::amionetree
 {
-struct Amionetree
-{
-static constexpr Header header = {
+const Header header = {
     "Copyright 2023 Ami. All rights reserved.",
     "#MessageRegistry.v1_4_0.MessageRegistry",
     1,
@@ -26,8 +24,7 @@ static constexpr Header header = {
     "AmiOneTree",
     "Ami",
 };
-static constexpr const char* url = nullptr;
-static constexpr std::array registry =
+constexpr std::array registry =
 {
     MessageEntry{
         "invalidImageSize",
@@ -1875,10 +1872,5 @@ enum class Index
     virtualMediaHttpsTransferFailed = 160,
     remoteServiceTimeout = 161,
 };
-}; // struct Amionetree
-
-[[gnu::constructor]] inline void registerAmionetree()
-{ registerRegistry<Amionetree>(); }
-
-} // namespace redfish::registries
+} // namespace redfish::registries::amionetree
  

@@ -17,11 +17,9 @@
 
 // clang-format off
 
-namespace redfish::registries
+namespace redfish::registries::license
 {
-struct License
-{
-static constexpr Header header = {
+const Header header = {
     "Copyright 2014-2023 DMTF. All rights reserved.",
     "#MessageRegistry.v1_6_2.MessageRegistry",
     1,
@@ -33,11 +31,10 @@ static constexpr Header header = {
     "License",
     "DMTF",
 };
-
-static constexpr const char* url =
+constexpr const char* url =
     "https://redfish.dmtf.org/registries/License.1.0.3.json";
 
-static constexpr std::array registry =
+constexpr std::array registry =
 {
     MessageEntry{
         "DaysBeforeExpiration",
@@ -145,9 +142,4 @@ enum class Index
     notApplicableToTarget = 6,
     targetsRequired = 7,
 };
-}; // struct license
-
-[[gnu::constructor]] inline void registerLicense()
-{ registerRegistry<License>(); }
-
-} // namespace redfish::registries
+} // namespace redfish::registries::license

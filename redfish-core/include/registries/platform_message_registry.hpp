@@ -17,11 +17,9 @@
 
 // clang-format off
 
-namespace redfish::registries
+namespace redfish::registries::platform
 {
-struct Platform
-{
-static constexpr Header header = {
+const Header header = {
     "Copyright 2023 DMTF. All rights reserved.",
     "#MessageRegistry.v1_6_2.MessageRegistry",
     1,
@@ -33,11 +31,10 @@ static constexpr Header header = {
     "Platform",
     "DMTF",
 };
-
-static constexpr const char* url =
+constexpr const char* url =
     "https://redfish.dmtf.org/registries/Platform.1.0.1.json";
 
-static constexpr std::array registry =
+constexpr std::array registry =
 {
     MessageEntry{
         "OperatingSystemCrash",
@@ -91,9 +88,4 @@ enum class Index
     platformErrorAtLocation = 2,
     unhandledExceptionDetectedAfterReset = 3,
 };
-}; // struct platform
-
-[[gnu::constructor]] inline void registerPlatform()
-{ registerRegistry<Platform>(); }
-
-} // namespace redfish::registries
+} // namespace redfish::registries::platform

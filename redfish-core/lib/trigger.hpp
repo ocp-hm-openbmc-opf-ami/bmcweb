@@ -3,16 +3,9 @@
 #pragma once
 
 #include "app.hpp"
-#include "async_resp.hpp"
-#include "dbus_singleton.hpp"
-#include "dbus_utility.hpp"
-#include "error_messages.hpp"
 #include "generated/enums/metric_definition.hpp"
 #include "generated/enums/resource.hpp"
 #include "generated/enums/triggers.hpp"
-#include "http_request.hpp"
-#include "http_response.hpp"
-#include "logging.hpp"
 #include "query.hpp"
 #include "registries/privilege_registry.hpp"
 #include "utility.hpp"
@@ -23,31 +16,14 @@
 #include "utils/telemetry_utils.hpp"
 #include "utils/time_utils.hpp"
 
-#include <asm-generic/errno.h>
-
-#include <boost/beast/http/status.hpp>
-#include <boost/beast/http/verb.hpp>
-#include <boost/system/result.hpp>
 #include <boost/url/format.hpp>
-#include <boost/url/parse.hpp>
-#include <boost/url/url.hpp>
-#include <boost/url/url_view.hpp>
-#include <nlohmann/json.hpp>
 #include <sdbusplus/asio/property.hpp>
-#include <sdbusplus/message/native_types.hpp>
 #include <sdbusplus/unpack_properties.hpp>
 
 #include <array>
-#include <chrono>
-#include <cstddef>
-#include <cstdint>
-#include <functional>
-#include <memory>
-#include <optional>
-#include <string>
 #include <string_view>
 #include <tuple>
-#include <utility>
+#include <variant>
 #include <vector>
 
 namespace redfish
@@ -803,9 +779,11 @@ inline std::optional<nlohmann::json> getMetricReportDefinitions(
         std::string reportId = path.filename();
         if (reportId.empty())
         {
-            BMCWEB_LOG_ERROR("Property Reports contains invalid value: {}",
-                             path.str);
-            return std::nullopt;
+            {
+                BMCWEB_LOG_ERROR("Property Reports contains invalid value: {}",
+                                 path.str);
+                return std::nullopt;
+            }
         }
 
         nlohmann::json::object_t report;
@@ -879,50 +857,39 @@ inline bool fillTrigger(nlohmann::json& json, const std::string& id,
         json["Links"]["MetricReportDefinitions"] = *linkedReports;
     }
 
-    if (discreteThresholds == nullptr || numericThresholds == nullptr)
+    if (discreteThresholds != nullptr)
     {
-        // Current design of telemetry's Trigger interface shouldn't allow that
-        // to happen. If the code goes here, then this is an internal error to
-        // investigate.
-        return false;
+        std::optional<nlohmann::json::array_t> discreteTriggers =
+            getDiscreteTriggers(*discreteThresholds);
+
+        if (!discreteTriggers)
+        {
+            BMCWEB_LOG_ERROR("Property Thresholds is invalid for discrete "
+                             "triggers in Trigger: {}",
+                             id);
+            return false;
+        }
+
+        json["DiscreteTriggers"] = *discreteTriggers;
+        json["DiscreteTriggerCondition"] =
+            discreteTriggers->empty() ? "Changed" : "Specified";
+        json["MetricType"] = metric_definition::MetricType::Discrete;
     }
-
-    if (discrete != nullptr)
+    if (numericThresholds != nullptr)
     {
-        if (*discrete)
+        std::optional<nlohmann::json::object_t> jnumericThresholds =
+            getNumericThresholds(*numericThresholds);
+
+        if (!jnumericThresholds)
         {
-            std::optional<nlohmann::json::array_t> discreteTriggers =
-                getDiscreteTriggers(*discreteThresholds);
-
-            if (!discreteTriggers)
-            {
-                BMCWEB_LOG_ERROR("Property Thresholds is invalid for discrete "
-                                 "triggers in Trigger: {}",
-                                 id);
-                return false;
-            }
-
-            json["DiscreteTriggers"] = *discreteTriggers;
-            json["DiscreteTriggerCondition"] =
-                discreteTriggers->empty() ? "Changed" : "Specified";
-            json["MetricType"] = metric_definition::MetricType::Discrete;
+            BMCWEB_LOG_ERROR("Property Thresholds is invalid for numeric "
+                             "thresholds in Trigger: {}",
+                             id);
+            return false;
         }
-        else
-        {
-            std::optional<nlohmann::json::object_t> jnumericThresholds =
-                getNumericThresholds(*numericThresholds);
 
-            if (!jnumericThresholds)
-            {
-                BMCWEB_LOG_ERROR("Property Thresholds is invalid for numeric "
-                                 "thresholds in Trigger: {}",
-                                 id);
-                return false;
-            }
-
-            json["NumericThresholds"] = *jnumericThresholds;
-            json["MetricType"] = metric_definition::MetricType::Numeric;
-        }
+        json["NumericThresholds"] = *jnumericThresholds;
+        json["MetricType"] = metric_definition::MetricType::Numeric;
     }
 
     if (name != nullptr)
@@ -958,8 +925,7 @@ inline void handleTriggerCollectionPost(
         return;
     }
 
-    dbus::utility::async_method_call(
-        asyncResp,
+    crow::connections::systemBus->async_method_call(
         [asyncResp, id = ctx.id](const boost::system::error_code& ec,
                                  const std::string& dbusPath) {
             afterCreateTrigger(ec, dbusPath, asyncResp, id);
@@ -1022,7 +988,7 @@ inline void requestRoutesTrigger(App& app)
                     return;
                 }
                 asyncResp->res.addHeader("Allow", "GET, DELETE");
-                dbus::utility::getAllProperties(
+                sdbusplus::asio::getAllProperties(
                     *crow::connections::systemBus, telemetry::service,
                     telemetry::getDbusTriggerPath(id),
                     telemetry::triggerInterface,
@@ -1069,8 +1035,7 @@ inline void requestRoutesTrigger(App& app)
                 const std::string triggerPath =
                     telemetry::getDbusTriggerPath(id);
 
-                dbus::utility::async_method_call(
-                    asyncResp,
+                crow::connections::systemBus->async_method_call(
                     [asyncResp, id](const boost::system::error_code& ec) {
                         if (ec.value() == EBADR)
                         {

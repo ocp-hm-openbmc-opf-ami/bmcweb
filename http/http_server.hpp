@@ -2,40 +2,30 @@
 // SPDX-FileCopyrightText: Copyright OpenBMC Authors
 #pragma once
 
-#include "bmcweb_config.h"
-
-#include "http_connect_types.hpp"
 #include "http_connection.hpp"
-#include "io_context_singleton.hpp"
 #include "logging.hpp"
 #include "ssl_key_handler.hpp"
 
-#include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/address.hpp>
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/signal_set.hpp>
 #include <boost/asio/ssl/context.hpp>
 #include <boost/asio/ssl/stream.hpp>
 #include <boost/asio/steady_timer.hpp>
+#include <boost/beast/core/stream_traits.hpp>
 
+#include <atomic>
 #include <chrono>
-#include <csignal>
-#include <cstddef>
-#include <ctime>
-#include <functional>
+#include <cstdint>
+#include <filesystem>
+#include <future>
 #include <memory>
 #include <string>
-#include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace crow
 {
-
-struct Acceptor
-{
-    boost::asio::ip::tcp::acceptor acceptor;
-    HttpType httpType;
-};
 
 template <typename Handler, typename Adaptor = boost::asio::ip::tcp::socket>
 class Server
@@ -43,11 +33,12 @@ class Server
     using self_t = Server<Handler, Adaptor>;
 
   public:
-    Server(Handler* handlerIn, std::vector<Acceptor>&& acceptorsIn) :
-        acceptors(std::move(acceptorsIn)),
-
-        // NOLINTNEXTLINE(misc-include-cleaner)
-        signals(getIoContext(), SIGINT, SIGTERM, SIGHUP), handler(handlerIn)
+    Server(Handler* handlerIn, boost::asio::ip::tcp::acceptor&& acceptorIn,
+           std::shared_ptr<boost::asio::ssl::context> adaptorCtxIn,
+           std::shared_ptr<boost::asio::io_context> io) :
+        ioService(std::move(io)), acceptor(std::move(acceptorIn)),
+        signals(*ioService, SIGINT, SIGTERM, SIGHUP), handler(handlerIn),
+        adaptorCtx(std::move(adaptorCtxIn))
     {}
 
     void updateDateStr()
@@ -80,12 +71,8 @@ class Server
             return dateStr;
         };
 
-        for (const Acceptor& accept : acceptors)
-        {
-            BMCWEB_LOG_INFO(
-                "bmcweb server is running, local endpoint {}",
-                accept.acceptor.local_endpoint().address().to_string());
-        }
+        BMCWEB_LOG_INFO("bmcweb server is running, local endpoint {}",
+                        acceptor.local_endpoint().address().to_string());
         startAsyncWaitForSignal();
         doAccept();
     }
@@ -97,7 +84,10 @@ class Server
             return;
         }
 
-        adaptorCtx = ensuressl::getSslServerContext();
+        auto sslContext = ensuressl::getSslServerContext();
+
+        adaptorCtx = sslContext;
+        handler->ssl(std::move(sslContext));
     }
 
     void startAsyncWaitForSignal()
@@ -118,16 +108,20 @@ class Server
                     }
                     else
                     {
-                        getIoContext().stop();
+                        stop();
                     }
                 }
             });
     }
 
-    using SocketPtr = std::unique_ptr<Adaptor>;
+    void stop()
+    {
+        ioService->stop();
+    }
+    using Socket = boost::beast::lowest_layer_type<Adaptor>;
+    using SocketPtr = std::unique_ptr<Socket>;
 
-    void afterAccept(SocketPtr socket, HttpType httpType,
-                     const boost::system::error_code& ec)
+    void afterAccept(SocketPtr socket, const boost::system::error_code& ec)
     {
         if (ec)
         {
@@ -135,44 +129,56 @@ class Server
             return;
         }
 
-        boost::asio::steady_timer timer(getIoContext());
-        if (adaptorCtx == nullptr)
+        boost::asio::steady_timer timer(*ioService);
+        std::shared_ptr<Connection<Adaptor, Handler>> connection;
+
+        if constexpr (std::is_same<Adaptor,
+                                   boost::asio::ssl::stream<
+                                       boost::asio::ip::tcp::socket>>::value)
         {
-            adaptorCtx = std::make_shared<boost::asio::ssl::context>(
-                boost::asio::ssl::context::tls_server);
+            if (adaptorCtx == nullptr)
+            {
+                BMCWEB_LOG_CRITICAL(
+                    "Asked to launch TLS socket but no context available");
+                return;
+            }
+            connection = std::make_shared<Connection<Adaptor, Handler>>(
+                handler, std::move(timer), getCachedDateStr,
+                Adaptor(std::move(*socket), *adaptorCtx));
         }
-
-        boost::asio::ssl::stream<Adaptor> stream(std::move(*socket),
-                                                 *adaptorCtx);
-        using ConnectionType = Connection<Adaptor, Handler>;
-        auto connection = std::make_shared<ConnectionType>(
-            handler, httpType, std::move(timer), getCachedDateStr,
-            std::move(stream));
-
-        boost::asio::post(getIoContext(),
-                          [connection] { connection->start(); });
+        else
+        {
+            connection = std::make_shared<Connection<Adaptor, Handler>>(
+                handler, std::move(timer), getCachedDateStr,
+                Adaptor(std::move(*socket)));
+        }
+        boost::asio::post(*ioService, [connection] { connection->start(); });
 
         doAccept();
     }
 
     void doAccept()
     {
-        SocketPtr socket = std::make_unique<Adaptor>(getIoContext());
+        if (ioService == nullptr)
+        {
+            BMCWEB_LOG_CRITICAL("IoService was null");
+            return;
+        }
+
+        SocketPtr socket = std::make_unique<Socket>(*ioService);
         // Keep a raw pointer so when the socket is moved, the pointer is still
         // valid
-        Adaptor* socketPtr = socket.get();
-        for (Acceptor& accept : acceptors)
-        {
-            accept.acceptor.async_accept(
-                *socketPtr,
-                std::bind_front(&self_t::afterAccept, this, std::move(socket),
-                                accept.httpType));
-        }
+        Socket* socketPtr = socket.get();
+
+        acceptor.async_accept(
+            *socketPtr,
+            std::bind_front(&self_t::afterAccept, this, std::move(socket)));
     }
 
   private:
+    std::shared_ptr<boost::asio::io_context> ioService;
     std::function<std::string()> getCachedDateStr;
-    std::vector<Acceptor> acceptors;
+    boost::asio::ip::tcp::acceptor acceptor;
     boost::asio::signal_set signals;
 
     std::string dateStr;

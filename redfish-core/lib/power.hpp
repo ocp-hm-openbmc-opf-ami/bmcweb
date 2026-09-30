@@ -6,35 +6,20 @@
 #pragma once
 
 #include "app.hpp"
-#include "async_resp.hpp"
 #include "dbus_utility.hpp"
-#include "error_messages.hpp"
 #include "generated/enums/power.hpp"
-#include "http_request.hpp"
-#include "logging.hpp"
 #include "query.hpp"
 #include "registries/privilege_registry.hpp"
 #include "sensors.hpp"
 #include "utils/chassis_utils.hpp"
-#include "utils/dbus_utils.hpp"
 #include "utils/json_utils.hpp"
 #include "utils/sensor_utils.hpp"
 
-#include <boost/beast/http/verb.hpp>
-#include <nlohmann/json.hpp>
-#include <sdbusplus/message/native_types.hpp>
+#include <sdbusplus/asio/property.hpp>
 
-#include <cmath>
-#include <cstddef>
-#include <cstdint>
-#include <functional>
-#include <memory>
-#include <optional>
+#include <array>
 #include <string>
 #include <string_view>
-#include <unordered_map>
-#include <utility>
-#include <variant>
 #include <vector>
 
 namespace redfish
@@ -313,8 +298,12 @@ inline void handleChassisPowerGet(
     // This prevents things like power supplies providing the
     // chassis power limit
 
+    constexpr std::array<std::string_view, 2> interfaces = {
+        "xyz.openbmc_project.Inventory.Item.Board",
+        "xyz.openbmc_project.Inventory.Item.Chassis"};
+
     dbus::utility::getSubTreePaths(
-        "/xyz/openbmc_project/inventory", 0, chassisInterfaces,
+        "/xyz/openbmc_project/inventory", 0, interfaces,
         std::bind_front(afterGetChassis, sensorAsyncResp));
 }
 

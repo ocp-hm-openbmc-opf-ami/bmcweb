@@ -76,8 +76,7 @@ void afterSetProperty(
             }
             if (errorName == "xyz.openbmc_project.Common.Error.Unavailable")
             {
-                messages::propertyValueExternalConflict(
-                    asyncResp->res, redfishPropertyName, propertyValue);
+                messages::resourceInStandby(asyncResp->res);
                 return;
             }
         }

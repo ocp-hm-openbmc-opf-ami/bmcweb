@@ -296,7 +296,7 @@ inline void requestRoutesNodeManagerPower(App& app)
                     sensor_utils::chassisSubNodeToString(
                         sensor_utils::ChassisSubNode::powerNode));
                 crow::connections::systemBus->async_method_call(
-                    [req = req.copy(), sensorAsyncResp,
+                    [req, sensorAsyncResp,
                      node](const boost::system::error_code e,
                            const std::vector<std::string>& chassisPaths) {
                         if (chassisHandler(sensorAsyncResp, e, chassisPaths))
@@ -328,9 +328,9 @@ inline void requestRoutesNodeManagerPower(App& app)
                     boost::beast::http::status::no_content);
 
                 crow::connections::systemBus->async_method_call(
-                    [sensorAsyncResp, req = req.copy()](
-                        const boost::system::error_code ec,
-                        const dbus::utility::MapperGetObject& getObjectType) {
+                    [sensorAsyncResp,
+                     req](const boost::system::error_code ec,
+                          const dbus::utility::MapperGetObject& getObjectType) {
                         if (ec)
                         {
                             BMCWEB_LOG_ERROR(

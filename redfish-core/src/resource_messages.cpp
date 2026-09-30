@@ -23,10 +23,6 @@
 // Clang can't seem to decide whether this header needs to be included or not,
 // and is inconsistent.  Include it for now
 // NOLINTNEXTLINE(misc-include-cleaner)
-#include <cstdint>
-// NOLINTNEXTLINE(misc-include-cleaner)
-#include <string>
-// NOLINTNEXTLINE(misc-include-cleaner)
 #include <utility>
 
 namespace redfish
@@ -35,17 +31,16 @@ namespace redfish
 namespace messages
 {
 
-static nlohmann::json::object_t getLog(
-    redfish::registries::ResourceEvent::Index name,
-    std::span<const std::string_view> args)
+static nlohmann::json getLog(redfish::registries::resource_event::Index name,
+                             std::span<const std::string_view> args)
 {
     size_t index = static_cast<size_t>(name);
-    if (index >= redfish::registries::ResourceEvent::registry.size())
+    if (index >= redfish::registries::resource_event::registry.size())
     {
         return {};
     }
-    return getLogFromRegistry(redfish::registries::ResourceEvent::header,
-                              redfish::registries::ResourceEvent::registry,
+    return getLogFromRegistry(redfish::registries::resource_event::header,
+                              redfish::registries::resource_event::registry,
                               index, args);
 }
 
@@ -56,9 +51,9 @@ static nlohmann::json::object_t getLog(
  * See header file for more information
  * @endinternal
  */
-nlohmann::json::object_t resourceCreated()
+nlohmann::json resourceCreated()
 {
-    return getLog(redfish::registries::ResourceEvent::Index::resourceCreated,
+    return getLog(redfish::registries::resource_event::Index::resourceCreated,
                   {});
 }
 
@@ -69,9 +64,9 @@ nlohmann::json::object_t resourceCreated()
  * See header file for more information
  * @endinternal
  */
-nlohmann::json::object_t resourceRemoved()
+nlohmann::json resourceRemoved()
 {
-    return getLog(redfish::registries::ResourceEvent::Index::resourceRemoved,
+    return getLog(redfish::registries::resource_event::Index::resourceRemoved,
                   {});
 }
 
@@ -82,11 +77,11 @@ nlohmann::json::object_t resourceRemoved()
  * See header file for more information
  * @endinternal
  */
-nlohmann::json::object_t resourceErrorsDetected(std::string_view arg1,
-                                                std::string_view arg2)
+nlohmann::json resourceErrorsDetected(std::string_view arg1,
+                                      std::string_view arg2)
 {
     return getLog(
-        redfish::registries::ResourceEvent::Index::resourceErrorsDetected,
+        redfish::registries::resource_event::Index::resourceErrorsDetected,
         std::to_array({arg1, arg2}));
 }
 
@@ -97,11 +92,11 @@ nlohmann::json::object_t resourceErrorsDetected(std::string_view arg1,
  * See header file for more information
  * @endinternal
  */
-nlohmann::json::object_t resourceErrorsCorrected(std::string_view arg1,
-                                                 std::string_view arg2)
+nlohmann::json resourceErrorsCorrected(std::string_view arg1,
+                                       std::string_view arg2)
 {
     return getLog(
-        redfish::registries::ResourceEvent::Index::resourceErrorsCorrected,
+        redfish::registries::resource_event::Index::resourceErrorsCorrected,
         std::to_array({arg1, arg2}));
 }
 
@@ -112,13 +107,12 @@ nlohmann::json::object_t resourceErrorsCorrected(std::string_view arg1,
  * See header file for more information
  * @endinternal
  */
-nlohmann::json::object_t resourceErrorThresholdExceeded(std::string_view arg1,
-                                                        uint64_t arg2)
+nlohmann::json resourceErrorThresholdExceeded(std::string_view arg1,
+                                              std::string_view arg2)
 {
-    std::string arg2Str = std::to_string(arg2);
-    return getLog(redfish::registries::ResourceEvent::Index::
+    return getLog(redfish::registries::resource_event::Index::
                       resourceErrorThresholdExceeded,
-                  std::to_array<std::string_view>({arg1, arg2Str}));
+                  std::to_array({arg1, arg2}));
 }
 
 /**
@@ -128,13 +122,12 @@ nlohmann::json::object_t resourceErrorThresholdExceeded(std::string_view arg1,
  * See header file for more information
  * @endinternal
  */
-nlohmann::json::object_t resourceErrorThresholdCleared(std::string_view arg1,
-                                                       uint64_t arg2)
+nlohmann::json resourceErrorThresholdCleared(std::string_view arg1,
+                                             std::string_view arg2)
 {
-    std::string arg2Str = std::to_string(arg2);
-    return getLog(redfish::registries::ResourceEvent::Index::
+    return getLog(redfish::registries::resource_event::Index::
                       resourceErrorThresholdCleared,
-                  std::to_array<std::string_view>({arg1, arg2Str}));
+                  std::to_array({arg1, arg2}));
 }
 
 /**
@@ -144,13 +137,12 @@ nlohmann::json::object_t resourceErrorThresholdCleared(std::string_view arg1,
  * See header file for more information
  * @endinternal
  */
-nlohmann::json::object_t resourceWarningThresholdExceeded(std::string_view arg1,
-                                                          uint64_t arg2)
+nlohmann::json resourceWarningThresholdExceeded(std::string_view arg1,
+                                                std::string_view arg2)
 {
-    std::string arg2Str = std::to_string(arg2);
-    return getLog(redfish::registries::ResourceEvent::Index::
+    return getLog(redfish::registries::resource_event::Index::
                       resourceWarningThresholdExceeded,
-                  std::to_array<std::string_view>({arg1, arg2Str}));
+                  std::to_array({arg1, arg2}));
 }
 
 /**
@@ -160,13 +152,12 @@ nlohmann::json::object_t resourceWarningThresholdExceeded(std::string_view arg1,
  * See header file for more information
  * @endinternal
  */
-nlohmann::json::object_t resourceWarningThresholdCleared(std::string_view arg1,
-                                                         uint64_t arg2)
+nlohmann::json resourceWarningThresholdCleared(std::string_view arg1,
+                                               std::string_view arg2)
 {
-    std::string arg2Str = std::to_string(arg2);
-    return getLog(redfish::registries::ResourceEvent::Index::
+    return getLog(redfish::registries::resource_event::Index::
                       resourceWarningThresholdCleared,
-                  std::to_array<std::string_view>({arg1, arg2Str}));
+                  std::to_array({arg1, arg2}));
 }
 
 /**
@@ -176,11 +167,11 @@ nlohmann::json::object_t resourceWarningThresholdCleared(std::string_view arg1,
  * See header file for more information
  * @endinternal
  */
-nlohmann::json::object_t resourceStatusChangedOK(std::string_view arg1,
-                                                 std::string_view arg2)
+nlohmann::json resourceStatusChangedOK(std::string_view arg1,
+                                       std::string_view arg2)
 {
     return getLog(
-        redfish::registries::ResourceEvent::Index::resourceStatusChangedOK,
+        redfish::registries::resource_event::Index::resourceStatusChangedOK,
         std::to_array({arg1, arg2}));
 }
 
@@ -191,12 +182,12 @@ nlohmann::json::object_t resourceStatusChangedOK(std::string_view arg1,
  * See header file for more information
  * @endinternal
  */
-nlohmann::json::object_t resourceStatusChangedWarning(std::string_view arg1,
-                                                      std::string_view arg2)
+nlohmann::json resourceStatusChangedWarning(std::string_view arg1,
+                                            std::string_view arg2)
 {
-    return getLog(
-        redfish::registries::ResourceEvent::Index::resourceStatusChangedWarning,
-        std::to_array({arg1, arg2}));
+    return getLog(redfish::registries::resource_event::Index::
+                      resourceStatusChangedWarning,
+                  std::to_array({arg1, arg2}));
 }
 
 /**
@@ -206,10 +197,10 @@ nlohmann::json::object_t resourceStatusChangedWarning(std::string_view arg1,
  * See header file for more information
  * @endinternal
  */
-nlohmann::json::object_t resourceStatusChangedCritical(std::string_view arg1,
-                                                       std::string_view arg2)
+nlohmann::json resourceStatusChangedCritical(std::string_view arg1,
+                                             std::string_view arg2)
 {
-    return getLog(redfish::registries::ResourceEvent::Index::
+    return getLog(redfish::registries::resource_event::Index::
                       resourceStatusChangedCritical,
                   std::to_array({arg1, arg2}));
 }
@@ -221,11 +212,11 @@ nlohmann::json::object_t resourceStatusChangedCritical(std::string_view arg1,
  * See header file for more information
  * @endinternal
  */
-nlohmann::json::object_t resourceStateChanged(std::string_view arg1,
-                                              std::string_view arg2)
+nlohmann::json resourceStateChanged(std::string_view arg1,
+                                    std::string_view arg2)
 {
     return getLog(
-        redfish::registries::ResourceEvent::Index::resourceStateChanged,
+        redfish::registries::resource_event::Index::resourceStateChanged,
         std::to_array({arg1, arg2}));
 }
 
@@ -236,9 +227,9 @@ nlohmann::json::object_t resourceStateChanged(std::string_view arg1,
  * See header file for more information
  * @endinternal
  */
-nlohmann::json::object_t resourcePoweredOn(std::string_view arg1)
+nlohmann::json resourcePoweredOn(std::string_view arg1)
 {
-    return getLog(redfish::registries::ResourceEvent::Index::resourcePoweredOn,
+    return getLog(redfish::registries::resource_event::Index::resourcePoweredOn,
                   std::to_array({arg1}));
 }
 
@@ -249,10 +240,11 @@ nlohmann::json::object_t resourcePoweredOn(std::string_view arg1)
  * See header file for more information
  * @endinternal
  */
-nlohmann::json::object_t resourcePoweringOn(std::string_view arg1)
+nlohmann::json resourcePoweringOn(std::string_view arg1)
 {
-    return getLog(redfish::registries::ResourceEvent::Index::resourcePoweringOn,
-                  std::to_array({arg1}));
+    return getLog(
+        redfish::registries::resource_event::Index::resourcePoweringOn,
+        std::to_array({arg1}));
 }
 
 /**
@@ -262,10 +254,11 @@ nlohmann::json::object_t resourcePoweringOn(std::string_view arg1)
  * See header file for more information
  * @endinternal
  */
-nlohmann::json::object_t resourcePoweredOff(std::string_view arg1)
+nlohmann::json resourcePoweredOff(std::string_view arg1)
 {
-    return getLog(redfish::registries::ResourceEvent::Index::resourcePoweredOff,
-                  std::to_array({arg1}));
+    return getLog(
+        redfish::registries::resource_event::Index::resourcePoweredOff,
+        std::to_array({arg1}));
 }
 
 /**
@@ -275,10 +268,10 @@ nlohmann::json::object_t resourcePoweredOff(std::string_view arg1)
  * See header file for more information
  * @endinternal
  */
-nlohmann::json::object_t resourcePoweringOff(std::string_view arg1)
+nlohmann::json resourcePoweringOff(std::string_view arg1)
 {
     return getLog(
-        redfish::registries::ResourceEvent::Index::resourcePoweringOff,
+        redfish::registries::resource_event::Index::resourcePoweringOff,
         std::to_array({arg1}));
 }
 
@@ -289,9 +282,9 @@ nlohmann::json::object_t resourcePoweringOff(std::string_view arg1)
  * See header file for more information
  * @endinternal
  */
-nlohmann::json::object_t resourcePaused(std::string_view arg1)
+nlohmann::json resourcePaused(std::string_view arg1)
 {
-    return getLog(redfish::registries::ResourceEvent::Index::resourcePaused,
+    return getLog(redfish::registries::resource_event::Index::resourcePaused,
                   std::to_array({arg1}));
 }
 
@@ -302,10 +295,10 @@ nlohmann::json::object_t resourcePaused(std::string_view arg1)
  * See header file for more information
  * @endinternal
  */
-nlohmann::json::object_t uRIForResourceChanged()
+nlohmann::json uRIForResourceChanged()
 {
     return getLog(
-        redfish::registries::ResourceEvent::Index::uRIForResourceChanged, {});
+        redfish::registries::resource_event::Index::uRIForResourceChanged, {});
 }
 
 /**
@@ -315,9 +308,9 @@ nlohmann::json::object_t uRIForResourceChanged()
  * See header file for more information
  * @endinternal
  */
-nlohmann::json::object_t resourceChanged()
+nlohmann::json resourceChanged()
 {
-    return getLog(redfish::registries::ResourceEvent::Index::resourceChanged,
+    return getLog(redfish::registries::resource_event::Index::resourceChanged,
                   {});
 }
 
@@ -328,10 +321,10 @@ nlohmann::json::object_t resourceChanged()
  * See header file for more information
  * @endinternal
  */
-nlohmann::json::object_t resourceVersionIncompatible(std::string_view arg1)
+nlohmann::json resourceVersionIncompatible(std::string_view arg1)
 {
     return getLog(
-        redfish::registries::ResourceEvent::Index::resourceVersionIncompatible,
+        redfish::registries::resource_event::Index::resourceVersionIncompatible,
         std::to_array({arg1}));
 }
 
@@ -342,10 +335,10 @@ nlohmann::json::object_t resourceVersionIncompatible(std::string_view arg1)
  * See header file for more information
  * @endinternal
  */
-nlohmann::json::object_t resourceSelfTestFailed(std::string_view arg1)
+nlohmann::json resourceSelfTestFailed(std::string_view arg1)
 {
     return getLog(
-        redfish::registries::ResourceEvent::Index::resourceSelfTestFailed,
+        redfish::registries::resource_event::Index::resourceSelfTestFailed,
         std::to_array({arg1}));
 }
 
@@ -356,10 +349,10 @@ nlohmann::json::object_t resourceSelfTestFailed(std::string_view arg1)
  * See header file for more information
  * @endinternal
  */
-nlohmann::json::object_t resourceSelfTestCompleted()
+nlohmann::json resourceSelfTestCompleted()
 {
     return getLog(
-        redfish::registries::ResourceEvent::Index::resourceSelfTestCompleted,
+        redfish::registries::resource_event::Index::resourceSelfTestCompleted,
         {});
 }
 
@@ -370,9 +363,9 @@ nlohmann::json::object_t resourceSelfTestCompleted()
  * See header file for more information
  * @endinternal
  */
-nlohmann::json::object_t testMessage()
+nlohmann::json testMessage()
 {
-    return getLog(redfish::registries::ResourceEvent::Index::testMessage, {});
+    return getLog(redfish::registries::resource_event::Index::testMessage, {});
 }
 
 /**
@@ -382,11 +375,11 @@ nlohmann::json::object_t testMessage()
  * See header file for more information
  * @endinternal
  */
-nlohmann::json::object_t aggregationSourceDiscovered(std::string_view arg1,
-                                                     std::string_view arg2)
+nlohmann::json aggregationSourceDiscovered(std::string_view arg1,
+                                           std::string_view arg2)
 {
     return getLog(
-        redfish::registries::ResourceEvent::Index::aggregationSourceDiscovered,
+        redfish::registries::resource_event::Index::aggregationSourceDiscovered,
         std::to_array({arg1, arg2}));
 }
 
@@ -397,10 +390,9 @@ nlohmann::json::object_t aggregationSourceDiscovered(std::string_view arg1,
  * See header file for more information
  * @endinternal
  */
-nlohmann::json::object_t licenseExpired(std::string_view arg1,
-                                        std::string_view arg2)
+nlohmann::json licenseExpired(std::string_view arg1, std::string_view arg2)
 {
-    return getLog(redfish::registries::ResourceEvent::Index::licenseExpired,
+    return getLog(redfish::registries::resource_event::Index::licenseExpired,
                   std::to_array({arg1, arg2}));
 }
 
@@ -411,10 +403,9 @@ nlohmann::json::object_t licenseExpired(std::string_view arg1,
  * See header file for more information
  * @endinternal
  */
-nlohmann::json::object_t licenseChanged(std::string_view arg1,
-                                        std::string_view arg2)
+nlohmann::json licenseChanged(std::string_view arg1, std::string_view arg2)
 {
-    return getLog(redfish::registries::ResourceEvent::Index::licenseChanged,
+    return getLog(redfish::registries::resource_event::Index::licenseChanged,
                   std::to_array({arg1, arg2}));
 }
 
@@ -425,10 +416,9 @@ nlohmann::json::object_t licenseChanged(std::string_view arg1,
  * See header file for more information
  * @endinternal
  */
-nlohmann::json::object_t licenseAdded(std::string_view arg1,
-                                      std::string_view arg2)
+nlohmann::json licenseAdded(std::string_view arg1, std::string_view arg2)
 {
-    return getLog(redfish::registries::ResourceEvent::Index::licenseAdded,
+    return getLog(redfish::registries::resource_event::Index::licenseAdded,
                   std::to_array({arg1, arg2}));
 }
 

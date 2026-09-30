@@ -17,11 +17,9 @@
 
 // clang-format off
 
-namespace redfish::registries
+namespace redfish::registries::telemetry
 {
-struct Telemetry
-{
-static constexpr Header header = {
+const Header header = {
     "Copyright 2023 DMTF. All rights reserved.",
     "#MessageRegistry.v1_6_2.MessageRegistry",
     1,
@@ -33,11 +31,10 @@ static constexpr Header header = {
     "Telemetry",
     "DMTF",
 };
-
-static constexpr const char* url =
+constexpr const char* url =
     "https://redfish.dmtf.org/registries/Telemetry.1.0.0.json";
 
-static constexpr std::array registry =
+constexpr std::array registry =
 {
     MessageEntry{
         "TriggerDiscreteConditionMet",
@@ -171,9 +168,4 @@ enum class Index
     triggerNumericBelowUpperCritical = 6,
     triggerNumericReadingNormal = 7,
 };
-}; // struct telemetry
-
-[[gnu::constructor]] inline void registerTelemetry()
-{ registerRegistry<Telemetry>(); }
-
-} // namespace redfish::registries
+} // namespace redfish::registries::telemetry

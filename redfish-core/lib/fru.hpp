@@ -3,7 +3,6 @@
 #include "app.hpp"
 #include "query.hpp"
 #include "registries/privilege_registry.hpp"
-#include "utils/chassis_utils.hpp"
 #include "utils/json_utils.hpp"
 
 #include <boost/url/format.hpp>
@@ -14,6 +13,11 @@
 
 namespace redfish
 {
+
+// Chassis interfaces
+constexpr const std::array<std::string_view, 2> chassisInterfaces = {
+    "xyz.openbmc_project.Inventory.Item.Board",
+    "xyz.openbmc_project.Inventory.Item.Chassis"};
 
 // FRU interfaces
 constexpr const std::array<std::string_view, 1> fruInterfaces = {

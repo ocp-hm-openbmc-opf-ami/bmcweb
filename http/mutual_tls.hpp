@@ -2,16 +2,16 @@
 // SPDX-FileCopyrightText: Copyright OpenBMC Authors
 #pragma once
 
-#include "sessions.hpp"
+#include "persistent_data.hpp"
 
 #include <boost/asio/ip/address.hpp>
+#include <boost/asio/ssl/verify_context.hpp>
 
 #include <memory>
-#include <string>
 #include <string_view>
 
-struct ssl_st;
-using SSL = ssl_st;
+std::string getUsernameFromCommonName(std::string_view commonName);
 
 std::shared_ptr<persistent_data::UserSession> verifyMtlsUser(
-    const boost::asio::ip::address& clientIp, SSL* ssl);
+    const boost::asio::ip::address& clientIp,
+    boost::asio::ssl::verify_context& ctx);

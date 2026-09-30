@@ -46,7 +46,7 @@ python3 scripts/ami_update_schemas.py --update-schemas --tag 2025.4
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `--tag` | `DEFAULT_TAG` value at `ami_update_schemas.py` | DMTF Redfish-Publications git tag to fetch |
+| `--tag` | `2026.1` | DMTF Redfish-Publications git tag to fetch |
 | `--repo-url` | `https://github.com/DMTF/Redfish-Publications.git` | DMTF repository URL |
 | `--oem-dirs` | `redfish-core/schema/oem`, `ext/schema/oem` | Local OEM schema directories to scan for versions |
 | `--version-map-output` | `redfish-core/include/schema_versions.hpp` | Output path for the version map header |

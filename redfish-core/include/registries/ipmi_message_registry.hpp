@@ -17,11 +17,9 @@
 
 // clang-format off
 
-namespace redfish::registries
+namespace redfish::registries::ipmi
 {
-struct Ipmi
-{
-static constexpr Header header = {
+const Header header = {
     "Copyright 2023 OpenBMC. All rights reserved.",
     "#MessageRegistry.v1_4_0.MessageRegistry",
     1,
@@ -33,8 +31,7 @@ static constexpr Header header = {
     "IPMI",
     "IPMI",
 };
-static constexpr const char* url = nullptr;
-static constexpr std::array registry =
+constexpr std::array registry =
 {
 		MessageEntry{
         "CompletedNormally",
@@ -393,9 +390,4 @@ enum class Index
 	rAIDCommandFailed = 31,
 	selLogCreated = 32
 };
-}; // struct Ipmi
-
-[[gnu::constructor]] inline void registerIpmi()
-{ registerRegistry<Ipmi>(); }
-
-} // namespace redfish::registries
+} // namespace redfish::registries::openbmc

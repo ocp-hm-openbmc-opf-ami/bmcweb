@@ -1,6 +1,18 @@
-// SPDX-License-Identifier: Apache-2.0
-// SPDX-FileCopyrightText: Copyright OpenBMC Authors
-// SPDX-FileCopyrightText: Copyright 2020 Intel Corporation
+/*
+Copyright (c) 2020 Intel Corporation
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
 #include "event_log.hpp"
 
 #include "logging.hpp"
@@ -12,11 +24,8 @@
 
 #include <cerrno>
 #include <cstddef>
-#include <cstdint>
 #include <ctime>
-#include <format>
 #include <iomanip>
-#include <optional>
 #include <span>
 #include <sstream>
 #include <string>
@@ -152,39 +161,40 @@ int getEventLogParams(const std::string& logEntry, std::string& timestamp,
     return 0;
 }
 
+inline std::string removeSpaces(const std::string& input)
+{
+    std::string output;
+    std::copy_if(input.begin(), input.end(), std::back_inserter(output),
+                 [](char c) { return !std::isspace(c); });
+    return output;
+}
+
 int formatEventLogEntry(
-    uint64_t eventId, const std::string& logEntryID,
-    const std::string& messageID, const std::span<std::string_view> messageArgs,
-    std::string timestamp, const std::string& customText,
-    const std::string& origin, const std::string& memberId,
-    [[maybe_unused]] const std::string& registryName,
+    const std::string& logEntryID, const std::string& messageID,
+    const std::span<std::string_view> messageArgs, std::string timestamp,
+    const std::string& customText, const std::string& origin,
+    const std::string& memberId, const std::string& registryName,
     nlohmann::json::object_t& logEntryJson)
 {
-    std::optional<registries::MessageId> msgComponents =
-        registries::getMessageComponents(messageID);
-    if (msgComponents == std::nullopt)
+    // Get the MessageRegistry Version
+    const registries::Header* header = nullptr;
+    std::string registryVersion;
+    if (registryName == "OpenBMC")
     {
-        BMCWEB_LOG_DEBUG("Could not get Message components");
-        return -1;
+        header = &registries::openbmc::header;
+        registryVersion = std::format(
+            "{}.{}.{}.{}", header->registryPrefix, header->versionMajor,
+            header->versionMinor, header->versionPatch);
     }
 
-    std::optional<registries::RegistryEntryRef> registry =
-        registries::getRegistryFromPrefix(msgComponents->registryName);
-    if (!registry)
-    {
-        BMCWEB_LOG_DEBUG("Could not get registry from prefix");
-        return -1;
-    }
-
-    // Get the Message from the MessageKey and RegistryEntries
-    const registries::Message* message = registries::getMessageFromRegistry(
-        msgComponents->messageKey, registry->get().entries);
+    // Get the Message from the MessageRegistry
+    const registries::Message* message = registries::formatMessage(messageID);
 
     if (message == nullptr)
     {
         BMCWEB_LOG_DEBUG(
-            "Could not find MessageKey '{}' for log entry {} in registry",
-            msgComponents->messageKey, logEntryID);
+            "{}: could not find messageID '{}' for log entry {} in registry",
+            __func__, messageID, logEntryID);
         return -1;
     }
 
@@ -192,7 +202,8 @@ int formatEventLogEntry(
         redfish::registries::fillMessageArgs(messageArgs, message->message);
     if (msg.empty())
     {
-        BMCWEB_LOG_DEBUG("Message is empty after filling fillMessageArgs");
+        BMCWEB_LOG_DEBUG("{}: message is empty after filling fillMessageArgs",
+                         __func__);
         return -1;
     }
 
@@ -206,17 +217,13 @@ int formatEventLogEntry(
         timestamp.erase(dot, plus - dot);
     }
 
-    const unsigned int& versionMajor = registry->get().header.versionMajor;
-    const unsigned int& versionMinor = registry->get().header.versionMinor;
     nlohmann::json originMsg;
     // Fill in the log entry with the gathered data
-    logEntryJson["EventId"] = std::to_string(eventId);
+    logEntryJson["EventId"] = logEntryID;
 
     logEntryJson["Severity"] = message->messageSeverity;
     logEntryJson["Message"] = std::move(msg);
-    logEntryJson["MessageId"] =
-        std::format("{}.{}.{}.{}", msgComponents->registryName, versionMajor,
-                    versionMinor, msgComponents->messageKey);
+    logEntryJson["MessageId"] = registryVersion + "." + removeSpaces(messageID);
     logEntryJson["MessageArgs"] = messageArgs;
     logEntryJson["EventTimestamp"] = std::move(timestamp);
     logEntryJson["Context"] = customText;

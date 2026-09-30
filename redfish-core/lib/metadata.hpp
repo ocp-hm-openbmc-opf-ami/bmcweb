@@ -2,24 +2,19 @@
 // SPDX-FileCopyrightText: Copyright OpenBMC Authors
 #pragma once
 
+#include "bmcweb_config.h"
+
 #include "app.hpp"
 #include "async_resp.hpp"
 #include "http_request.hpp"
-#include "logging.hpp"
+#include "persistent_data.hpp"
+#include "query.hpp"
+#include "registries/privilege_registry.hpp"
+#include "utils/systemd_utils.hpp"
 
 #include <tinyxml2.h>
 
-#include <boost/beast/http/field.hpp>
-#include <boost/beast/http/status.hpp>
-#include <boost/beast/http/verb.hpp>
-
-#include <filesystem>
-#include <format>
-#include <functional>
-#include <memory>
-#include <string>
-#include <system_error>
-#include <utility>
+#include <nlohmann/json.hpp>
 
 namespace redfish
 {

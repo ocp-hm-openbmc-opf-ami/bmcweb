@@ -17,11 +17,9 @@
 
 // clang-format off
 
-namespace redfish::registries
+namespace redfish::registries::job_event
 {
-struct JobEvent
-{
-static constexpr Header header = {
+const Header header = {
     "Copyright 2014-2023 DMTF in cooperation with the Storage Networking Industry Association (SNIA). All rights reserved.",
     "#MessageRegistry.v1_6_2.MessageRegistry",
     1,
@@ -33,11 +31,10 @@ static constexpr Header header = {
     "JobEvent",
     "DMTF",
 };
-
-static constexpr const char* url =
+constexpr const char* url =
     "https://redfish.dmtf.org/registries/JobEvent.1.0.1.json";
 
-static constexpr std::array registry =
+constexpr std::array registry =
 {
     MessageEntry{
         "JobCancelled",
@@ -150,9 +147,4 @@ enum class Index
     jobStarted = 6,
     jobSuspended = 7,
 };
-}; // struct job_event
-
-[[gnu::constructor]] inline void registerJobEvent()
-{ registerRegistry<JobEvent>(); }
-
-} // namespace redfish::registries
+} // namespace redfish::registries::job_event

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright OpenBMC Authors
-#include "duplicatable_file_handle.hpp"
+#include "file_test_utilities.hpp"
 #include "http/http_body.hpp"
 #include "http/http_response.hpp"
 #include "utility.hpp"
@@ -8,6 +8,7 @@
 #include <boost/beast/core/buffers_to_string.hpp>
 #include <boost/beast/core/file_base.hpp>
 #include <boost/beast/core/file_posix.hpp>
+#include <boost/beast/http/message.hpp>
 #include <boost/beast/http/serializer.hpp>
 #include <boost/beast/http/status.hpp>
 
@@ -16,17 +17,15 @@
 #include <string>
 
 #include "gtest/gtest.h"
-namespace crow
-{
 namespace
 {
-void addHeaders(Response& res)
+void addHeaders(crow::Response& res)
 {
     res.addHeader("myheader", "myvalue");
     res.keepAlive(true);
     res.result(boost::beast::http::status::ok);
 }
-void verifyHeaders(Response& res)
+void verifyHeaders(crow::Response& res)
 {
     EXPECT_EQ(res.getHeaderValue("myheader"), "myvalue");
     EXPECT_EQ(res.keepAlive(), true);
@@ -69,13 +68,13 @@ std::string getData(boost::beast::http::response<bmcweb::HttpBody>& m)
 
 TEST(HttpResponse, Headers)
 {
-    Response res;
+    crow::Response res;
     addHeaders(res);
     verifyHeaders(res);
 }
 TEST(HttpResponse, StringBody)
 {
-    Response res;
+    crow::Response res;
     addHeaders(res);
     std::string_view bodyValue = "this is my new body";
     res.write({bodyValue.data(), bodyValue.length()});
@@ -84,20 +83,19 @@ TEST(HttpResponse, StringBody)
 }
 TEST(HttpResponse, HttpBody)
 {
-    Response res;
+    crow::Response res;
     addHeaders(res);
-    DuplicatableFileHandle temporaryFile("sample text");
-    res.openFile(temporaryFile.filePath);
+    TemporaryFileHandle temporaryFile("sample text");
+    res.openFile(temporaryFile.stringPath);
 
     verifyHeaders(res);
 }
 TEST(HttpResponse, HttpBodyWithFd)
 {
-    Response res;
+    crow::Response res;
     addHeaders(res);
-    DuplicatableFileHandle temporaryFile("sample text");
-    FILE* fd = fopen(temporaryFile.filePath.c_str(), "r+");
-    ASSERT_NE(fd, nullptr);
+    TemporaryFileHandle temporaryFile("sample text");
+    FILE* fd = fopen(temporaryFile.stringPath.c_str(), "r+");
     res.openFd(fileno(fd));
     verifyHeaders(res);
     fclose(fd);
@@ -105,10 +103,10 @@ TEST(HttpResponse, HttpBodyWithFd)
 
 TEST(HttpResponse, Base64HttpBodyWithFd)
 {
-    Response res;
+    crow::Response res;
     addHeaders(res);
-    DuplicatableFileHandle temporaryFile("sample text");
-    FILE* fd = fopen(temporaryFile.filePath.c_str(), "r");
+    TemporaryFileHandle temporaryFile("sample text");
+    FILE* fd = fopen(temporaryFile.stringPath.c_str(), "r");
     ASSERT_NE(fd, nullptr);
     res.openFd(fileno(fd), bmcweb::EncodingType::Base64);
     verifyHeaders(res);
@@ -117,10 +115,10 @@ TEST(HttpResponse, Base64HttpBodyWithFd)
 
 TEST(HttpResponse, BodyTransitions)
 {
-    Response res;
+    crow::Response res;
     addHeaders(res);
-    DuplicatableFileHandle temporaryFile("sample text");
-    res.openFile(temporaryFile.filePath);
+    TemporaryFileHandle temporaryFile("sample text");
+    res.openFile(temporaryFile.stringPath);
 
     verifyHeaders(res);
     res.write("body text");
@@ -140,7 +138,7 @@ std::string generateBigdata()
 
 TEST(HttpResponse, StringBodyWriterLarge)
 {
-    Response res;
+    crow::Response res;
     std::string data = generateBigdata();
     res.write(std::string(data));
     EXPECT_EQ(getData(res.response), data);
@@ -148,44 +146,42 @@ TEST(HttpResponse, StringBodyWriterLarge)
 
 TEST(HttpResponse, Base64HttpBodyWriter)
 {
-    Response res;
+    crow::Response res;
     std::string data = "sample text";
-    DuplicatableFileHandle temporaryFile(data);
-    FILE* f = fopen(temporaryFile.filePath.c_str(), "r+");
-    ASSERT_NE(f, nullptr);
+    TemporaryFileHandle temporaryFile(data);
+    FILE* f = fopen(temporaryFile.stringPath.c_str(), "r+");
     res.openFd(fileno(f), bmcweb::EncodingType::Base64);
     EXPECT_EQ(getData(res.response), "c2FtcGxlIHRleHQ=");
-    fclose(f);
 }
 
 TEST(HttpResponse, Base64HttpBodyWriterLarge)
 {
-    Response res;
+    crow::Response res;
     std::string data = generateBigdata();
-    DuplicatableFileHandle temporaryFile(data);
+    TemporaryFileHandle temporaryFile(data);
 
     boost::beast::file_posix file;
     boost::system::error_code ec;
-    file.open(temporaryFile.filePath.c_str(), boost::beast::file_mode::read,
+    file.open(temporaryFile.stringPath.c_str(), boost::beast::file_mode::read,
               ec);
     EXPECT_EQ(ec.value(), 0);
     res.openFd(file.native_handle(), bmcweb::EncodingType::Base64);
-    EXPECT_EQ(getData(res.response), utility::base64encode(data));
+    EXPECT_EQ(getData(res.response), crow::utility::base64encode(data));
 }
 
 TEST(HttpResponse, HttpBodyWriterLarge)
 {
-    Response res;
+    crow::Response res;
     std::string data = generateBigdata();
-    DuplicatableFileHandle temporaryFile(data);
+    TemporaryFileHandle temporaryFile(data);
 
     boost::beast::file_posix file;
     boost::system::error_code ec;
-    file.open(temporaryFile.filePath.c_str(), boost::beast::file_mode::read,
+    file.open(temporaryFile.stringPath.c_str(), boost::beast::file_mode::read,
               ec);
     EXPECT_EQ(ec.value(), 0);
     res.openFd(file.native_handle());
     EXPECT_EQ(getData(res.response), data);
 }
+
 } // namespace
-} // namespace crow

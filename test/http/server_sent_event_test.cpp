@@ -3,13 +3,11 @@
 #include "async_resp.hpp"
 #include "boost_formatters.hpp"
 #include "http/server_sent_event.hpp"
-#include "http/server_sent_event_impl.hpp"
-#include "http_request.hpp"
-#include "test_stream.hpp"
 
 #include <boost/asio/buffer.hpp>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/read.hpp>
+#include <boost/beast/_experimental/test/stream.hpp>
 
 #include <chrono>
 #include <memory>
@@ -29,8 +27,8 @@ namespace
 TEST(ServerSentEvent, SseWorks)
 {
     boost::asio::io_context io;
-    TestStream stream(io);
-    TestStream out(io);
+    boost::beast::test::stream stream(io);
+    boost::beast::test::stream out(io);
     stream.connect(out);
 
     Request req;

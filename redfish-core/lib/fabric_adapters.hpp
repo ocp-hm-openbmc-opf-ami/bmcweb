@@ -2,30 +2,19 @@
 // SPDX-FileCopyrightText: Copyright OpenBMC Authors
 #pragma once
 
-#include "bmcweb_config.h"
-
 #include "app.hpp"
-#include "async_resp.hpp"
 #include "dbus_utility.hpp"
-#include "error_messages.hpp"
 #include "generated/enums/resource.hpp"
-#include "http_request.hpp"
-#include "led.hpp"
-#include "logging.hpp"
 #include "query.hpp"
 #include "registries/privilege_registry.hpp"
 #include "system_utils.hpp"
-#include "utils/asset_utils.hpp"
 #include "utils/collection.hpp"
 #include "utils/dbus_utils.hpp"
 #include "utils/json_utils.hpp"
 
-#include <asm-generic/errno.h>
-
-#include <boost/beast/http/field.hpp>
-#include <boost/beast/http/verb.hpp>
 #include <boost/system/error_code.hpp>
 #include <boost/url/format.hpp>
+#include <sdbusplus/asio/property.hpp>
 #include <sdbusplus/unpack_properties.hpp>
 
 #include <array>
@@ -34,7 +23,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <utility>
 
 namespace redfish
 {
@@ -61,6 +49,64 @@ inline void getFabricAdapterLocation(
             asyncResp->res
                 .jsonValue["Location"]["PartLocation"]["ServiceLabel"] =
                 property;
+        });
+}
+
+inline void getFabricAdapterAsset(
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& serviceName, const std::string& fabricAdapterPath)
+{
+    dbus::utility::getAllProperties(
+        serviceName, fabricAdapterPath,
+        "xyz.openbmc_project.Inventory.Decorator.Asset",
+        [fabricAdapterPath, asyncResp{asyncResp}](
+            const boost::system::error_code& ec,
+            const dbus::utility::DBusPropertiesMap& propertiesList) {
+            if (ec)
+            {
+                if (ec.value() != EBADR)
+                {
+                    BMCWEB_LOG_ERROR("DBUS response error for Properties");
+                    messages::internalError(asyncResp->res);
+                }
+                return;
+            }
+
+            const std::string* serialNumber = nullptr;
+            const std::string* model = nullptr;
+            const std::string* partNumber = nullptr;
+            const std::string* sparePartNumber = nullptr;
+
+            const bool success = sdbusplus::unpackPropertiesNoThrow(
+                dbus_utils::UnpackErrorPrinter(), propertiesList,
+                "SerialNumber", serialNumber, "Model", model, "PartNumber",
+                partNumber, "SparePartNumber", sparePartNumber);
+
+            if (!success)
+            {
+                messages::internalError(asyncResp->res);
+                return;
+            }
+
+            if (serialNumber != nullptr)
+            {
+                asyncResp->res.jsonValue["SerialNumber"] = *serialNumber;
+            }
+
+            if (model != nullptr)
+            {
+                asyncResp->res.jsonValue["Model"] = *model;
+            }
+
+            if (partNumber != nullptr)
+            {
+                asyncResp->res.jsonValue["PartNumber"] = *partNumber;
+            }
+
+            if (sparePartNumber != nullptr && !sparePartNumber->empty())
+            {
+                asyncResp->res.jsonValue["SparePartNumber"] = *sparePartNumber;
+            }
         });
 }
 
@@ -135,16 +181,10 @@ inline void doAdapterGet(
     asyncResp->res.jsonValue["Status"]["State"] = resource::State::Enabled;
     asyncResp->res.jsonValue["Status"]["Health"] = resource::Health::OK;
 
-    asyncResp->res.jsonValue["Ports"]["@odata.id"] =
-        boost::urls::format("/redfish/v1/Systems/{}/FabricAdapters/{}/Ports",
-                            systemName, adapterId);
-
     getFabricAdapterLocation(asyncResp, serviceName, fabricAdapterPath);
-    asset_utils::getAssetInfo(asyncResp, serviceName, fabricAdapterPath,
-                              ""_json_pointer, true);
+    getFabricAdapterAsset(asyncResp, serviceName, fabricAdapterPath);
     getFabricAdapterState(asyncResp, serviceName, fabricAdapterPath);
     getFabricAdapterHealth(asyncResp, serviceName, fabricAdapterPath);
-    getLocationIndicatorActive(asyncResp, fabricAdapterPath);
 }
 
 inline void afterGetValidFabricAdapterPath(
@@ -242,76 +282,6 @@ inline void handleFabricAdapterGet(
     getValidFabricAdapterPath(
         adapterId, std::bind_front(afterHandleFabricAdapterGet, asyncResp,
                                    systemName, adapterId));
-}
-
-inline void afterHandleFabricAdapterPatch(
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    const std::string& adapterId, std::optional<bool> locationIndicatorActive,
-    const boost::system::error_code& ec, const std::string& fabricAdapterPath,
-    const std::string& serviceName)
-{
-    if (ec)
-    {
-        if (ec.value() == boost::system::errc::io_error)
-        {
-            messages::resourceNotFound(asyncResp->res, "FabricAdapter",
-                                       adapterId);
-            return;
-        }
-
-        BMCWEB_LOG_ERROR("DBus method call failed with error {}", ec.value());
-        messages::internalError(asyncResp->res);
-        return;
-    }
-    if (fabricAdapterPath.empty() || serviceName.empty())
-    {
-        BMCWEB_LOG_WARNING("Adapter {} not found", adapterId);
-        messages::resourceNotFound(asyncResp->res, "FabricAdapter", adapterId);
-        return;
-    }
-
-    if (locationIndicatorActive)
-    {
-        setLocationIndicatorActive(asyncResp, fabricAdapterPath,
-                                   *locationIndicatorActive);
-    }
-}
-
-inline void handleFabricAdapterPatch(
-    App& app, const crow::Request& req,
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    const std::string& systemName, const std::string& adapterId)
-{
-    if (!redfish::setUpRedfishRoute(app, req, asyncResp))
-    {
-        return;
-    }
-    if constexpr (BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM)
-    {
-        // Option currently returns no systems.  TBD
-        messages::resourceNotFound(asyncResp->res, "ComputerSystem",
-                                   systemName);
-        return;
-    }
-    if (systemName != BMCWEB_REDFISH_SYSTEM_URI_NAME)
-    {
-        messages::resourceNotFound(asyncResp->res, "ComputerSystem",
-                                   systemName);
-        return;
-    }
-
-    std::optional<bool> locationIndicatorActive;
-
-    if (!json_util::readJsonPatch(req, asyncResp->res,
-                                  "LocationIndicatorActive",
-                                  locationIndicatorActive))
-    {
-        return;
-    }
-
-    getValidFabricAdapterPath(
-        adapterId, std::bind_front(afterHandleFabricAdapterPatch, asyncResp,
-                                   adapterId, locationIndicatorActive));
 }
 
 inline void handleFabricAdapterCollectionGet(
@@ -459,10 +429,5 @@ inline void requestRoutesFabricAdapters(App& app)
         .privileges(redfish::privileges::headFabricAdapter)
         .methods(boost::beast::http::verb::head)(
             std::bind_front(handleFabricAdapterHead, std::ref(app)));
-
-    BMCWEB_ROUTE(app, "/redfish/v1/Systems/<str>/FabricAdapters/<str>/")
-        .privileges(redfish::privileges::patchFabricAdapter)
-        .methods(boost::beast::http::verb::patch)(
-            std::bind_front(handleFabricAdapterPatch, std::ref(app)));
 }
 } // namespace redfish

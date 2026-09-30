@@ -6,14 +6,9 @@
 #include "bmcweb_config.h"
 
 #include "app.hpp"
-#include "async_resp.hpp"
 #include "dbus_utility.hpp"
-#include "error_messages.hpp"
 #include "generated/enums/memory.hpp"
 #include "generated/enums/resource.hpp"
-#include "http_request.hpp"
-#include "led.hpp"
-#include "logging.hpp"
 #include "query.hpp"
 #include "registries/privilege_registry.hpp"
 #include "system_utils.hpp"
@@ -22,25 +17,14 @@
 #include "utils/hex_utils.hpp"
 #include "utils/json_utils.hpp"
 
-#include <asm-generic/errno.h>
-
-#include <boost/beast/http/verb.hpp>
 #include <boost/system/error_code.hpp>
 #include <boost/url/format.hpp>
 #include <nlohmann/json.hpp>
-#include <sdbusplus/message/native_types.hpp>
+#include <sdbusplus/asio/property.hpp>
 #include <sdbusplus/unpack_properties.hpp>
 
 #include <array>
-#include <cstddef>
-#include <cstdint>
-#include <functional>
-#include <memory>
-#include <optional>
-#include <string>
 #include <string_view>
-#include <utility>
-#include <vector>
 
 namespace redfish
 {
@@ -166,7 +150,7 @@ inline void dimmPropToHex(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
     {
         return;
     }
-    asyncResp->res.jsonValue[jsonPtr][key] = std::format("{:#06X}", *value);
+    asyncResp->res.jsonValue[jsonPtr][key] = "0x" + intToHexString(*value, 4);
 }
 
 inline void getPersistentMemoryProperties(
@@ -184,7 +168,7 @@ inline void getPersistentMemoryProperties(
     const uint64_t* pmSizeInKiB = nullptr;
     const uint64_t* logicalSizeInKiB = nullptr;
     const uint64_t* cacheSizeInKB = nullptr;
-    const uint64_t* volatileRegionMaxSizeInKiB = nullptr;
+    const uint64_t* voltaileRegionMaxSizeInKib = nullptr;
     const uint64_t* pmRegionMaxSizeInKiB = nullptr;
     const uint64_t* allocationIncrementInKiB = nullptr;
     const uint64_t* allocationAlignmentInKiB = nullptr;
@@ -212,7 +196,7 @@ inline void getPersistentMemoryProperties(
         pmRegionSizeLimitInKiB, "VolatileSizeInKiB", volatileSizeInKiB,
         "PmSizeInKiB", pmSizeInKiB, "LogicalSizeInKiB", logicalSizeInKiB,
         "CacheSizeInKiB", cacheSizeInKB, "VolatileRegionMaxSizeInKiB",
-        volatileRegionMaxSizeInKiB, "PmRegionMaxSizeInKiB",
+        voltaileRegionMaxSizeInKib, "PmRegionMaxSizeInKiB",
         pmRegionMaxSizeInKiB, "AllocationIncrementInKiB",
         allocationIncrementInKiB, "AllocationAlignmentInKiB",
         allocationAlignmentInKiB, "VolatileRegionNumberLimit",
@@ -276,10 +260,10 @@ inline void getPersistentMemoryProperties(
             (*cacheSizeInKB >> 10);
     }
 
-    if (volatileRegionMaxSizeInKiB != nullptr)
+    if (voltaileRegionMaxSizeInKib != nullptr)
     {
         asyncResp->res.jsonValue[jsonPtr]["VolatileRegionSizeMaxMiB"] =
-            (*volatileRegionMaxSizeInKiB) >> 10;
+            (*voltaileRegionMaxSizeInKib) >> 10;
     }
 
     if (pmRegionMaxSizeInKiB != nullptr)
@@ -450,7 +434,6 @@ inline void assembleDimmProperties(
     const std::string* sparePartNumber = nullptr;
     const std::string* model = nullptr;
     const std::string* locationCode = nullptr;
-    const bool* functional = nullptr;
 
     const bool success = sdbusplus::unpackPropertiesNoThrow(
         dbus_utils::UnpackErrorPrinter(), properties, "MemoryDataWidth",
@@ -463,7 +446,7 @@ inline void assembleDimmProperties(
         memoryConfiguredSpeedInMhz, "MemoryType", memoryType, "Channel",
         channel, "MemoryController", memoryController, "Slot", slot, "Socket",
         socket, "SparePartNumber", sparePartNumber, "Model", model,
-        "LocationCode", locationCode, "Functional", functional);
+        "LocationCode", locationCode);
 
     if (!success)
     {
@@ -506,15 +489,6 @@ inline void assembleDimmProperties(
     {
         asyncResp->res.jsonValue[jsonPtr]["Status"]["State"] =
             resource::State::Absent;
-    }
-
-    if (functional != nullptr)
-    {
-        if (!*functional)
-        {
-            asyncResp->res.jsonValue[jsonPtr]["Status"]["Health"] =
-                resource::Health::Critical;
-        }
     }
 
     if (memoryTotalWidth != nullptr)
@@ -622,12 +596,12 @@ inline void assembleDimmProperties(
         asyncResp->res.jsonValue[jsonPtr]["MemoryLocation"]["Socket"] = *socket;
     }
 
-    if (sparePartNumber != nullptr && !sparePartNumber->empty())
+    if (sparePartNumber != nullptr)
     {
         asyncResp->res.jsonValue[jsonPtr]["SparePartNumber"] = *sparePartNumber;
     }
 
-    if (model != nullptr && !model->empty())
+    if (model != nullptr)
     {
         asyncResp->res.jsonValue[jsonPtr]["Model"] = *model;
     }
@@ -740,287 +714,73 @@ inline void getDimmPartitionData(std::shared_ptr<bmcweb::AsyncResp> asyncResp,
     );
 }
 
-inline void afterGetDimmData(
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    const std::string& dimmId, const boost::system::error_code& ec,
-    const dbus::utility::MapperGetSubTreeResponse& subtree)
-{
-    if (ec)
-    {
-        if (ec.value() != EBADR)
-        {
-            BMCWEB_LOG_ERROR("DBUS response error: {}", ec.value());
-            messages::internalError(asyncResp->res);
-        }
-        return;
-    }
-
-    bool found = false;
-    for (const auto& [objectPath, serviceMap] : subtree)
-    {
-        sdbusplus::message::object_path path(objectPath);
-
-        bool dimmInterface = false;
-        bool associationInterface = false;
-        /* Note: Multiple D-Bus objects can provide details for the Memory
-         * object: 1) Dimm is the primary object 2) Additional partitions could
-         * exist per Dimm. Only consider the object found if the Dimm is found.
-         */
-        for (const auto& [serviceName, interfaceList] : serviceMap)
-        {
-            for (const auto& interface : interfaceList)
-            {
-                if (interface == "xyz.openbmc_project.Inventory.Item.Dimm" &&
-                    path.filename() == dimmId)
-                {
-                    // Found the single Dimm
-                    getDimmDataByService(asyncResp, dimmId, serviceName,
-                                         objectPath);
-                    dimmInterface = true;
-                    found = true;
-                }
-                else if (interface ==
-                         "xyz.openbmc_project.Association.Definitions")
-                {
-                    /* Object has associations. If this object is also a Dimm
-                     * then the association might provide the LED state
-                     * information. After all interfaces for this object have
-                     * been checked the LED information will be gathered if the
-                     * object was a Dimm
-                     */
-                    associationInterface = true;
-                }
-                else if (
-                    interface ==
-                        "xyz.openbmc_project.Inventory.Item.PersistentMemory.Partition" &&
-                    path.parent_path().filename() == dimmId)
-                {
-                    // partitions are separate as there can be multiple per
-                    // device, i.e.
-                    // /xyz/openbmc_project/Inventory/Item/Dimm1/Partition1
-                    // /xyz/openbmc_project/Inventory/Item/Dimm1/Partition2
-                    getDimmPartitionData(asyncResp, serviceName, objectPath);
-                }
-            }
-        }
-
-        /* If a Dimm has an Association check if it has a LED */
-        if (associationInterface && dimmInterface)
-        {
-            getLocationIndicatorActive(asyncResp, objectPath);
-        }
-    }
-
-    if (!found)
-    {
-        // Dimm object not found
-        messages::resourceNotFound(asyncResp->res, "Memory", dimmId);
-        return;
-    }
-    // Set @odata only if object is found
-    asyncResp->res.jsonValue["@odata.type"] = json_util::odataType("Memory");
-    asyncResp->res.jsonValue["@odata.id"] =
-        boost::urls::format("/redfish/v1/Systems/{}/Memory/{}",
-                            BMCWEB_REDFISH_SYSTEM_URI_NAME, dimmId);
-}
-
-inline void getDimmData(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+inline void getDimmData(std::shared_ptr<bmcweb::AsyncResp> asyncResp,
                         const std::string& dimmId)
 {
-    BMCWEB_LOG_DEBUG("Get dimm path for {}", dimmId);
-    constexpr std::array<std::string_view, 2> interfaces = {
+    BMCWEB_LOG_DEBUG("Get available system dimm resources.");
+    constexpr std::array<std::string_view, 2> dimmInterfaces = {
         "xyz.openbmc_project.Inventory.Item.Dimm",
         "xyz.openbmc_project.Inventory.Item.PersistentMemory.Partition"};
-
     dbus::utility::getSubTree(
-        "/xyz/openbmc_project/inventory", 0, interfaces,
-        [asyncResp,
-         dimmId](const boost::system::error_code& ec,
-                 const dbus::utility::MapperGetSubTreeResponse& subtree) {
-            afterGetDimmData(asyncResp, dimmId, ec, subtree);
-        });
-}
-
-inline void handleSetDimmData(
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    bool locationIndicatorActive, const std::string& dimmPath)
-{
-    setLocationIndicatorActive(asyncResp, dimmPath, locationIndicatorActive);
-}
-
-inline void afterGetValidDimmPath(
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    const std::string& dimmId, const boost::system::error_code& ec,
-    const dbus::utility::MapperGetSubTreePathsResponse& subtree,
-    const std::function<void(const std::string& dimmPath)>& callback)
-{
-    if (ec)
-    {
-        if (ec.value() == EBADR)
-        {
-            /* Need to report error for PATCH */
-            BMCWEB_LOG_WARNING("Dimm not found in inventory");
-            messages::resourceNotFound(asyncResp->res, "Memory", dimmId);
-        }
-        else
-        {
-            BMCWEB_LOG_ERROR("DBUS response error: {}", ec.value());
-            messages::internalError(asyncResp->res);
-        }
-        return;
-    }
-
-    for (const auto& objectPath : subtree)
-    {
-        // Ignore any objects which don't end with our desired dimm name
-        sdbusplus::message::object_path path(objectPath);
-        if (path.filename() == dimmId)
-        {
-            callback(path);
-            return;
-        }
-    }
-
-    // Object not found
-    messages::resourceNotFound(asyncResp->res, "Memory", dimmId);
-}
-
-inline void getValidDimmPath(
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    const std::string& dimmId,
-    std::function<void(const std::string& dimmPath)>&& callback)
-{
-    BMCWEB_LOG_DEBUG("Get dimm path for {}", dimmId);
-    constexpr std::array<std::string_view, 1> interfaces = {
-        "xyz.openbmc_project.Inventory.Item.Dimm"};
-
-    dbus::utility::getSubTreePaths(
-        "/xyz/openbmc_project/inventory", 0, interfaces,
-        [asyncResp, dimmId, callback{std::move(callback)}](
+        "/xyz/openbmc_project/inventory", 0, dimmInterfaces,
+        [dimmId, asyncResp{std::move(asyncResp)}](
             const boost::system::error_code& ec,
-            const dbus::utility::MapperGetSubTreePathsResponse& subtree) {
-            afterGetValidDimmPath(asyncResp, dimmId, ec, subtree, callback);
+            const dbus::utility::MapperGetSubTreeResponse& subtree) {
+            if (ec)
+            {
+                BMCWEB_LOG_DEBUG("DBUS response error");
+                messages::internalError(asyncResp->res);
+
+                return;
+            }
+            bool found = false;
+            for (const auto& [rawPath, object] : subtree)
+            {
+                sdbusplus::message::object_path path(rawPath);
+                for (const auto& [service, interfaces] : object)
+                {
+                    for (const auto& interface : interfaces)
+                    {
+                        if (interface ==
+                                "xyz.openbmc_project.Inventory.Item.Dimm" &&
+                            path.filename() == dimmId)
+                        {
+                            getDimmDataByService(asyncResp, dimmId, service,
+                                                 rawPath);
+                            found = true;
+                        }
+
+                        // partitions are separate as there can be multiple
+                        // per
+                        // device, i.e.
+                        // /xyz/openbmc_project/Inventory/Item/Dimm1/Partition1
+                        // /xyz/openbmc_project/Inventory/Item/Dimm1/Partition2
+                        if (interface ==
+                                "xyz.openbmc_project.Inventory.Item.PersistentMemory.Partition" &&
+                            path.parent_path().filename() == dimmId)
+                        {
+                            getDimmPartitionData(asyncResp, service, rawPath);
+                        }
+                    }
+                }
+            }
+            // Object not found
+            if (!found)
+            {
+                messages::resourceNotFound(asyncResp->res, "Memory", dimmId);
+                return;
+            }
+            // Set @odata only if object is found
+            asyncResp->res.jsonValue["@odata.type"] =
+                json_util::odataType("Memory");
+            asyncResp->res.jsonValue["@odata.id"] =
+                boost::urls::format("/redfish/v1/Systems/{}/Memory/{}",
+                                    BMCWEB_REDFISH_SYSTEM_URI_NAME, dimmId);
+            return;
         });
 }
 
-inline void handleMemoryPatch(
-    App& app, const crow::Request& req,
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    const std::string& systemName, const std::string& dimmId)
-{
-    if (!redfish::setUpRedfishRoute(app, req, asyncResp))
-    {
-        return;
-    }
-
-    if constexpr (BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM)
-    {
-        // Option currently returns no systems.  TBD
-        messages::resourceNotFound(asyncResp->res, "ComputerSystem",
-                                   systemName);
-        return;
-    }
-
-    if (systemName != BMCWEB_REDFISH_SYSTEM_URI_NAME)
-    {
-        messages::resourceNotFound(asyncResp->res, "ComputerSystem",
-                                   systemName);
-        return;
-    }
-
-    std::optional<bool> locationIndicatorActive;
-    if (!json_util::readJsonPatch(                             //
-            req, asyncResp->res,                               //
-            "LocationIndicatorActive", locationIndicatorActive //
-            ))
-    {
-        return;
-    }
-
-    if (locationIndicatorActive)
-    {
-        getValidDimmPath(asyncResp, dimmId,
-                         std::bind_front(handleSetDimmData, asyncResp,
-                                         *locationIndicatorActive));
-    }
-}
-
-inline void handleMemoryGet(App& app, const crow::Request& req,
-                            const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-                            const std::string& systemName,
-                            const std::string& dimmId)
-{
-    asyncResp->res.clearHeader(boost::beast::http::field::allow);
-    if (!redfish::setUpRedfishRoute(app, req, asyncResp))
-    {
-        return;
-    }
-
-    if constexpr (BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM)
-    {
-        // Option currently returns no systems.  TBD
-        messages::resourceNotFound(asyncResp->res, "ComputerSystem",
-                                   systemName);
-        return;
-    }
-
-    if (!system_utils::validateSystemName(asyncResp, systemName))
-    {
-        return;
-    }
-    if (!membersResponseGet(asyncResp, dimmId, "MemoryCollection"))
-    {
-        return;
-    }
-    asyncResp->res.addHeader("Allow", "GET,PATCH");
-
-    getDimmData(asyncResp, dimmId);
-}
-
-inline void handleMemoryCollectionGet(
-    App& app, const crow::Request& req,
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    const std::string& systemName)
-{
-    if (!redfish::setUpRedfishRoute(app, req, asyncResp))
-    {
-        return;
-    }
-    if constexpr (BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM)
-    {
-        // Option currently returns no systems.  TBD
-        messages::resourceNotFound(asyncResp->res, "ComputerSystem",
-                                   systemName);
-        return;
-    }
-    if (!system_utils::validateSystemName(asyncResp, systemName))
-    {
-        return;
-    }
-
-    asyncResp->res.jsonValue["@odata.type"] =
-        json_util::odataType("MemoryCollection");
-    asyncResp->res.jsonValue["Name"] = "Memory Module Collection";
-    asyncResp->res.jsonValue["Description"] =
-        "Collection of Memories for this system";
-    asyncResp->res.jsonValue["@odata.id"] = boost::urls::format(
-        "/redfish/v1/Systems/{}/Memory", BMCWEB_REDFISH_SYSTEM_URI_NAME);
-
-    constexpr std::array<std::string_view, 1> interfaces{
-        "xyz.openbmc_project.Inventory.Item.Dimm"};
-    collection_util::getCollectionMembers(
-        asyncResp,
-        boost::urls::format("/redfish/v1/Systems/{}/Memory",
-                            BMCWEB_REDFISH_SYSTEM_URI_NAME),
-        interfaces, "/xyz/openbmc_project/inventory");
-#if BMCWEB_AMI_REP_MACRO
-    asyncResp->res
-        .jsonValue["Oem"]["AMI"]["MRT"]["@odata.id"] = boost::urls::format(
-        "/redfish/v1/Systems/system/Memory/Oem/Ami/MemoryResilienceTechnology");
-#endif
-}
-
-inline void requestRoutesMemory(App& app)
+inline void requestRoutesMemoryCollection(App& app)
 {
     /**
      * Functions triggers appropriate requests on DBus
@@ -1028,21 +788,89 @@ inline void requestRoutesMemory(App& app)
     BMCWEB_ROUTE(app, "/redfish/v1/Systems/<str>/Memory/")
         .privileges(redfish::privileges::getMemoryCollection)
         .methods(boost::beast::http::verb::get)(
-            std::bind_front(handleMemoryCollectionGet, std::ref(app)));
+            [&app](const crow::Request& req,
+                   const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+                   const std::string& systemName) {
+                if (!redfish::setUpRedfishRoute(app, req, asyncResp))
+                {
+                    return;
+                }
+                if constexpr (BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM)
+                {
+                    // Option currently returns no systems.  TBD
+                    messages::resourceNotFound(asyncResp->res, "ComputerSystem",
+                                               systemName);
+                    return;
+                }
+                if (!system_utils::validateSystemName(asyncResp, systemName))
+                {
+                    return;
+                }
 
+                asyncResp->res.jsonValue["@odata.type"] =
+                    json_util::odataType("MemoryCollection");
+                asyncResp->res.jsonValue["Name"] = "Memory Module Collection";
+                asyncResp->res.jsonValue["Description"] =
+                    "Collection of Memories for this system";
+                asyncResp->res.jsonValue["@odata.id"] =
+                    boost::urls::format("/redfish/v1/Systems/{}/Memory",
+                                        BMCWEB_REDFISH_SYSTEM_URI_NAME);
+
+                constexpr std::array<std::string_view, 1> interfaces{
+                    "xyz.openbmc_project.Inventory.Item.Dimm"};
+                collection_util::getCollectionMembers(
+                    asyncResp,
+                    boost::urls::format("/redfish/v1/Systems/{}/Memory",
+                                        BMCWEB_REDFISH_SYSTEM_URI_NAME),
+                    interfaces, "/xyz/openbmc_project/inventory");
+		#if BMCWEB_AMI_REP_MACRO
+		asyncResp->res.jsonValue["Oem"]["AMI"]["MRT"]["@odata.id"] =
+                    boost::urls::format("/redfish/v1/Systems/system/Memory/Oem/Ami/MemoryResilienceTechnology");
+		#endif
+            });
+}
+
+inline void requestRoutesMemory(App& app)
+{
+    /**
+     * Functions triggers appropriate requests on DBus
+     */
     BMCWEB_ROUTE(app, "/redfish/v1/Systems/<str>/Memory/<str>/")
         .privileges(redfish::privileges::getMemory)
         .methods(boost::beast::http::verb::get)(
-            std::bind_front(handleMemoryGet, std::ref(app)));
+            [&app](const crow::Request& req,
+                   const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+                   const std::string& systemName, const std::string& dimmId) {
+                asyncResp->res.clearHeader(boost::beast::http::field::allow);
+                if (!redfish::setUpRedfishRoute(app, req, asyncResp))
+                {
+                    return;
+                }
 
-    BMCWEB_ROUTE(app, "/redfish/v1/Systems/<str>/Memory/<str>/")
-        .privileges(redfish::privileges::patchMemory)
-        .methods(boost::beast::http::verb::patch)(
-            std::bind_front(handleMemoryPatch, std::ref(app)));
+                if constexpr (BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM)
+                {
+                    // Option currently returns no systems.  TBD
+                    messages::resourceNotFound(asyncResp->res, "ComputerSystem",
+                                               systemName);
+                    return;
+                }
+
+                if (!system_utils::validateSystemName(asyncResp, systemName))
+                {
+                    return;
+                }
+                if (!membersResponseGet(asyncResp, dimmId, "MemoryCollection"))
+                {
+                    return;
+                }
+                asyncResp->res.addHeader("Allow", "GET");
+                getDimmData(asyncResp, dimmId);
+            });
 
     BMCWEB_ROUTE(app, "/redfish/v1/Systems/<str>/Memory/<str>/")
         .privileges(redfish::privileges::getMemory)
-        .methods(boost::beast::http::verb::post, boost::beast::http::verb::put,
+        .methods(boost::beast::http::verb::post,
+                 boost::beast::http::verb::patch, boost::beast::http::verb::put,
                  boost::beast::http::verb::delete_)(
             [&app](const crow::Request& /* req */,
                    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,

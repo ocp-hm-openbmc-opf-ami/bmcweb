@@ -2,23 +2,11 @@
 // SPDX-FileCopyrightText: Copyright OpenBMC Authors
 #pragma once
 
-#include "async_resp.hpp"
 #include "baserule.hpp"
-#include "http_request.hpp"
-#include "http_response.hpp"
-#include "logging.hpp"
 #include "privilegeparametertraits.hpp"
 #include "server_sent_event.hpp"
 
-#include <boost/asio/ip/tcp.hpp>
-#include <boost/asio/ssl/stream.hpp>
-#include <boost/beast/http/status.hpp>
-
 #include <functional>
-#include <memory>
-#include <string>
-#include <utility>
-#include <vector>
 
 namespace crow
 {
@@ -30,21 +18,48 @@ class SseSocketRule :
     using self_t = SseSocketRule;
 
   public:
-    explicit SseSocketRule(const std::string& ruleIn);
+    explicit SseSocketRule(const std::string& ruleIn) : BaseRule(ruleIn)
+    {
+        isUpgrade = true;
+        // Clear GET handler
+        methodsBitfield = 0;
+    }
 
-    void validate() override;
+    void validate() override {}
 
     void handle(const Request& /*req*/,
                 const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-                const std::vector<std::string>& /*params*/) override;
+                const std::vector<std::string>& /*params*/) override
+    {
+        BMCWEB_LOG_ERROR(
+            "Handle called on websocket rule.  This should never happen");
+        asyncResp->res.result(
+            boost::beast::http::status::internal_server_error);
+    }
 
     void handleUpgrade(const Request& req,
                        const std::shared_ptr<bmcweb::AsyncResp>& /*asyncResp*/,
-                       boost::asio::ip::tcp::socket&& adaptor) override;
+                       boost::asio::ip::tcp::socket&& adaptor) override
+    {
+        std::shared_ptr<
+            crow::sse_socket::ConnectionImpl<boost::asio::ip::tcp::socket>>
+            myConnection = std::make_shared<
+                crow::sse_socket::ConnectionImpl<boost::asio::ip::tcp::socket>>(
+                req, std::move(adaptor), openHandler, closeHandler);
+        myConnection->start();
+    }
     void handleUpgrade(const Request& req,
                        const std::shared_ptr<bmcweb::AsyncResp>& /*asyncResp*/,
                        boost::asio::ssl::stream<boost::asio::ip::tcp::socket>&&
-                           adaptor) override;
+                           adaptor) override
+    {
+        std::shared_ptr<crow::sse_socket::ConnectionImpl<
+            boost::asio::ssl::stream<boost::asio::ip::tcp::socket>>>
+            myConnection = std::make_shared<crow::sse_socket::ConnectionImpl<
+                boost::asio::ssl::stream<boost::asio::ip::tcp::socket>>>(
+                req, std::move(adaptor), openHandler, closeHandler);
+        myConnection->start();
+    }
 
     template <typename Func>
     self_t& onopen(Func f)
@@ -61,10 +76,12 @@ class SseSocketRule :
     }
 
   private:
-    std::function<void(std::shared_ptr<sse_socket::Connection>&, const Request&,
+    std::function<void(std::shared_ptr<crow::sse_socket::Connection>&,
+                       const crow::Request&,
                        const std::shared_ptr<bmcweb::AsyncResp>&)>
         openHandler;
-    std::function<void(std::shared_ptr<sse_socket::Connection>&)> closeHandler;
+    std::function<void(std::shared_ptr<crow::sse_socket::Connection>&)>
+        closeHandler;
 };
 
 } // namespace crow

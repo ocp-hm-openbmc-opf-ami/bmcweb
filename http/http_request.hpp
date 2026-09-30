@@ -5,21 +5,15 @@
 #include "http_body.hpp"
 #include "sessions.hpp"
 
+#include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/address.hpp>
-#include <boost/beast/http/field.hpp>
-#include <boost/beast/http/fields.hpp>
 #include <boost/beast/http/message.hpp>
-#include <boost/beast/http/verb.hpp>
-#include <boost/beast/websocket/rfc6455.hpp>
-#include <boost/url/parse.hpp>
+#include <boost/beast/websocket.hpp>
 #include <boost/url/url.hpp>
-#include <boost/url/url_view.hpp>
 
-#include <memory>
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <utility>
 
 namespace crow
 {
@@ -32,9 +26,8 @@ struct Request
   private:
     boost::urls::url urlBase;
 
-    Request(const Request& other) = default;
-
   public:
+    boost::asio::io_context* ioService = nullptr;
     boost::asio::ip::address ipAddress;
     boost::asio::ip::address serverIPAddress;
 
@@ -42,7 +35,7 @@ struct Request
     std::unordered_map<std::string, uint8_t>& sessionMap =
         persistent_data::sessionMap;
     std::string userRole;
-    Request(Body&& reqIn, std::error_code& ec) : req(std::move(reqIn))
+    Request(Body reqIn, std::error_code& ec) : req(std::move(reqIn))
     {
         if (!setUrlInfo())
         {
@@ -55,16 +48,12 @@ struct Request
 
     Request() = default;
 
+    Request(const Request& other) = default;
     Request(Request&& other) = default;
 
-    Request& operator=(const Request&) = delete;
+    Request& operator=(const Request&) = default;
     Request& operator=(Request&&) = default;
     ~Request() = default;
-
-    Request copy() const
-    {
-        return {*this};
-    }
 
     void addHeader(std::string_view key, std::string_view value)
     {
@@ -80,6 +69,7 @@ struct Request
     {
         req.clear();
         urlBase.clear();
+        ioService = nullptr;
         ipAddress = boost::asio::ip::address();
         serverIPAddress = boost::asio::ip::address();
         session = nullptr;
@@ -159,7 +149,6 @@ struct Request
 
     bool isUpgrade() const
     {
-        // NOLINTNEXTLINE(misc-include-cleaner)
         return boost::beast::websocket::is_upgrade(req);
     }
 

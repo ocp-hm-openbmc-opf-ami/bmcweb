@@ -14,12 +14,6 @@ enum class CXLSemantic{
     CXLmem,
 };
 
-enum class PassphraseType{
-    Invalid,
-    User,
-    Master,
-};
-
 NLOHMANN_JSON_SERIALIZE_ENUM(CXLSemantic, {
     {CXLSemantic::Invalid, "Invalid"},
     {CXLSemantic::CXLio, "CXLio"},
@@ -27,11 +21,5 @@ NLOHMANN_JSON_SERIALIZE_ENUM(CXLSemantic, {
     {CXLSemantic::CXLmem, "CXLmem"},
 });
 
-NLOHMANN_JSON_SERIALIZE_ENUM(PassphraseType, {
-    {PassphraseType::Invalid, "Invalid"},
-    {PassphraseType::User, "User"},
-    {PassphraseType::Master, "Master"},
-});
-
+}
 // clang-format on
-} // namespace cxl_logical_device

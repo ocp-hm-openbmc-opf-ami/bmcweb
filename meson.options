@@ -25,6 +25,17 @@ option(
                     https://github.com/openbmc/jsnbd/blob/master/README.''',
 )
 
+option(
+    'redfish-use-3-digit-messageid',
+    type: 'feature',
+    value: 'disabled',
+    description: '''Prior to a bug fix, bmcweb exposed error messages with a
+                    MessageId of Base.x.y.z.Message which was incorrect.
+                    Enabling this option causes return codes to return the old
+                    incorrect version for backward compatibility.  Will be
+                    removed Q2-2025'''
+)
+
 # BMCWEB_NBDPROXY
 # if you use this option and are seeing this comment, please comment here:
 # https://github.com/openbmc/bmcweb/issues/188 and put forward your intentions
@@ -145,7 +156,7 @@ option(
 option(
     'redfish-dump-log',
     type: 'feature',
-    value: 'enabled',
+    value: 'disabled',
     description: '''Enable Dump log service transactions through Redfish. Paths
                    are under /redfish/v1/Systems/system/LogServices/Dump
                    and /redfish/v1/Managers/bmc/LogServices/Dump''',
@@ -171,7 +182,7 @@ option(
         enabled.
         This option is currently non-functional, given Redfish requirements for
         MessageId support in Events.
-        Option will be removed beginning of Q2-2026.
+        Option will be removed begining of Q2-2025.
         Should not be enabled on any production systems.
     ''',
 )
@@ -184,20 +195,6 @@ option(
     description: '''Enable host log service transactions based on
                     phosphor-hostlogger through Redfish.  Paths are under
                     /redfish/v1/Systems/system/LogServices/HostLogger''',
-)
-
-# BMCWEB_REDFISH_EVENTLOG_LOCATION
-option(
-    'redfish-eventlog-location',
-    type: 'combo',
-    choices: ['systems', 'managers'],
-    value: 'systems',
-    description: '''Set which Redfish resource enables event log service
-                    transactions through Redfish. By default, this option
-                    is set to systems. In that case paths are under
-                    /redfish/v1/Systems/<redfish-system-uri-name>/LogServices/EventLog
-                    Change to managers, for paths to be under
-                    /redfish/v1/Managers/<redfish-manager-uri-name>/LogServices/EventLog''',
 )
 
 # BMCWEB_REDFISH_PROVISIONING_FEATURE
@@ -245,18 +242,6 @@ option(
                     /redfish/v1/Systems/<redfish-system-uri-name>.
                     Defaults to \'system\' which resolves to
                     /redfish/v1/Systems/system''',
-)
-
-# BMCWEB_REDFISH_FABRIC_URI_NAME
-option(
-    'redfish-fabric-uri-name',
-    type: 'string',
-    value: 'fabric',
-    description: '''The static Redfish Fabric ID representing the host
-                    instance. This option will appear in the Redfish tree at
-                    /redfish/v1/Fabrics/<redfish-fabric-uri-name>.
-                    Defaults to \'fabric\' which resolves to
-                    /redfish/v1/Fabrics/fabric''',
 )
 
 # BMCWEB_LOGGING_LEVEL
@@ -317,9 +302,21 @@ option(
 option(
     'mutual-tls-common-name-parsing-default',
     type: 'combo',
-    choices: ['CommonName', 'Whole', 'UserPrincipalName'],
-    description: '''Default MTLS parse mode to get username from the
-                    client's x509 certificate''',
+    choices: ['CommonName', 'Whole', 'UserPrincipalName', 'Meta'],
+    description: '''
+        Parses the Subject CN in the format used by
+                                Meta Inc (see mutual_tls_meta.cpp for details)
+                    ''',
+)
+
+# BMCWEB_META_TLS_COMMON_NAME_PARSING
+option(
+    'meta-tls-common-name-parsing',
+    type: 'feature',
+    description: '''
+        Allows parsing the Subject CN TLS certificate in the format used by
+                                Meta Inc (see mutual_tls_meta.cpp for details)
+    ''',
 )
 
 # BMCWEB_IBM_MANAGEMENT_CONSOLE
@@ -386,14 +383,6 @@ option(
     description: 'Directory where downloaded software images are placed.',
 )
 
-# BMCWEB_HTTP_ZSTD
-option(
-    'http-zstd',
-    type: 'feature',
-    value: 'enabled',
-    description: 'Allows compression/decompression using zstd',
-)
-
 # BMCWEB_REDFISH_NEW_POWERSUBSYSTEM_THERMALSUBSYSTEM
 option(
     'redfish-new-powersubsystem-thermalsubsystem',
@@ -408,25 +397,10 @@ option(
 option(
     'redfish-allow-deprecated-power-thermal',
     type: 'feature',
-    value: 'disabled',
-    description: '''Enable/disable the old Power / Thermal. This has been
-                    replaced by the new PowerSubsystem, ThermalSubsystem, and
-                    the redfish-new-powersubsystem-thermalsubsystem option.
-                    This option will be removed June 2026.''',
-)
-
-# BMCWEB_REDFISH_ALLOW_ROTATIONAL_FANS
-option(
-    'redfish-allow-rotational-fans',
-    type: 'feature',
     value: 'enabled',
-    description: '''Enable/disable the reporting of fan_tach sensors as
-                    Rotational ReadingType. Redfish 2025.3 clarified the
-                    reporting of fan sensors should always be as a Percent
-                    ReadingType. When disabled fan_tach sensors will be
-                    converted to report in Percent. This option will
-                    default to disabled June 2026. The code to enable this
-                    option will be removed by June 2027.''',
+    description: '''Enable/disable the old Power / Thermal. The default
+                    condition is allowing the old Power / Thermal. This
+                    will be disabled by default June 2024. ''',
 )
 
 # BMCWEB_REDFISH_OEM_MANAGER_FAN_DATA
@@ -447,6 +421,10 @@ option(
     description: '''Enables xyz.openbmc_project.Software.Update D-Bus interface
                     to propagate UpdateService requests to the corresponding
                     updater daemons instead of moving files to /tmp/images dir.
+                    This option is temporary, should not be enabled on any
+                    production systems. The code will be moved to the normal
+                    code update flow and the option will be removed at the end
+                    of Q3 2024.
                 ''',
 )
 
@@ -461,64 +439,15 @@ option(
 )
 
 
+# BMCWEB_HTTPS_PORT
 option(
     'https_port',
     type: 'integer',
-    min: -1,
+    min: 1,
     max: 65535,
     value: 443,
-    description: '''HTTPS default port number.  Set to -1 to disable and rely
-                    only on additional_ports''',
+    description: 'HTTPS Port number.',
 )
-
-
-# Additional ports
-# This series of options below allows setting up non-trivial deployments of
-# bmcweb, binding specific ports, authentication profiles, and device binds to
-# multiple ports.
-# Setting these options incorrectly can have severe security consequences and
-# should be reserved for platform experts familiar with their particular
-# platforms security requirements.
-
-option(
-    'additional-ports',
-    type: 'array',
-    value: [],
-    description: '''Additional ports to listen to.  Allows bmcweb to listen to
-                    multiple ports at a given protocol''',
-)
-
-option(
-    'additional-protocol',
-    type: 'array',
-    value: [],
-    description: '''Allows specifying a specific protocol type for a given
-                    additional-ports index.  Allows setting http, https, or both
-                    to each socket index.  If not provided for a given
-                    additional-ports index, assumes https.''',
-)
-
-option(
-    'additional-bind-to-device',
-    type: 'array',
-    value: [],
-    description: '''Allows specifying an SO_BINDTODEVICE or BindToDevice systemd
-                    directive for each additional socket file.  If not provided
-                    for a given additional-ports index, assumes bind to all
-                    devices''',
-)
-
-option(
-    'additional-auth',
-    type: 'array',
-    value: [],
-    description: '''Allows specifying an authentication profile for each socket
-                    created with additional-ports.  Allows auth or noauth, and
-                    defaults to auth if not provided.  If noauth is provided,
-                    authentication will not be performed for a given socket/port
-                    index.''',
-)
-# end additional ports
 
 # BMCWEB_DNS_RESOLVER
 option(
@@ -557,38 +486,18 @@ option(
     value: 'disabled',
     description: '''This is a temporary option flag for staging the
     ComputerSystemCollection transition to multi-host.  It, as well as the code
-    still beneath it will be removed on 1/1/2026.  Do not enable in a
+    still beneath it will be removed on 3/1/2025.  Do not enable in a
     production environment, or where API stability is required.''',
 )
 
-# BMCWEB_EXPERIMENTAL_BMCWEB_USER
+# BMCWEB_EXPERIMENTAL_HTTP2
 option(
-    'experimental-bmcweb-user',
+    'experimental-http2',
     type: 'feature',
     value: 'disabled',
-    description: '''Enable to run bmcweb as the bmcweb user.  This is
-    experimental.  Expect many things to be broken if you enable this
-    option, and this should not be used for production usage.  This
-    option will be removed Q1 2026.''',
-)
-
-# BMCWEB_HTTP2
-option(
-    'http2',
-    type: 'feature',
-    value: 'disabled',
-    description: 'Enable HTTP/2 protocol support using nghttp2.',
-)
-
-# BMCWEB_WATCHDOG_TIMEOUT
-option(
-    'watchdog-timeout-seconds',
-    type: 'integer',
-    min: 0,
-    max: 600,
-    value: 120,
-    description: '''Specifies the systemd watchdog timeout interval in seconds.
-                    Set to 0 to disable the watchdog.''',
+    description: '''Enable HTTP/2 protocol support using nghttp2.  Do not rely
+                    on this option for any production systems.  It may have
+                    behavior changes or be removed at any time.''',
 )
 
 # Insecure options. Every option that starts with a `insecure` flag should
@@ -666,7 +575,6 @@ option(
                     enable on production systems at this time.  Other query
                     parameters such as only are not controlled by this option.''',
 )
-
 # BMC_VENDOR
 option(
     'vendor-name',

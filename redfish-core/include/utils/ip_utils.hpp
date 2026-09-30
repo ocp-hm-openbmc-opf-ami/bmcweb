@@ -12,7 +12,6 @@
 #include <stdplus/numeric/str.hpp>
 #include <stdplus/str/conv.hpp>
 
-#include <cstdint>
 #include <string>
 
 namespace redfish

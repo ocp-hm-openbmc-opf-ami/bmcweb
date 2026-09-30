@@ -12,6 +12,9 @@ void clearDump(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
 log_entry::OriginatorTypes mapDbusOriginatorTypeToRedfish(
     const std::string& originatorType);
 bool checkSizeLimit(int fd, crow::Response& res);
+std::string timeFormat(std::string timestamp);
+LogParseError fillMessageEntry(const std::string& logEntry, std::string& msgID,
+                               std::string& msg);
 void createDump(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                 const crow::Request& req, const std::string& dumpType);
 } // namespace redfish

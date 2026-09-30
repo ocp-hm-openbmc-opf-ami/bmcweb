@@ -6,11 +6,9 @@
 
 #include <zlib.h>
 
-#include <cstddef>
-#include <cstdint>
-#include <iterator>
+#include <array>
+#include <filesystem>
 #include <string>
-#include <utility>
 #include <vector>
 
 class GzFileReader

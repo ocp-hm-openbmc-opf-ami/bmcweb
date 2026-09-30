@@ -30,13 +30,15 @@ bool processJsonFromRequest(crow::Response& res, const crow::Request& req,
         messages::unrecognizedRequestBody(res);
         return false;
     }
-    if (ret == JsonParseResult::BadJsonData)
+    reqJson = nlohmann::json::parse(req.body(), nullptr, false);
+
+    if (reqJson.is_discarded())
     {
         messages::malformedJSON(res);
         return false;
     }
 
-    return ret == JsonParseResult::Success;
+    return true;
 }
 
 uint64_t getEstimatedJsonSize(const nlohmann::json& root)

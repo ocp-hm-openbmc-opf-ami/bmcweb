@@ -1,5 +1,5 @@
 [Unit]
-Description=bmcweb server
+Description=Start bmcwebd server
 
 Requires=bmcweb.socket
 After=bmcweb.socket
@@ -10,20 +10,10 @@ After=network.target
 [Service]
 Restart=always
 ExecReload=kill -s HUP $MAINPID
-ExecStart=@MESON_INSTALL_PREFIX@/bin/bmcweb daemon
+ExecStart=@MESON_INSTALL_PREFIX@/libexec/bmcwebd
 ExecStop=/bin/bash -c '/usr/bin/test -x /usr/bin/delete-hi-user.sh && /bin/bash /usr/bin/delete-hi-user.sh || true'
 Type=simple
-User=@BMCWEB_USER@
-Group=@BMCWEB_GROUP@
-DynamicUser=@BMCWEB_DYNAMICUSER@
-StateDirectory=@BMCWEB_STATE_DIRECTORY@
-SyslogLevelPrefix=true
-WatchdogSec=@BMCWEB_WATCHDOG_TIMEOUT_SECONDS@s
-TemporaryFileSystem=/tmp/bmcweb:noexec,nodev,nosuid
-WorkingDirectory=@BMCWEB_WORKING_DIRECTORY@
-
-# bmcweb currently uses /tmp as a mechanism to share files.
-PrivateTmp=no
+WorkingDirectory=/home/root
 
 [Install]
 WantedBy=network.target

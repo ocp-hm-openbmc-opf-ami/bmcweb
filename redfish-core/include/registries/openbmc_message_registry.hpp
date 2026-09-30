@@ -17,11 +17,9 @@
 
 // clang-format off
 
-namespace redfish::registries
+namespace redfish::registries::openbmc
 {
-struct Openbmc
-{
-static constexpr Header header = {
+const Header header = {
     "Copyright 2023 OpenBMC. All rights reserved.",
     "#MessageRegistry.v1_4_0.MessageRegistry",
     0,
@@ -33,11 +31,10 @@ static constexpr Header header = {
     "OpenBMC",
     "OpenBMC",
 };
-
-static constexpr const char* url =
+constexpr const char* url =
     "https://raw.githubusercontent.com/openbmc/bmcweb/refs/heads/master/redfish-core/include/registries/openbmc.json";
-
-static constexpr std::array registry =
+    
+constexpr std::array registry =
 {
     MessageEntry{
         "ADDDCCorrectable",
@@ -2960,9 +2957,4 @@ enum class Index
     alert = 225,
     asyncError = 226,
 };
-}; // struct openbmc
-
-[[gnu::constructor]] inline void registerOpenbmc()
-{ registerRegistry<Openbmc>(); }
-
-} // namespace redfish::registries
+} // namespace redfish::registries::openbmc

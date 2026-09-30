@@ -17,11 +17,9 @@
 
 // clang-format off
 
-namespace redfish::registries
+namespace redfish::registries::ethernet_fabric
 {
-struct EthernetFabric
-{
-static constexpr Header header = {
+const Header header = {
     "Copyright 2020-2023 DMTF. All rights reserved.",
     "#MessageRegistry.v1_6_2.MessageRegistry",
     1,
@@ -33,11 +31,10 @@ static constexpr Header header = {
     "EthernetFabric",
     "DMTF",
 };
-
-static constexpr const char* url =
+constexpr const char* url =
     "https://redfish.dmtf.org/registries/EthernetFabric.1.0.1.json";
 
-static constexpr std::array registry =
+constexpr std::array registry =
 {
     MessageEntry{
         "LLDPInterfaceDisabled",
@@ -157,9 +154,4 @@ enum class Index
     mLAGPeerUp = 6,
     routingFailureThresholdExceeded = 7,
 };
-}; // struct ethernet_fabric
-
-[[gnu::constructor]] inline void registerEthernetFabric()
-{ registerRegistry<EthernetFabric>(); }
-
-} // namespace redfish::registries
+} // namespace redfish::registries::ethernet_fabric

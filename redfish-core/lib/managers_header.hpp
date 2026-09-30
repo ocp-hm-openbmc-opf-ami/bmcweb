@@ -4,9 +4,10 @@
 namespace redfish
 {
 inline bool ishandleManagersInstanceGet = false;
-void handleManagerGet(App& app, const crow::Request& req,
-                      const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-                      const std::string& managerId);
+void handleManagersInstanceGet(
+    App& app, const crow::Request& req,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& managerId);
 
 void doBMCGracefulRestart(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp);
 void handleManagerCollectionGet(

@@ -3,48 +3,32 @@
 // SPDX-FileCopyrightText: Copyright 2018 Intel Corporation
 #pragma once
 
-#include "bmcweb_config.h"
-
 #include "app.hpp"
-#include "async_resp.hpp"
+#include "dbus_singleton.hpp"
 #include "dbus_utility.hpp"
 #include "error_messages.hpp"
 #include "generated/enums/processor.hpp"
 #include "generated/enums/resource.hpp"
-#include "http_request.hpp"
-#include "led.hpp"
-#include "logging.hpp"
 #include "query.hpp"
 #include "registries/privilege_registry.hpp"
 #include "system_utils.hpp"
 #include "utils/collection.hpp"
 #include "utils/dbus_utils.hpp"
-#include "utils/hex_utils.hpp"
 #include "utils/json_utils.hpp"
 
-#include <boost/beast/http/field.hpp>
-#include <boost/beast/http/verb.hpp>
+#include <boost/container/flat_map.hpp>
 #include <boost/system/error_code.hpp>
 #include <boost/url/format.hpp>
+#include <sdbusplus/asio/property.hpp>
 #include <sdbusplus/message/native_types.hpp>
 #include <sdbusplus/unpack_properties.hpp>
+#include <sdbusplus/utility/dedup_variant.hpp>
 
-#include <algorithm>
 #include <array>
-#include <cstddef>
-#include <cstdint>
-#include <format>
-#include <functional>
 #include <limits>
-#include <memory>
-#include <optional>
 #include <ranges>
 #include <string>
 #include <string_view>
-#include <tuple>
-#include <utility>
-#include <variant>
-#include <vector>
 
 namespace redfish
 {
@@ -170,8 +154,7 @@ inline void getCpuDataByInterface(
                 if (value != nullptr && *value != 2)
                 {
                     asyncResp->res.jsonValue["ProcessorId"]["EffectiveFamily"] =
-
-                        std::format("{:#04x}", *value);
+                        "0x" + intToHexString(*value, 4);
                 }
             }
             else if (property.first == "EffectiveModel")
@@ -185,7 +168,7 @@ inline void getCpuDataByInterface(
                 if (*value != 0)
                 {
                     asyncResp->res.jsonValue["ProcessorId"]["EffectiveModel"] =
-                        std::format("{:#04x}", *value);
+                        "0x" + intToHexString(*value, 4);
                 }
             }
             else if (property.first == "Id")
@@ -195,7 +178,7 @@ inline void getCpuDataByInterface(
                 {
                     asyncResp->res
                         .jsonValue["ProcessorId"]["IdentificationRegisters"] =
-                        std::format("{:#016x}", *value);
+                        "0x" + intToHexString(*value, 16);
                 }
             }
             else if (property.first == "Microcode")
@@ -209,7 +192,7 @@ inline void getCpuDataByInterface(
                 if (*value != 0)
                 {
                     asyncResp->res.jsonValue["ProcessorId"]["MicrocodeInfo"] =
-                        std::format("{:#08x}", *value);
+                        "0x" + intToHexString(*value, 8);
                 }
             }
             else if (property.first == "Step")
@@ -223,7 +206,7 @@ inline void getCpuDataByInterface(
                 if (*value != std::numeric_limits<uint16_t>::max())
                 {
                     asyncResp->res.jsonValue["ProcessorId"]["Step"] =
-                        std::format("{:#04x}", *value);
+                        "0x" + intToHexString(*value, 4);
                 }
             }
         }
@@ -414,11 +397,6 @@ inline void getCpuAssetData(std::shared_ptr<bmcweb::AsyncResp> asyncResp,
                 {
                     asyncResp->res.jsonValue["ProcessorArchitecture"] = "Power";
                     asyncResp->res.jsonValue["InstructionSet"] = "PowerISA";
-                }
-                else if (manufacturer->find("Ampere") != std::string::npos)
-                {
-                    asyncResp->res.jsonValue["ProcessorArchitecture"] = "ARM";
-                    asyncResp->res.jsonValue["InstructionSet"] = "ARM-A64";
                 }
             }
 
@@ -739,66 +717,20 @@ inline void getCpuUniqueId(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
         });
 }
 
-inline void handleProcessorSubtree(
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    const std::string& processorId,
-    const std::function<
-        void(const std::string& objectPath,
-             const dbus::utility::MapperServiceMap& serviceMap)>& callback,
-    const boost::system::error_code& ec,
-    const dbus::utility::MapperGetSubTreeResponse& subtree)
-{
-    if (ec)
-    {
-        BMCWEB_LOG_ERROR("DBUS response error: {}", ec);
-        messages::internalError(asyncResp->res);
-        return;
-    }
-    for (const auto& [objectPath, serviceMap] : subtree)
-    {
-        // Ignore any objects which don't end with our desired cpu name
-        sdbusplus::message::object_path path(objectPath);
-        if (path.filename() == processorId)
-        {
-            // Filter out objects that don't have the CPU-specific
-            // interfaces to make sure we can return 404 on non-CPUs
-            // (e.g. /redfish/../Processors/dimm0)
-            for (const auto& [serviceName, interfaceList] : serviceMap)
-            {
-                if (std::ranges::find_first_of(interfaceList,
-                                               processorInterfaces) !=
-                    interfaceList.end())
-                {
-                    // Process the first object which matches cpu name and
-                    // required interfaces, and potentially ignore any other
-                    // matching objects. Assume all interfaces we want to
-                    // process must be on the same object path.
-
-                    callback(objectPath, serviceMap);
-                    return;
-                }
-            }
-        }
-    }
-    messages::resourceNotFound(asyncResp->res, "Processor", processorId);
-}
-
 /**
  * Find the D-Bus object representing the requested Processor, and call the
  * handler with the results. If matching object is not found, add 404 error to
  * response and don't call the handler.
  *
- * @param[in,out]   asyncResp       Async HTTP response.
+ * @param[in,out]   resp            Async HTTP response.
  * @param[in]       processorId     Redfish Processor Id.
- * @param[in]       callback        Callback to continue processing request upon
+ * @param[in]       handler         Callback to continue processing request upon
  *                                  successfully finding object.
  */
-inline void getProcessorObject(
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    const std::string& processorId,
-    std::function<void(const std::string& objectPath,
-                       const dbus::utility::MapperServiceMap& serviceMap)>&&
-        callback)
+template <typename Handler>
+inline void getProcessorObject(const std::shared_ptr<bmcweb::AsyncResp>& resp,
+                               const std::string& processorId,
+                               Handler&& handler)
 {
     BMCWEB_LOG_DEBUG("Get available system processor resources.");
 
@@ -815,11 +747,52 @@ inline void getProcessorObject(
         "xyz.openbmc_project.Control.Power.Throttle"};
     dbus::utility::getSubTree(
         "/xyz/openbmc_project/inventory", 0, interfaces,
-        [asyncResp, processorId, callback{std::move(callback)}](
+        [resp, processorId, handler = std::forward<Handler>(handler)](
             const boost::system::error_code& ec,
             const dbus::utility::MapperGetSubTreeResponse& subtree) {
-            handleProcessorSubtree(asyncResp, processorId, callback, ec,
-                                   subtree);
+            if (ec)
+            {
+                BMCWEB_LOG_DEBUG("DBUS response error: {}", ec);
+                messages::internalError(resp->res);
+                return;
+            }
+            for (const auto& [objectPath, serviceMap] : subtree)
+            {
+                // Ignore any objects which don't end with our desired cpu name
+                if (!objectPath.ends_with(processorId))
+                {
+                    continue;
+                }
+
+                bool found = false;
+                // Filter out objects that don't have the CPU-specific
+                // interfaces to make sure we can return 404 on non-CPUs
+                // (e.g. /redfish/../Processors/dimm0)
+                for (const auto& [serviceName, interfaceList] : serviceMap)
+                {
+                    if (std::ranges::find_first_of(interfaceList,
+                                                   processorInterfaces) !=
+                        std::end(interfaceList))
+                    {
+                        found = true;
+                        break;
+                    }
+                }
+
+                if (!found)
+                {
+                    continue;
+                }
+
+                // Process the first object which does match our cpu name and
+                // required interfaces, and potentially ignore any other
+                // matching objects. Assume all interfaces we want to process
+                // must be on the same object path.
+
+                handler(objectPath, serviceMap);
+                return;
+            }
+            messages::resourceNotFound(resp->res, "Processor", processorId);
         });
 }
 
@@ -828,14 +801,6 @@ inline void getProcessorData(
     const std::string& processorId, const std::string& objectPath,
     const dbus::utility::MapperServiceMap& serviceMap)
 {
-    asyncResp->res.addHeader(
-        boost::beast::http::field::link,
-        "</redfish/v1/JsonSchemas/Processor/Processor.json>; rel=describedby");
-    asyncResp->res.jsonValue["@odata.type"] = json_util::odataType("Processor");
-    asyncResp->res.jsonValue["@odata.id"] =
-        boost::urls::format("/redfish/v1/Systems/{}/Processors/{}",
-                            BMCWEB_REDFISH_SYSTEM_URI_NAME, processorId);
-
     for (const auto& [serviceName, interfaceList] : serviceMap)
     {
         for (const auto& interface : interfaceList)
@@ -885,12 +850,113 @@ inline void getProcessorData(
             {
                 getThrottleProperties(asyncResp, serviceName, objectPath);
             }
-            else if (interface == "xyz.openbmc_project.Association.Definitions")
-            {
-                getLocationIndicatorActive(asyncResp, objectPath);
-            }
         }
     }
+}
+
+/**
+ * Request all the properties for the given D-Bus object and fill out the
+ * related entries in the Redfish OperatingConfig response.
+ *
+ * @param[in,out]   asyncResp       Async HTTP response.
+ * @param[in]       service     D-Bus service name to query.
+ * @param[in]       objPath     D-Bus object to query.
+ */
+inline void getOperatingConfigData(
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& service, const std::string& objPath)
+{
+    dbus::utility::getAllProperties(
+        service, objPath,
+        "xyz.openbmc_project.Inventory.Item.Cpu.OperatingConfig",
+        [asyncResp](const boost::system::error_code& ec,
+                    const dbus::utility::DBusPropertiesMap& properties) {
+            if (ec)
+            {
+                BMCWEB_LOG_WARNING("D-Bus error: {}, {}", ec, ec.message());
+                messages::internalError(asyncResp->res);
+                return;
+            }
+
+            const size_t* availableCoreCount = nullptr;
+            const uint32_t* baseSpeed = nullptr;
+            const uint32_t* maxJunctionTemperature = nullptr;
+            const uint32_t* maxSpeed = nullptr;
+            const uint32_t* powerLimit = nullptr;
+            const TurboProfileProperty* turboProfile = nullptr;
+            const BaseSpeedPrioritySettingsProperty* baseSpeedPrioritySettings =
+                nullptr;
+
+            const bool success = sdbusplus::unpackPropertiesNoThrow(
+                dbus_utils::UnpackErrorPrinter(), properties,
+                "AvailableCoreCount", availableCoreCount, "BaseSpeed",
+                baseSpeed, "MaxJunctionTemperature", maxJunctionTemperature,
+                "MaxSpeed", maxSpeed, "PowerLimit", powerLimit, "TurboProfile",
+                turboProfile, "BaseSpeedPrioritySettings",
+                baseSpeedPrioritySettings);
+
+            if (!success)
+            {
+                messages::internalError(asyncResp->res);
+                return;
+            }
+
+            nlohmann::json& json = asyncResp->res.jsonValue;
+
+            if (availableCoreCount != nullptr)
+            {
+                json["TotalAvailableCoreCount"] = *availableCoreCount;
+            }
+
+            if (baseSpeed != nullptr)
+            {
+                json["BaseSpeedMHz"] = *baseSpeed;
+            }
+
+            if (maxJunctionTemperature != nullptr)
+            {
+                json["MaxJunctionTemperatureCelsius"] = *maxJunctionTemperature;
+            }
+
+            if (maxSpeed != nullptr)
+            {
+                json["MaxSpeedMHz"] = *maxSpeed;
+            }
+
+            if (powerLimit != nullptr)
+            {
+                json["TDPWatts"] = *powerLimit;
+            }
+
+            if (turboProfile != nullptr)
+            {
+                nlohmann::json& turboArray = json["TurboProfile"];
+                turboArray = nlohmann::json::array();
+                for (const auto& [turboSpeed, coreCount] : *turboProfile)
+                {
+                    nlohmann::json::object_t turbo;
+                    turbo["ActiveCoreCount"] = coreCount;
+                    turbo["MaxSpeedMHz"] = turboSpeed;
+                    turboArray.emplace_back(std::move(turbo));
+                }
+            }
+
+            if (baseSpeedPrioritySettings != nullptr)
+            {
+                nlohmann::json& baseSpeedArray =
+                    json["BaseSpeedPrioritySettings"];
+                baseSpeedArray = nlohmann::json::array();
+                for (const auto& [baseSpeedMhz, coreList] :
+                     *baseSpeedPrioritySettings)
+                {
+                    nlohmann::json::object_t speed;
+                    speed["CoreCount"] = coreList.size();
+                    speed["CoreIDs"] = coreList;
+                    speed["BaseSpeedMHz"] = baseSpeedMhz;
+                    baseSpeedArray.emplace_back(std::move(speed));
+                }
+            }
+        });
 }
 
 /**
@@ -905,7 +971,7 @@ inline void getProcessorData(
  */
 inline void patchAppliedOperatingConfig(
     const std::shared_ptr<bmcweb::AsyncResp>& resp,
-    const std::string& processorId, const boost::urls::url& appliedConfigUri,
+    const std::string& processorId, const std::string& appliedConfigUri,
     const std::string& cpuObjectPath,
     const dbus::utility::MapperServiceMap& serviceMap)
 {
@@ -929,10 +995,11 @@ inline void patchAppliedOperatingConfig(
     }
 
     // Check that the config URI is a child of the cpu URI being patched.
-    boost::urls::url expectedPrefix = boost::urls::format(
-        "/redfish/v1/Systems/{}/Processors/{}/OperatingConfigs/",
-        BMCWEB_REDFISH_SYSTEM_URI_NAME, processorId);
-    if (!appliedConfigUri.buffer().starts_with(expectedPrefix.buffer()) ||
+    std::string expectedPrefix(std::format("/redfish/v1/Systems/{}/Processors/",
+                                           BMCWEB_REDFISH_SYSTEM_URI_NAME));
+    expectedPrefix += processorId;
+    expectedPrefix += "/OperatingConfigs/";
+    if (!appliedConfigUri.starts_with(expectedPrefix) ||
         expectedPrefix.size() == appliedConfigUri.size())
     {
         messages::propertyValueIncorrect(resp->res, "AppliedOperatingConfig",
@@ -944,8 +1011,7 @@ inline void patchAppliedOperatingConfig(
     // direct child of the CPU object.
     // Strip the expectedPrefix from the config URI to get the "filename", and
     // append to the CPU's path.
-    std::string configBaseName =
-        appliedConfigUri.buffer().substr(expectedPrefix.buffer().size());
+    std::string configBaseName = appliedConfigUri.substr(expectedPrefix.size());
     sdbusplus::message::object_path configPath(cpuObjectPath);
     configPath /= configBaseName;
 
@@ -986,159 +1052,166 @@ inline void handleProcessorCollectionHead(
         "</redfish/v1/JsonSchemas/ProcessorCollection/ProcessorCollection.json>; rel=describedby");
 }
 
-inline void handleProcessorGet(
-    App& app, const crow::Request& req,
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    const std::string& systemName, const std::string& processorId)
+inline void requestRoutesOperatingConfigCollection(App& app)
 {
-    asyncResp->res.clearHeader(boost::beast::http::field::allow);
-    if (!redfish::setUpRedfishRoute(app, req, asyncResp))
-    {
-        return;
-    }
-    if constexpr (BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM)
-    {
-        // Option currently returns no systems.  TBD
-        messages::resourceNotFound(asyncResp->res, "ComputerSystem",
-                                   systemName);
-        return;
-    }
-    if (!system_utils::validateSystemName(asyncResp, systemName))
-    {
-        return;
-    }
-    if (!membersResponseGet(asyncResp, processorId, "ProcessorCollection"))
-    {
-        return;
-    }
-    asyncResp->res.addHeader("Allow", "GET, HEAD, PATCH");
+    BMCWEB_ROUTE(app,
+                 "/redfish/v1/Systems/<str>/Processors/<str>/OperatingConfigs/")
+        .privileges(redfish::privileges::getOperatingConfigCollection)
+        .methods(
+            boost::beast::http::verb::
+                get)([&app](const crow::Request& req,
+                            const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+                            const std::string& systemName,
+                            const std::string& cpuName) {
+            if (!redfish::setUpRedfishRoute(app, req, asyncResp))
+            {
+                return;
+            }
 
-    getProcessorObject(
-        asyncResp, processorId,
-        std::bind_front(getProcessorData, asyncResp, processorId));
+            if constexpr (BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM)
+            {
+                // Option currently returns no systems.  TBD
+                messages::resourceNotFound(asyncResp->res, "ComputerSystem",
+                                           systemName);
+                return;
+            }
+
+            if (!system_utils::validateSystemName(asyncResp, systemName))
+            {
+                return;
+            }
+            asyncResp->res.jsonValue["@odata.type"] =
+                "#OperatingConfigCollection.OperatingConfigCollection";
+            asyncResp->res.jsonValue["@odata.id"] = boost::urls::format(
+                "/redfish/v1/Systems/{}/Processors/{}/OperatingConfigs",
+                BMCWEB_REDFISH_SYSTEM_URI_NAME, cpuName);
+            asyncResp->res.jsonValue["Name"] = "Operating Config Collection";
+
+            // First find the matching CPU object so we know how to
+            // constrain our search for related Config objects.
+            const std::array<std::string_view, 1> interfaces = {
+                "xyz.openbmc_project.Control.Processor.CurrentOperatingConfig"};
+            dbus::utility::getSubTreePaths(
+                "/xyz/openbmc_project/inventory", 0, interfaces,
+                [asyncResp,
+                 cpuName](const boost::system::error_code& ec,
+                          const dbus::utility::MapperGetSubTreePathsResponse&
+                              objects) {
+                    if (ec)
+                    {
+                        BMCWEB_LOG_WARNING("D-Bus error: {}, {}", ec,
+                                           ec.message());
+                        messages::internalError(asyncResp->res);
+                        return;
+                    }
+
+                    for (const std::string& object : objects)
+                    {
+                        if (!object.ends_with(cpuName))
+                        {
+                            continue;
+                        }
+
+                        // Not expected that there will be multiple matching
+                        // CPU objects, but if there are just use the first
+                        // one.
+
+                        // Use the common search routine to construct the
+                        // Collection of all Config objects under this CPU.
+                        constexpr std::array<std::string_view, 1> interface{
+                            "xyz.openbmc_project.Inventory.Item.Cpu.OperatingConfig"};
+                        collection_util::getCollectionMembers(
+                            asyncResp,
+                            boost::urls::format(
+                                "/redfish/v1/Systems/{}/Processors/{}/OperatingConfigs",
+                                BMCWEB_REDFISH_SYSTEM_URI_NAME, cpuName),
+                            interface, object);
+                        return;
+                    }
+                });
+        });
 }
 
-inline void doPatchProcessor(
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    const std::string& processorId,
-    const std::optional<boost::urls::url>& appliedConfigUri,
-    std::optional<bool> locationIndicatorActive, const std::string& objectPath,
-    const dbus::utility::MapperServiceMap& serviceMap)
+inline void requestRoutesOperatingConfig(App& app)
 {
-    if (appliedConfigUri)
-    {
-        patchAppliedOperatingConfig(asyncResp, processorId, *appliedConfigUri,
-                                    objectPath, serviceMap);
-    }
+    BMCWEB_ROUTE(
+        app,
+        "/redfish/v1/Systems/<str>/Processors/<str>/OperatingConfigs/<str>/")
+        .privileges(redfish::privileges::getOperatingConfig)
+        .methods(
+            boost::beast::http::verb::
+                get)([&app](const crow::Request& req,
+                            const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+                            const std::string& systemName,
+                            const std::string& cpuName,
+                            const std::string& configName) {
+            if (!redfish::setUpRedfishRoute(app, req, asyncResp))
+            {
+                return;
+            }
+            if constexpr (BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM)
+            {
+                // Option currently returns no systems.  TBD
+                messages::resourceNotFound(asyncResp->res, "ComputerSystem",
+                                           systemName);
+                return;
+            }
 
-    if (locationIndicatorActive)
-    {
-        // Utility function handles reporting errors
-        setLocationIndicatorActive(asyncResp, objectPath,
-                                   *locationIndicatorActive);
-    }
+            if (!system_utils::validateSystemName(asyncResp, systemName))
+            {
+                return;
+            }
+            // Ask for all objects implementing OperatingConfig so we can search
+            // for one with a matching name
+            constexpr std::array<std::string_view, 1> interfaces = {
+                "xyz.openbmc_project.Inventory.Item.Cpu.OperatingConfig"};
+            dbus::utility::getSubTree(
+                "/xyz/openbmc_project/inventory", 0, interfaces,
+                [asyncResp, cpuName, configName](
+                    const boost::system::error_code& ec,
+                    const dbus::utility::MapperGetSubTreeResponse& subtree) {
+                    if (ec)
+                    {
+                        BMCWEB_LOG_WARNING("D-Bus error: {}, {}", ec,
+                                           ec.message());
+                        messages::internalError(asyncResp->res);
+                        return;
+                    }
+                    const std::string expectedEnding =
+                        cpuName + '/' + configName;
+                    for (const auto& [objectPath, serviceMap] : subtree)
+                    {
+                        // Ignore any configs without matching cpuX/configY
+                        if (!objectPath.ends_with(expectedEnding) ||
+                            serviceMap.empty())
+                        {
+                            continue;
+                        }
+
+                        nlohmann::json& json = asyncResp->res.jsonValue;
+                        json["@odata.type"] =
+                            json_util::odataType("OperatingConfig");
+                        json["@odata.id"] = boost::urls::format(
+                            "/redfish/v1/Systems/{}/Processors/{}/OperatingConfigs/{}",
+                            BMCWEB_REDFISH_SYSTEM_URI_NAME, cpuName,
+                            configName);
+                        json["Name"] = "Processor Profile";
+                        json["Id"] = configName;
+
+                        // Just use the first implementation of the object - not
+                        // expected that there would be multiple matching
+                        // services
+                        getOperatingConfigData(
+                            asyncResp, serviceMap.begin()->first, objectPath);
+                        return;
+                    }
+                    messages::resourceNotFound(asyncResp->res,
+                                               "OperatingConfig", configName);
+                });
+        });
 }
 
-inline void handleProcessorPatch(
-    App& app, const crow::Request& req,
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    const std::string& systemName, const std::string& processorId)
-{
-    asyncResp->res.clearHeader(boost::beast::http::field::allow);
-    if (!redfish::setUpRedfishRoute(app, req, asyncResp))
-    {
-        return;
-    }
-    if constexpr (BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM)
-    {
-        // Option currently returns no systems.  TBD
-        messages::resourceNotFound(asyncResp->res, "ComputerSystem",
-                                   systemName);
-        return;
-    }
-    if (!system_utils::validateSystemName(asyncResp, systemName))
-    {
-        return;
-    }
-    if (!membersResponseGet(asyncResp, processorId, "ProcessorCollection"))
-    {
-        return;
-    }
-
-    std::optional<std::string> appliedConfigStr;
-    std::optional<bool> locationIndicatorActive;
-    if (!json_util::readJsonPatch(
-            req, asyncResp->res,                                  //
-            "AppliedOperatingConfig/@odata.id", appliedConfigStr, //
-            "LocationIndicatorActive", locationIndicatorActive    //
-            ))
-    {
-        return;
-    }
-    std::optional<boost::urls::url> appliedConfigUri;
-    if (appliedConfigStr)
-    {
-        boost::system::result<boost::urls::url> parsed =
-            boost::urls::parse_relative_ref(*appliedConfigStr);
-        if (!parsed)
-        {
-            messages::propertyValueFormatError(
-                asyncResp->res, "AppliedOperatingConfig", *appliedConfigStr);
-            return;
-        }
-        appliedConfigUri = std::move(*parsed);
-    }
-
-    // Check for 404 and find matching D-Bus object, then run
-    // property patch handlers if that all succeeds.
-    getProcessorObject(
-        asyncResp, processorId,
-        std::bind_front(doPatchProcessor, asyncResp, processorId,
-                        appliedConfigUri, locationIndicatorActive));
-}
-
-inline void handleProcessorCollectionGet(
-    App& app, const crow::Request& req,
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    const std::string& systemName)
-{
-    if (!redfish::setUpRedfishRoute(app, req, asyncResp))
-    {
-        return;
-    }
-    if constexpr (BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM)
-    {
-        // Option currently returns no systems.  TBD
-        messages::resourceNotFound(asyncResp->res, "ComputerSystem",
-                                   systemName);
-        return;
-    }
-
-    if (!system_utils::validateSystemName(asyncResp, systemName))
-    {
-        return;
-    }
-
-    asyncResp->res.addHeader(
-        boost::beast::http::field::link,
-        "</redfish/v1/JsonSchemas/ProcessorCollection/ProcessorCollection.json>; rel=describedby");
-
-    asyncResp->res.jsonValue["@odata.type"] =
-        json_util::odataType("ProcessorCollection");
-    asyncResp->res.jsonValue["Name"] = "Processor Collection";
-    asyncResp->res.jsonValue["Description"] = "The Collection of processors";
-
-    asyncResp->res.jsonValue["@odata.id"] = std::format(
-        "/redfish/v1/Systems/{}/Processors", BMCWEB_REDFISH_SYSTEM_URI_NAME);
-
-    collection_util::getCollectionMembers(
-        asyncResp,
-        boost::urls::format("/redfish/v1/Systems/{}/Processors",
-                            BMCWEB_REDFISH_SYSTEM_URI_NAME),
-        processorInterfaces, "/xyz/openbmc_project/inventory");
-}
-
-inline void requestRoutesProcessor(App& app)
+inline void requestRoutesProcessorCollection(App& app)
 {
     /**
      * Functions triggers appropriate requests on DBus
@@ -1150,8 +1223,55 @@ inline void requestRoutesProcessor(App& app)
 
     BMCWEB_ROUTE(app, "/redfish/v1/Systems/<str>/Processors/")
         .privileges(redfish::privileges::getProcessorCollection)
-        .methods(boost::beast::http::verb::get)(
-            std::bind_front(handleProcessorCollectionGet, std::ref(app)));
+        .methods(
+            boost::beast::http::verb::
+                get)([&app](const crow::Request& req,
+                            const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+                            const std::string& systemName) {
+            if (!redfish::setUpRedfishRoute(app, req, asyncResp))
+            {
+                return;
+            }
+            if constexpr (BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM)
+            {
+                // Option currently returns no systems.  TBD
+                messages::resourceNotFound(asyncResp->res, "ComputerSystem",
+                                           systemName);
+                return;
+            }
+
+            if (!system_utils::validateSystemName(asyncResp, systemName))
+            {
+                return;
+            }
+
+            asyncResp->res.addHeader(
+                boost::beast::http::field::link,
+                "</redfish/v1/JsonSchemas/ProcessorCollection/ProcessorCollection.json>; rel=describedby");
+
+            asyncResp->res.jsonValue["@odata.type"] =
+                "#ProcessorCollection.ProcessorCollection";
+            asyncResp->res.jsonValue["Name"] = "Processor Collection";
+            asyncResp->res.jsonValue["Description"] =
+                "The Collection of processors";
+
+            asyncResp->res.jsonValue["@odata.id"] =
+                std::format("/redfish/v1/Systems/{}/Processors",
+                            BMCWEB_REDFISH_SYSTEM_URI_NAME);
+
+            collection_util::getCollectionMembers(
+                asyncResp,
+                boost::urls::format("/redfish/v1/Systems/{}/Processors",
+                                    BMCWEB_REDFISH_SYSTEM_URI_NAME),
+                processorInterfaces, "/xyz/openbmc_project/inventory");
+        });
+}
+
+inline void requestRoutesProcessor(App& app)
+{
+    /**
+     * Functions triggers appropriate requests on DBus
+     */
 
     BMCWEB_ROUTE(app, "/redfish/v1/Systems/<str>/Processors/<str>/")
         .privileges(redfish::privileges::headProcessor)
@@ -1160,13 +1280,95 @@ inline void requestRoutesProcessor(App& app)
 
     BMCWEB_ROUTE(app, "/redfish/v1/Systems/<str>/Processors/<str>/")
         .privileges(redfish::privileges::getProcessor)
-        .methods(boost::beast::http::verb::get)(
-            std::bind_front(handleProcessorGet, std::ref(app)));
+        .methods(
+            boost::beast::http::verb::
+                get)([&app](const crow::Request& req,
+                            const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+                            const std::string& systemName,
+                            const std::string& processorId) {
+            asyncResp->res.clearHeader(boost::beast::http::field::allow);
+            if (!redfish::setUpRedfishRoute(app, req, asyncResp))
+            {
+                return;
+            }
+            if constexpr (BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM)
+            {
+                // Option currently returns no systems.  TBD
+                messages::resourceNotFound(asyncResp->res, "ComputerSystem",
+                                           systemName);
+                return;
+            }
+            if (!system_utils::validateSystemName(asyncResp, systemName))
+            {
+                return;
+            }
+            if (!membersResponseGet(asyncResp, processorId,
+                                    "ProcessorCollection"))
+            {
+                return;
+            }
+            asyncResp->res.addHeader("Allow", "GET, HEAD, PATCH");
+            asyncResp->res.addHeader(
+                boost::beast::http::field::link,
+                "</redfish/v1/JsonSchemas/Processor/Processor.json>; rel=describedby");
+            asyncResp->res.jsonValue["@odata.type"] =
+                json_util::odataType("Processor");
+            asyncResp->res.jsonValue["@odata.id"] = boost::urls::format(
+                "/redfish/v1/Systems/{}/Processors/{}",
+                BMCWEB_REDFISH_SYSTEM_URI_NAME, processorId);
+
+            getProcessorObject(
+                asyncResp, processorId,
+                std::bind_front(getProcessorData, asyncResp, processorId));
+        });
 
     BMCWEB_ROUTE(app, "/redfish/v1/Systems/<str>/Processors/<str>/")
         .privileges(redfish::privileges::patchProcessor)
         .methods(boost::beast::http::verb::patch)(
-            std::bind_front(handleProcessorPatch, std::ref(app)));
+            [&app](const crow::Request& req,
+                   const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+                   const std::string& systemName,
+                   const std::string& processorId) {
+                asyncResp->res.clearHeader(boost::beast::http::field::allow);
+                if (!redfish::setUpRedfishRoute(app, req, asyncResp))
+                {
+                    return;
+                }
+                if constexpr (BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM)
+                {
+                    // Option currently returns no systems.  TBD
+                    messages::resourceNotFound(asyncResp->res, "ComputerSystem",
+                                               systemName);
+                    return;
+                }
+                if (!system_utils::validateSystemName(asyncResp, systemName))
+                {
+                    return;
+                }
+                if (!membersResponseGet(asyncResp, processorId,
+                                        "ProcessorCollection"))
+                {
+                    return;
+                }
+                std::optional<std::string> appliedConfigUri;
+                if (!json_util::readJsonPatch(                               //
+                        req, asyncResp->res,                                 //
+                        "AppliedOperatingConfig/@odata.id", appliedConfigUri //
+                        ))
+                {
+                    return;
+                }
+
+                if (appliedConfigUri)
+                {
+                    // Check for 404 and find matching D-Bus object, then run
+                    // property patch handlers if that all succeeds.
+                    getProcessorObject(
+                        asyncResp, processorId,
+                        std::bind_front(patchAppliedOperatingConfig, asyncResp,
+                                        processorId, *appliedConfigUri));
+                }
+            });
 
     BMCWEB_ROUTE(app, "/redfish/v1/Systems/<str>/Processors/<str>/")
         .privileges(redfish::privileges::patchProcessor)

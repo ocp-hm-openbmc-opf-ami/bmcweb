@@ -2,12 +2,11 @@
 import argparse
 import json
 import os
-import typing as t
 from collections import OrderedDict
 
 import requests
 
-PRAGMA_ONCE: t.Final[str] = """#pragma once
+PRAGMA_ONCE = """#pragma once
 """
 
 WARNING = """/****************************************************************
@@ -21,7 +20,7 @@ WARNING = """/****************************************************************
  * github organization.
  ***************************************************************/"""
 
-COPYRIGHT: t.Final[str] = """// SPDX-License-Identifier: Apache-2.0
+COPYRIGHT = """// SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright OpenBMC Authors
 """
 
@@ -32,39 +31,31 @@ INCLUDES = """
 
 // clang-format off
 
-namespace redfish::registries
-{{
-struct {}
+namespace redfish::registries::{}
 {{
 """
 
-REGISTRY_HEADER: t.Final[str] = f"{COPYRIGHT}{PRAGMA_ONCE}{WARNING}{INCLUDES}"
+REGISTRY_HEADER = f"{COPYRIGHT}{PRAGMA_ONCE}{WARNING}{INCLUDES}"
 
-SCRIPT_DIR: t.Final[str] = os.path.dirname(os.path.realpath(__file__))
+SCRIPT_DIR = os.path.dirname(os.path.realpath(__file__))
 
-INCLUDE_PATH: t.Final[str] = os.path.realpath(
+include_path = os.path.realpath(
     os.path.join(SCRIPT_DIR, "..", "redfish-core", "include", "registries")
 )
 
-PROXIES: t.Final[t.Dict[str, str]] = {
-    "https": os.environ.get("https_proxy", "")
-}
-
-RegistryInfo: t.TypeAlias = t.Tuple[str, t.Dict[str, t.Any], str, str]
+proxies = {"https": os.environ.get("https_proxy", None)}
 
 
-def make_getter(
-    dmtf_name: str, header_name: str, type_name: str
-) -> RegistryInfo:
+def make_getter(dmtf_name, header_name, type_name):
     url = "https://redfish.dmtf.org/registries/{}".format(dmtf_name)
-    dmtf = requests.get(url, proxies=PROXIES)
+    dmtf = requests.get(url, proxies=proxies)
     dmtf.raise_for_status()
     json_file = json.loads(dmtf.text, object_pairs_hook=OrderedDict)
-    path = os.path.join(INCLUDE_PATH, header_name)
+    path = os.path.join(include_path, header_name)
     return (path, json_file, type_name, url)
 
 
-def openbmc_local_getter() -> RegistryInfo:
+def openbmc_local_getter():
     url = "https://raw.githubusercontent.com/openbmc/bmcweb/refs/heads/master/redfish-core/include/registries/openbmc.json"
     with open(
         os.path.join(
@@ -76,14 +67,14 @@ def openbmc_local_getter() -> RegistryInfo:
             "openbmc.json",
         ),
         "rb",
-    ) as json_file_fd:
-        json_file = json.load(json_file_fd)
+    ) as json_file:
+        json_file = json.load(json_file)
 
-    path = os.path.join(INCLUDE_PATH, "openbmc_message_registry.hpp")
+    path = os.path.join(include_path, "openbmc_message_registry.hpp")
     return (path, json_file, "openbmc", url)
 
 
-def update_registries(files: t.List[RegistryInfo]) -> None:
+def update_registries(files):
     # Remove the old files
     for file, json_dict, namespace, url in files:
         try:
@@ -92,14 +83,13 @@ def update_registries(files: t.List[RegistryInfo]) -> None:
             print("{} not found".format(file))
 
         with open(file, "w") as registry:
+
             version_split = json_dict["RegistryVersion"].split(".")
 
-            struct_name = to_pascal_case(namespace)
-            registry.write(REGISTRY_HEADER.format(struct_name))
+            registry.write(REGISTRY_HEADER.format(namespace))
             # Parse the Registry header info
-            description = json_dict.get("Description", "")
             registry.write(
-                "static constexpr Header header = {{\n"
+                "const Header header = {{\n"
                 '    "{json_dict[@Redfish.Copyright]}",\n'
                 '    "{json_dict[@odata.type]}",\n'
                 "    {version_split[0]},\n"
@@ -107,20 +97,18 @@ def update_registries(files: t.List[RegistryInfo]) -> None:
                 "    {version_split[2]},\n"
                 '    "{json_dict[Name]}",\n'
                 '    "{json_dict[Language]}",\n'
-                '    "{description}",\n'
+                '    "{json_dict[Description]}",\n'
                 '    "{json_dict[RegistryPrefix]}",\n'
                 '    "{json_dict[OwningEntity]}",\n'
                 "}};\n"
-                "\n"
-                "static constexpr const char* url =\n"
+                "constexpr const char* url =\n"
                 '    "{url}";\n'
                 "\n"
-                "static constexpr std::array registry =\n"
+                "constexpr std::array registry =\n"
                 "{{\n".format(
                     json_dict=json_dict,
                     url=url,
                     version_split=version_split,
-                    description=description,
                 )
             )
 
@@ -148,48 +136,33 @@ def update_registries(files: t.List[RegistryInfo]) -> None:
                 else:
                     registry.write("},\n")
                 registry.write(
-                    '            "{message[Resolution]}",\n        }}}},\n'.format(
-                        message=message
-                    )
+                    '            "{message[Resolution]}",\n'
+                    "        }}}},\n".format(message=message)
                 )
 
             registry.write("\n};\n\nenum class Index\n{\n")
             for index, (messageId, message) in enumerate(messages_sorted):
                 messageId = messageId[0].lower() + messageId[1:]
                 registry.write("    {} = {},\n".format(messageId, index))
-            registry.write("};\n")
-            registry.write("}}; // struct {}\n".format(namespace))
-            registry.write("\n")
             registry.write(
-                "[[gnu::constructor]] inline void register{}()\n".format(
-                    to_pascal_case(namespace)
+                "}};\n}} // namespace redfish::registries::{}\n".format(
+                    namespace
                 )
             )
-            registry.write(
-                "{{ registerRegistry<{}>(); }}\n".format(
-                    to_pascal_case(namespace)
-                )
-            )
-            registry.write("\n")
-            registry.write("} // namespace redfish::registries\n")
 
 
-def get_privilege_string_from_list(
-    privilege_list: t.List[t.Dict[str, t.Any]],
-) -> str:
+def get_privilege_string_from_list(privilege_list):
     privilege_string = "{{\n"
     for privilege_json in privilege_list:
         privileges = privilege_json["Privilege"]
         privilege_string += "    {"
-        last_privelege = ""
         for privilege in privileges:
-            last_privelege = privilege
             if privilege == "NoAuth":
                 continue
             privilege_string += '"'
             privilege_string += privilege
             privilege_string += '",\n'
-        if last_privelege != "NoAuth":
+        if privilege != "NoAuth":
             privilege_string = privilege_string[:-2]
         privilege_string += "}"
         privilege_string += ",\n"
@@ -198,9 +171,7 @@ def get_privilege_string_from_list(
     return privilege_string
 
 
-def get_variable_name_for_privilege_set(
-    privilege_list: t.List[t.Dict[str, t.Any]],
-) -> str:
+def get_variable_name_for_privilege_set(privilege_list):
     names = []
     for privilege_json in privilege_list:
         privileges = privilege_json["Privilege"]
@@ -208,7 +179,11 @@ def get_variable_name_for_privilege_set(
     return "Or".join(names)
 
 
-PRIVILEGE_HEADER = COPYRIGHT + PRAGMA_ONCE + WARNING + """
+PRIVILEGE_HEADER = (
+    COPYRIGHT
+    + PRAGMA_ONCE
+    + WARNING
+    + """
 #include "privileges.hpp"
 
 #include <array>
@@ -218,63 +193,60 @@ PRIVILEGE_HEADER = COPYRIGHT + PRAGMA_ONCE + WARNING + """
 namespace redfish::privileges
 {
 """
+)
 
 
-def get_response_code(entry_id: str) -> str | None:
+def get_response_code(entry_id, entry):
     codes = {
-        "AccessDenied": "forbidden",
-        "AccountForSessionNoLongerExists": "forbidden",
-        "AccountModified": "ok",
-        "AccountRemoved": "ok",
-        "CouldNotEstablishConnection": "not_found",
-        "Created": "created",
-        "EventSubscriptionLimitExceeded": "service_unavailable",
-        "GeneralError": "internal_server_error",
-        "GenerateSecretKeyRequired": "forbidden",
-        "InsufficientPrivilege": "forbidden",
-        "InsufficientStorage": "insufficient_storage",
         "InternalError": "internal_server_error",
-        "MaximumErrorsExceeded": "internal_server_error",
-        "NoValidSession": "forbidden",
-        "OperationFailed": "bad_gateway",
-        "OperationNotAllowed": "method_not_allowed",
         "OperationTimeout": "internal_server_error",
-        "PasswordChangeRequired": None,
-        "PreconditionFailed": "precondition_failed",
-        "PropertyNotWritable": "forbidden",
-        "PropertyValueExternalConflict": "conflict",
-        "PropertyValueModified": "ok",
         "PropertyValueResourceConflict": "conflict",
-        "ResourceAlreadyExists": "conflict",
-        "ResourceAtUriUnauthorized": "unauthorized",
-        "ResourceCannotBeDeleted": "method_not_allowed",
-        "ResourceCreationConflict": "conflict",
-        "ResourceExhaustion": "service_unavailable",
-        "ResourceInStandby": "service_unavailable",
         "ResourceInUse": "service_unavailable",
-        "ResourceNotFound": "not_found",
-        "RestrictedRole": "forbidden",
+        "ServiceTemporarilyUnavailable": "service_unavailable",
+        "ResourceCannotBeDeleted": "method_not_allowed",
+        "PropertyValueModified": "ok",
+        "InsufficientPrivilege": "forbidden",
+        "AccountForSessionNoLongerExists": "forbidden",
         "ServiceDisabled": "service_unavailable",
         "ServiceInUnknownState": "service_unavailable",
-        "ServiceShuttingDown": "service_unavailable",
-        "ServiceTemporarilyUnavailable": "service_unavailable",
-        "SessionLimitExceeded": "service_unavailable",
+        "EventSubscriptionLimitExceeded": "service_unavailable",
+        "ResourceAtUriUnauthorized": "unauthorized",
         "SessionTerminated": "ok",
         "SubscriptionTerminated": "ok",
+        "PropertyNotWritable": "forbidden",
+        "MaximumErrorsExceeded": "internal_server_error",
+        "GeneralError": "internal_server_error",
+        "PreconditionFailed": "precondition_failed",
+        "OperationFailed": "bad_gateway",
+        "ServiceShuttingDown": "service_unavailable",
+        "AccountRemoved": "ok",
+        "PropertyValueExternalConflict": "conflict",
+        "InsufficientStorage": "insufficient_storage",
+        "OperationNotAllowed": "method_not_allowed",
+        "ResourceNotFound": "not_found",
+        "CouldNotEstablishConnection": "not_found",
+        "AccessDenied": "forbidden",
         "Success": None,
+        "Created": "created",
+        "NoValidSession": "forbidden",
+        "SessionLimitExceeded": "service_unavailable",
+        "ResourceExhaustion": "service_unavailable",
+        "AccountModified": "ok",
+        "PasswordChangeRequired": None,
+        "ResourceInStandby": "service_unavailable",
+        "GenerateSecretKeyRequired": "forbidden",
     }
 
-    return codes.get(entry_id, "bad_request")
+    code = codes.get(entry_id, "NOCODE")
+    if code != "NOCODE":
+        return code
+
+    return "bad_request"
 
 
 def make_error_function(
-    entry_id: str,
-    entry: t.Dict[str, t.Any],
-    is_header: bool,
-    registry_name: str,
-    namespace_name: str,
-) -> str:
-    struct_name = to_pascal_case(namespace_name)
+    entry_id, entry, is_header, registry_name, namespace_name
+):
     arg_nonstring_types = {
         "const boost::urls::url_view_base&": {
             "AccessDenied": [1],
@@ -305,6 +277,12 @@ def make_error_function(
             "QueryParameterValueFormatError": [1],
             "QueryParameterValueTypeError": [1],
         },
+        "uint64_t": {
+            "ArraySizeTooLong": [2],
+            "InvalidIndex": [1],
+            "StringValueTooLong": [2],
+            "TaskProgressChanged": [2],
+        },
     }
 
     out = ""
@@ -313,8 +291,6 @@ def make_error_function(
     for arg_index, arg in enumerate(entry.get("ParamTypes", [])):
         arg_index += 1
         typename = "std::string_view"
-        if arg == "number":
-            typename = "uint64_t"
         for typestring, entries in arg_nonstring_types.items():
             if arg_index in entries.get(entry_id, []):
                 typename = typestring
@@ -323,14 +299,13 @@ def make_error_function(
         args.append(f"{typename} arg{arg_index}")
     function_name = entry_id[0].lower() + entry_id[1:]
     arg = ", ".join(args)
-    out += f"nlohmann::json::object_t {function_name}({arg})"
+    out += f"nlohmann::json {function_name}({arg})"
 
     if is_header:
         out += ";\n\n"
     else:
         out += "\n{\n"
         to_array_type = ""
-        arg_param = "{}"
         if argtypes:
             outargs = []
             for index, typename in enumerate(argtypes):
@@ -354,8 +329,12 @@ def make_error_function(
                 else:
                     outargs.append(f"arg{index}")
             argstring = ", ".join(outargs)
+
+        if argtypes:
             arg_param = f"std::to_array{to_array_type}({{{argstring}}})"
-        out += f"    return getLog(redfish::registries::{struct_name}::Index::{function_name}, {arg_param});"
+        else:
+            arg_param = "{}"
+        out += f"    return getLog(redfish::registries::{namespace_name}::Index::{function_name}, {arg_param});"
         out += "\n}\n\n"
     if registry_name == "Base":
         args.insert(0, "crow::Response& res")
@@ -380,10 +359,10 @@ def make_error_function(
             if entry_id == "ServiceTemporarilyUnavailable":
                 out += "res.addHeader(boost::beast::http::field::retry_after, arg1);"
 
-            res = get_response_code(entry_id)
+            res = get_response_code(entry_id, entry)
             if res:
                 out += f"    res.result(boost::beast::http::status::{res});\n"
-            args_out = ", ".join([f"arg{x + 1}" for x in range(len(argtypes))])
+            args_out = ", ".join([f"arg{x+1}" for x in range(len(argtypes))])
 
             addMessageToJson = {
                 "PropertyDuplicate": 1,
@@ -404,6 +383,7 @@ def make_error_function(
                 "AccountRemoved",
                 "Created",
                 "Success",
+                "PasswordChangeRequired",
             ]
 
             if entry_id in addMessageToJson:
@@ -418,14 +398,10 @@ def make_error_function(
 
 
 def create_error_registry(
-    registry_info: RegistryInfo,
-    registry_name: str,
-    namespace_name: str,
-    filename: str,
-) -> None:
-    file, json_dict, namespace, url = registry_info
+    entry, registry_version, registry_name, namespace_name, filename
+):
+    file, json_dict, namespace, url = entry
     base_filename = filename + "_messages"
-    struct_name = to_pascal_case(namespace_name)
 
     error_messages_hpp = os.path.join(
         SCRIPT_DIR, "..", "redfish-core", "include", f"{base_filename}.hpp"
@@ -438,26 +414,26 @@ def create_error_registry(
     ) as out:
         out.write(PRAGMA_ONCE)
         out.write(WARNING)
-        out.write("""
-// These generated headers are a superset of what is needed.
-// clang sees them as an error, so ignore
-// NOLINTBEGIN(misc-include-cleaner)
+        out.write(
+            """
+
 #include "http_response.hpp"
 
 #include <boost/url/url_view_base.hpp>
 #include <nlohmann/json.hpp>
 
-#include <cstdint>
 #include <source_location>
 #include <string_view>
-// NOLINTEND(misc-include-cleaner)
+
+// IWYU pragma: no_forward_declare crow::Response
 
 namespace redfish
 {
 
 namespace messages
 {
-""")
+"""
+        )
         for entry_id, entry in messages.items():
             message = entry["Message"]
             for index in range(1, 10):
@@ -518,18 +494,19 @@ namespace messages
         headers.append("<array>")
         headers.append("<cstddef>")
         headers.append("<span>")
+
+        if registry_name not in ("ResourceEvent", "HeartbeatEvent"):
+            headers.append("<cstdint>")
+            headers.append("<string>")
         headers.append("<string_view>")
 
         for header in headers:
             out.write(f"#include {header}\n")
 
-        out.write("""
+        out.write(
+            """
 // Clang can't seem to decide whether this header needs to be included or not,
 // and is inconsistent.  Include it for now
-// NOLINTNEXTLINE(misc-include-cleaner)
-#include <cstdint>
-// NOLINTNEXTLINE(misc-include-cleaner)
-#include <string>
 // NOLINTNEXTLINE(misc-include-cleaner)
 #include <utility>
 
@@ -538,30 +515,37 @@ namespace redfish
 
 namespace messages
 {
-""")
-        out.write("""
-static nlohmann::json::object_t getLog(redfish::registries::{struct_name}::Index name,
+"""
+        )
+        out.write(
+            """
+static nlohmann::json getLog(redfish::registries::{namespace_name}::Index name,
                              std::span<const std::string_view> args)
 {{
     size_t index = static_cast<size_t>(name);
-    if (index >= redfish::registries::{struct_name}::registry.size())
+    if (index >= redfish::registries::{namespace_name}::registry.size())
     {{
         return {{}};
     }}
-    return getLogFromRegistry(redfish::registries::{struct_name}::header,
-                              redfish::registries::{struct_name}::registry, index, args);
+    return getLogFromRegistry(redfish::registries::{namespace_name}::header,
+                              redfish::registries::{namespace_name}::registry, index, args);
 }}
 
-""".format(struct_name=struct_name))
+""".format(
+                namespace_name=namespace_name
+            )
+        )
         for entry_id, entry in messages.items():
-            out.write(f"""/**
+            out.write(
+                f"""/**
  * @internal
  * @brief Formats {entry_id} message into JSON
  *
  * See header file for more information
  * @endinternal
  */
-""")
+"""
+            )
             message = entry["Message"]
             out.write(
                 make_error_function(
@@ -574,7 +558,7 @@ static nlohmann::json::object_t getLog(redfish::registries::{struct_name}::Index
     os.system(f"clang-format -i {error_messages_hpp} {error_messages_cpp}")
 
 
-def make_privilege_registry() -> None:
+def make_privilege_registry():
     path, json_file, type_name, url = make_getter(
         "Redfish_1.5.0_PrivilegeRegistry.json",
         "privilege_registry.hpp",
@@ -583,29 +567,15 @@ def make_privilege_registry() -> None:
     with open(path, "w") as registry:
         registry.write(PRIVILEGE_HEADER)
 
-        privilege_dict: t.Dict[str, t.Tuple[t.Any, str | None]] = {}
+        privilege_dict = {}
         for mapping in json_file["Mappings"]:
             # first pass, identify all the unique privilege sets
             for operation, privilege_list in mapping["OperationMap"].items():
                 privilege_dict[
                     get_privilege_string_from_list(privilege_list)
-                ] = (
-                    privilege_list,
-                    None,
-                )
-            if "SubordinateOverrides" in mapping:
-                for subordinateOverride in mapping["SubordinateOverrides"]:
-                    for operation, privilege_list in subordinateOverride[
-                        "OperationMap"
-                    ].items():
-                        privilege_dict[
-                            get_privilege_string_from_list(privilege_list)
-                        ] = (
-                            privilege_list,
-                            None,
-                        )
+                ] = (privilege_list,)
         for index, key in enumerate(privilege_dict):
-            privilege_list, _ = privilege_dict[key]
+            (privilege_list,) = privilege_dict[key]
             name = get_variable_name_for_privilege_set(privilege_list)
             registry.write(
                 "const std::array<Privileges, {length}> "
@@ -630,51 +600,25 @@ def make_privilege_registry() -> None:
                     )
                 )
             registry.write("\n")
-            if "SubordinateOverrides" in mapping:
-                for subordinateOverrides in mapping["SubordinateOverrides"]:
-                    target_list_list = subordinateOverrides["Targets"]
-                    registry.write("// Subordinate override for ")
-                    concateVarName = ""
-                    for target in target_list_list:
-                        registry.write(target + " -> ")
-                        concateVarName += target
-                    registry.write(entity)
-                    registry.write("\n")
-                    for operation, privilege_list in subordinateOverrides[
-                        "OperationMap"
-                    ].items():
-                        privilege_string = get_privilege_string_from_list(
-                            privilege_list
-                        )
-                        operation = operation.lower()
-                        registry.write(
-                            "const static auto& {}{}SubOver{} = privilegeSet{};\n".format(
-                                operation,
-                                entity,
-                                concateVarName,
-                                privilege_dict[privilege_string][1],
-                            )
-                        )
-                    registry.write("\n")
         registry.write(
             "} // namespace redfish::privileges\n// clang-format on\n"
         )
 
 
-def to_pascal_case(text: str) -> str:
+def to_pascal_case(text):
     s = text.replace("_", " ")
-    s1 = s.split()
+    s = s.split()
     if len(text) == 0:
         return text
-    return "".join(i.capitalize() for i in s1[0:])
+    return "".join(i.capitalize() for i in s[0:])
 
 
-def main() -> None:
+def main():
     dmtf_registries = OrderedDict(
         [
             ("base", "1.19.0"),
             ("composition", "1.1.2"),
-            ("environmental", "1.1.0"),
+            ("environmental", "1.0.1"),
             ("ethernet_fabric", "1.0.1"),
             ("fabric", "1.0.2"),
             ("heartbeat_event", "1.0.1"),
@@ -689,7 +633,7 @@ def main() -> None:
             ("storage_device", "1.2.1"),
             ("task_event", "1.0.3"),
             ("telemetry", "1.0.0"),
-            ("update", "1.2.0"),
+            ("update", "1.0.2"),
         ]
     )
 
@@ -705,24 +649,29 @@ def main() -> None:
     args = parser.parse_args()
 
     registries = set(args.registries.split(","))
-    registries_map: t.OrderedDict[str, RegistryInfo] = OrderedDict()
+    files = []
+    registries_map = OrderedDict()
 
     for registry, version in dmtf_registries.items():
         if registry in registries:
             registry_pascal_case = to_pascal_case(registry)
-            registries_map[registry] = make_getter(
-                f"{registry_pascal_case}.{version}.json",
-                f"{registry}_message_registry.hpp",
-                registry,
+            files.append(
+                make_getter(
+                    f"{registry_pascal_case}.{version}.json",
+                    f"{registry}_message_registry.hpp",
+                    registry,
+                )
             )
+            registries_map[registry] = files[-1]
     if "openbmc" in registries:
-        registries_map["openbmc"] = openbmc_local_getter()
+        files.append(openbmc_local_getter())
 
-    update_registries(list(registries_map.values()))
+    update_registries(files)
 
     if "base" in registries_map:
         create_error_registry(
             registries_map["base"],
+            dmtf_registries["base"],
             "Base",
             "base",
             "error",
@@ -730,6 +679,7 @@ def main() -> None:
     if "heartbeat_event" in registries_map:
         create_error_registry(
             registries_map["heartbeat_event"],
+            dmtf_registries["heartbeat_event"],
             "HeartbeatEvent",
             "heartbeat_event",
             "heartbeat",
@@ -737,6 +687,7 @@ def main() -> None:
     if "resource_event" in registries_map:
         create_error_registry(
             registries_map["resource_event"],
+            dmtf_registries["resource_event"],
             "ResourceEvent",
             "resource_event",
             "resource",
@@ -744,16 +695,10 @@ def main() -> None:
     if "task_event" in registries_map:
         create_error_registry(
             registries_map["task_event"],
+            dmtf_registries["task_event"],
             "TaskEvent",
             "task_event",
             "task",
-        )
-    if "update" in registries_map:
-        create_error_registry(
-            registries_map["update"],
-            "Update",
-            "update",
-            "update",
         )
 
     if "privilege" in registries:

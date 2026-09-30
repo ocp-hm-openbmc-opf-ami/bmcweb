@@ -22,19 +22,14 @@ namespace crow::utility
 namespace
 {
 
+using ::crow::utility::getParameterTag;
+
 TEST(Utility, Base64DecodeAuthString)
 {
     std::string authString("dXNlcm40bWU6cGFzc3cwcmQ=");
     std::string result;
     EXPECT_TRUE(base64Decode(authString, result));
     EXPECT_EQ(result, "usern4me:passw0rd");
-}
-
-TEST(Utility, Base64DecodeUrlsafe)
-{
-    std::string result;
-    EXPECT_TRUE(base64Decode<true>("-_abcde", result));
-    EXPECT_EQ(result, "\xfb\xf6\x9b\x71\xd7");
 }
 
 TEST(Utility, Base64DecodeNonAscii)
@@ -105,16 +100,10 @@ TEST(Utility, Base64EncodeDecodeString)
     EXPECT_EQ(data, decoded);
 }
 
-TEST(Utility, CreateBasicAuthHeader)
-{
-    std::string authHeader = createBasicAuthHeader("username", "password");
-    EXPECT_EQ(authHeader, "Basic dXNlcm5hbWU6cGFzc3dvcmQ=");
-}
-
 TEST(Utility, readUrlSegments)
 {
     boost::system::result<boost::urls::url_view> parsed =
-        boost::urls::parse_relative_ref("/redfish/v1/Chassis");
+        boost::urls::parse_relative_ref("/redfish/v1/Chassis#/Fans/0/Reading");
 
     EXPECT_TRUE(readUrlSegments(*parsed, "redfish", "v1", "Chassis"));
 
@@ -168,19 +157,6 @@ TEST(Utility, readUrlSegments)
     EXPECT_TRUE(readUrlSegments(*parsed, "excellent", "path", OrMorePaths()));
     EXPECT_TRUE(readUrlSegments(*parsed, "excellent", OrMorePaths()));
     EXPECT_TRUE(readUrlSegments(*parsed, OrMorePaths()));
-}
-
-TEST(Utility, readUrlSegmentsManager)
-{
-    boost::urls::url_view url(
-        "/redfish/v1/Managers/bmc#/Oem/OpenBmc/Fan/FanZones/Left");
-    std::string managerId;
-    std::string input;
-    EXPECT_TRUE(
-        readUrlSegments(url, "redfish", "v1", "Managers", std::ref(managerId),
-                        "Oem", "OpenBmc", "Fan", "FanZones", std::ref(input)));
-    EXPECT_EQ(managerId, "bmc");
-    EXPECT_EQ(input, "Left");
 }
 
 TEST(Router, ParameterTagging)

@@ -420,13 +420,7 @@ static void dump(std::string& out, const nlohmann::json& val)
     {
         case nlohmann::json::value_t::object:
         {
-            const nlohmann::json::object_t* obj =
-                val.get_ptr<const nlohmann::json::object_t*>();
-            if (obj == nullptr)
-            {
-                return;
-            }
-            if (obj->empty())
+            if (val.empty())
             {
                 out += "{}";
                 return;
@@ -435,33 +429,28 @@ static void dump(std::string& out, const nlohmann::json& val)
             out += "{";
 
             out += "<div class=tab>";
-            for (auto i = obj->begin(); i != obj->end();)
+            for (auto i = val.begin(); i != val.end();)
             {
                 out += "&quot";
-                dumpEscaped(out, i->first);
+                dumpEscaped(out, i.key());
                 out += "&quot: ";
 
                 bool inATag = false;
-                if (i->first == "@odata.id" || i->first == "@odata.context" ||
-                    i->first == "Members@odata.nextLink" || i->first == "Uri")
+                if (i.key() == "@odata.id" || i.key() == "@odata.context" ||
+                    i.key() == "Members@odata.nextLink" || i.key() == "Uri")
                 {
                     inATag = true;
                     out += "<a href=\"";
-                    const std::string* str =
-                        i->second.get_ptr<const std::string*>();
-                    if (str != nullptr)
-                    {
-                        dumpEscaped(out, *str);
-                    }
+                    dumpEscaped(out, i.value());
                     out += "\">";
                 }
-                dump(out, i->second);
+                dump(out, i.value());
                 if (inATag)
                 {
                     out += "</a>";
                 }
                 i++;
-                if (i != obj->end())
+                if (i != val.end())
                 {
                     out += ",";
                 }
@@ -486,13 +475,7 @@ static void dump(std::string& out, const nlohmann::json& val)
             out += "<div class=tab>";
 
             // first n-1 elements
-            const nlohmann::json::array_t* arr =
-                val.get_ptr<const nlohmann::json::array_t*>();
-            if (arr == nullptr)
-            {
-                return;
-            }
-            for (auto i = arr->cbegin(); i != arr->cend() - 1; ++i)
+            for (auto i = val.cbegin(); i != val.cend() - 1; ++i)
             {
                 dump(out, *i);
                 out += ",<br>";

@@ -2,9 +2,10 @@
 // SPDX-FileCopyrightText: Copyright OpenBMC Authors
 #pragma once
 
-#include "http_response.hpp"
+#include "bmcweb_config.h"
 
-#include <boost/beast/http/field.hpp>
+#include "http_request.hpp"
+#include "http_response.hpp"
 
 inline void addSecurityHeaders(crow::Response& res)
 {

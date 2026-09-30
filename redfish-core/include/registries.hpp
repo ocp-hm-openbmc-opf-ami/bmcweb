@@ -12,13 +12,10 @@
 #include <charconv>
 #include <cstddef>
 #include <format>
-#include <functional>
-#include <map>
-#include <optional>
+#include <numeric>
 #include <span>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <utility>
 
 namespace redfish::registries
@@ -46,40 +43,7 @@ struct Message
     std::array<const char*, 6> paramTypes;
     const char* resolution;
 };
-
-struct MessageId
-{
-    std::string registryName;
-    std::string majorVersion;
-    std::string minorVersion;
-    std::string messageKey;
-};
-
 using MessageEntry = std::pair<const char*, const Message>;
-using MessageEntries = std::span<const MessageEntry>;
-
-struct RegistryEntry
-{
-    const Header& header;
-    const char* url;
-    MessageEntries entries;
-};
-using RegistryEntryRef = std::reference_wrapper<RegistryEntry>;
-
-auto allRegistries() -> std::map<std::string, RegistryEntry>&;
-
-auto getRegistryFromPrefix(const std::string& registryName)
-    -> std::optional<RegistryEntryRef>;
-
-auto getRegistryMessagesFromPrefix(const std::string& registryName)
-    -> MessageEntries;
-
-template <typename T>
-void registerRegistry()
-{
-    allRegistries().emplace(T::header.registryPrefix,
-                            RegistryEntry{T::header, T::url, T::registry});
-}
 
 inline std::string fillMessageArgs(
     const std::span<const std::string_view> messageArgs, std::string_view msg)
@@ -130,9 +94,21 @@ inline nlohmann::json::object_t getLogFromRegistry(
     {
         jArgs.push_back(arg);
     }
-    std::string msgId =
-        std::format("{}.{}.{}.{}", header.registryPrefix, header.versionMajor,
-                    header.versionMinor, entry.first);
+
+    std::string msgId;
+    if (BMCWEB_REDFISH_USE_3_DIGIT_MESSAGEID)
+    {
+        msgId = std::format("{}.{}.{}.{}.{}", header.registryPrefix,
+                            header.versionMajor, header.versionMinor,
+                            header.versionPatch, entry.first);
+    }
+    else
+    {
+        msgId =
+            std::format("{}.{}.{}.{}", header.registryPrefix,
+                        header.versionMajor, header.versionMinor, entry.first);
+    }
+
     nlohmann::json::object_t response;
     response["@odata.type"] = json_util::odataType("Message");
     response["MessageId"] = std::move(msgId);
@@ -149,6 +125,5 @@ const Message* getMessageFromRegistry(const std::string& messageKey,
                                       std::span<const MessageEntry> registry);
 
 const Message* formatMessage(std::string messageID);
-std::optional<MessageId> getMessageComponents(std::string_view message);
 
 } // namespace redfish::registries

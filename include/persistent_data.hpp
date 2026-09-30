@@ -3,29 +3,21 @@
 #pragma once
 
 #include "event_service_store.hpp"
-#include "logging.hpp"
+#include "http_request.hpp"
+#include "http_response.hpp"
 #include "ossl_random.hpp"
 #include "sessions.hpp"
-// NOLINTNEXTLINE(misc-include-cleaner)
-#include "parsing.hpp"
-#include "utility.hpp"
 
-#include <boost/beast/core/file_base.hpp>
 #include <boost/beast/core/file_posix.hpp>
 #include <boost/beast/http/fields.hpp>
 #include <boost/uuid/uuid_generators.hpp>
 #include <boost/uuid/uuid_io.hpp>
 #include <nlohmann/json.hpp>
 
-#include <chrono>
-#include <cstddef>
-#include <cstdint>
 #include <filesystem>
-#include <memory>
-#include <optional>
-#include <string>
+#include <fstream>
+#include <random>
 #include <system_error>
-#include <utility>
 
 namespace persistent_data
 {
@@ -35,27 +27,13 @@ class ConfigFile
     uint64_t jsonRevision = 1;
 
   public:
+    // todo(ed) should read this from a fixed location somewhere, not CWD
+    static constexpr const char* filename = "bmcweb_persistent_data.json";
     static constexpr const char* chipIdSysfsNode =
         "/sys/devices/platform"
         "/ahb/ahb:apb/1e6e2000.syscon/1e6e2000.syscon:misc_control/chip_id";
     static constexpr const char* UuidNs = "{b7b0553a-54cc-4162-982d-"
                                           "944847ed76f5}";
-    static std::string getStateFile()
-    {
-        // NOLINTNEXTLINE(concurrency-mt-unsafe)
-        const char* stateDir = std::getenv("STATE_DIRECTORY");
-        if (stateDir == nullptr)
-        {
-            stateDir = ".";
-        }
-        return std::string(stateDir) + "/bmcweb_persistent_data.json";
-    }
-
-    static const std::string& filename()
-    {
-        const static std::string fname = getStateFile();
-        return fname;
-    }
 
     ConfigFile()
     {
@@ -82,37 +60,20 @@ class ConfigFile
     // this application for the moment
     void readData()
     {
-        boost::beast::file_posix persistentFile;
-        boost::system::error_code ec;
-        const std::string& file = filename();
-        persistentFile.open(file.c_str(), boost::beast::file_mode::read, ec);
+        std::ifstream persistentFile(filename);
         uint64_t fileRevision = 0;
-        if (!ec)
+        if (persistentFile.is_open())
         {
-            uint64_t size = persistentFile.size(ec);
-            if (ec)
-            {
-                BMCWEB_LOG_CRITICAL("Can't get filesize of {}", file);
-                return;
-            }
-            std::string str;
-            str.resize(static_cast<size_t>(size), '\0');
-            persistentFile.read(str.data(), str.size(), ec);
-            if (ec)
-            {
-                BMCWEB_LOG_CRITICAL("Failed to read file {}", file);
-                return;
-            }
             // call with exceptions disabled
-            std::optional<nlohmann::json> data = parseStringAsJson(str);
-            if (!data)
+            auto data = nlohmann::json::parse(persistentFile, nullptr, false);
+            if (data.is_discarded())
             {
                 BMCWEB_LOG_ERROR("Error parsing persistent data in json file.");
             }
             else
             {
                 const nlohmann::json::object_t* obj =
-                    data->get_ptr<nlohmann::json::object_t*>();
+                    data.get_ptr<nlohmann::json::object_t*>();
                 if (obj == nullptr)
                 {
                     return;
@@ -143,65 +104,24 @@ class ConfigFile
                             systemUuid = *jSystemUuid;
                         }
                     }
-                    else if (item.first == "service_identification")
-                    {
-                        const std::string* jServiceIdentification =
-                            item.second.get_ptr<const std::string*>();
-                        if (jServiceIdentification != nullptr)
-                        {
-                            serviceIdentification = *jServiceIdentification;
-                        }
-                    }
                     else if (item.first == "auth_config")
                     {
-                        const nlohmann::json::object_t* jObj =
-                            item.second
-                                .get_ptr<const nlohmann::json::object_t*>();
-                        if (jObj == nullptr)
-                        {
-                            continue;
-                        }
                         SessionStore::getInstance()
                             .getAuthMethodsConfig()
-                            .fromJson(*jObj);
+                            .fromJson(item.second);
                     }
                     else if (item.first == "sessions")
                     {
-                        // COMPANY POLICY: Sessions are invalidated on BMCWeb
-                        // restart. This improves security by ensuring fresh
-                        // session state and prevents potential session
-                        // compromise on service restart.
-                        //
-                        // If session persistence is required in the future, use
-                        // the type-safe pattern shown below:
-                        //   const auto* arr =
-                        //     item.second.get_ptr<const
-                        //     nlohmann::json::array_t*>();
-                        //   if (arr == nullptr) { continue; }
-                        //   for (const auto& elem : *arr) { /* restore */ }
-                        //
+                        // Sessions should be invalidated when the service
+                        // restarts
                         BMCWEB_LOG_INFO(
                             "Skipping session restoration on bmcweb restart");
                         // Commented out session restoration code:
                         /*
-                        const nlohmann::json::array_t* arr =
-                            item.second
-                                .get_ptr<const nlohmann::json::array_t*>();
-                        if (arr == nullptr)
+                        for (const auto& elem : item.second)
                         {
-                            BMCWEB_LOG_ERROR("Sessions wasn't an array");
-                            continue;
-                        }
-                        for (const auto& elem : *arr)
-                        {
-                            const nlohmann::json::object_t* jObj =
-                                elem.get_ptr<const nlohmann::json::object_t*>();
-                            if (jObj == nullptr)
-                            {
-                                continue;
-                            }
                             std::shared_ptr<UserSession> newSession =
-                                UserSession::fromJson(*jObj);
+                                UserSession::fromJson(elem);
 
                             if (newSession == nullptr)
                             {
@@ -253,30 +173,15 @@ class ConfigFile
                     }
                     else if (item.first == "subscriptions")
                     {
-                        const nlohmann::json::array_t* subarr =
-                            item.second
-                                .get_ptr<const nlohmann::json::array_t*>();
-                        if (subarr == nullptr)
+                        for (const auto& elem : item.second)
                         {
-                            BMCWEB_LOG_ERROR("Problem reading Subscriptions");
-                            continue;
-                        }
-                        for (const auto& elem : *subarr)
-                        {
-                            const nlohmann::json::object_t* subobj =
-                                elem.get_ptr<const nlohmann::json::object_t*>();
-                            if (subobj == nullptr)
-                            {
-                                continue;
-                            }
-
                             std::optional<UserSubscription> newSub =
-                                UserSubscription::fromJson(*subobj);
+                                UserSubscription::fromJson(elem);
 
                             if (!newSub)
                             {
-                                BMCWEB_LOG_ERROR(
-                                    "Problem reading subscription from persistent store");
+                                BMCWEB_LOG_ERROR("Problem reading subscription "
+                                                 "from persistent store");
                                 continue;
                             }
 
@@ -345,8 +250,7 @@ class ConfigFile
 
     void writeData()
     {
-        const std::string& fname = filename();
-        std::filesystem::path path(fname);
+        std::filesystem::path path(filename);
         path = path.parent_path();
         if (!path.empty())
         {
@@ -361,7 +265,7 @@ class ConfigFile
         }
         boost::beast::file_posix persistentFile;
         boost::system::error_code ec;
-        persistentFile.open(fname.c_str(), boost::beast::file_mode::write, ec);
+        persistentFile.open(filename, boost::beast::file_mode::write, ec);
         if (ec)
         {
             BMCWEB_LOG_CRITICAL("Unable to store persistent data to file {}",
@@ -374,7 +278,7 @@ class ConfigFile
             std::filesystem::perms::owner_read |
             std::filesystem::perms::owner_write |
             std::filesystem::perms::group_read;
-        std::filesystem::permissions(fname, permission, ec);
+        std::filesystem::permissions(filename, permission, ec);
         if (ec)
         {
             BMCWEB_LOG_CRITICAL("Failed to set filesystem permissions {}",
@@ -394,7 +298,7 @@ class ConfigFile
         authConfig["BasicAuth"] = c.basic;
         authConfig["TLS"] = c.tls;
         authConfig["TLSStrict"] = c.tlsStrict;
-        authConfig["MTLSCommonNameParseMode"] =
+        authConfig["TLSCommonNameParseMode"] =
             static_cast<int>(c.mTLSCommonNameParsingMode);
 
         nlohmann::json& eventserviceConfig = data["eventservice_config"];
@@ -405,7 +309,6 @@ class ConfigFile
             eventServiceConfig.retryTimeoutInterval;
 
         data["system_uuid"] = systemUuid;
-        data["service_identification"] = serviceIdentification;
         data["revision"] = jsonRevision;
         data["timeout"] = SessionStore::getInstance().getTimeoutInSeconds();
 
@@ -493,7 +396,6 @@ class ConfigFile
     }
 
     std::string systemUuid;
-    std::string serviceIdentification;
 };
 
 inline ConfigFile& getConfig()

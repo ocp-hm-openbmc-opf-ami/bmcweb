@@ -17,11 +17,9 @@
 
 // clang-format off
 
-namespace redfish::registries
+namespace redfish::registries::composition
 {
-struct Composition
-{
-static constexpr Header header = {
+const Header header = {
     "Copyright 2019-2023 DMTF. All rights reserved.",
     "#MessageRegistry.v1_6_2.MessageRegistry",
     1,
@@ -33,11 +31,10 @@ static constexpr Header header = {
     "Composition",
     "DMTF",
 };
-
-static constexpr const char* url =
+constexpr const char* url =
     "https://redfish.dmtf.org/registries/Composition.1.1.2.json";
 
-static constexpr std::array registry =
+constexpr std::array registry =
 {
     MessageEntry{
         "ConstrainedResourceAlreadyReserved",
@@ -212,9 +209,4 @@ enum class Index
     specifiedResourceAlreadyReserved = 11,
     unableToProcessStanzaRequest = 12,
 };
-}; // struct composition
-
-[[gnu::constructor]] inline void registerComposition()
-{ registerRegistry<Composition>(); }
-
-} // namespace redfish::registries
+} // namespace redfish::registries::composition

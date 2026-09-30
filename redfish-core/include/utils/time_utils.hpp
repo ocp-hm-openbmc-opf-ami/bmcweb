@@ -3,15 +3,13 @@
 #pragma once
 
 #include "http_response.hpp"
+#include "logging.hpp"
 
 #include <chrono>
-#include <cstdint>
-#include <ctime>
+#include <cstddef>
 #include <optional>
-#include <ratio>
 #include <string>
 #include <string_view>
-#include <utility>
 
 namespace redfish
 {

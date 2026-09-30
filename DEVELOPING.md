@@ -72,7 +72,7 @@ to be taken to ensure startup times are low. In general this means:
 
 - At this point in time, the webserver sets a number of security flags in
   compile time options to prevent misuse. The specific flags and what
-  optimization levels they are enabled at are documented in the meson.build
+  optimization levels they are enabled at are documented in the CMakeLists.txt
   file.
 - Exceptions are currently enabled for webserver builds, but their use is
   discouraged. Long term, the intent is to disable exceptions, so any use of
@@ -131,22 +131,21 @@ available to the webui.
 
 bmcweb's Redfish implementation, including Redfish OEM Resources, shall conform
 to the Redfish specification. Please keep bmcweb's
-[Redfish support document](https://github.com/openbmc/bmcweb/blob/master/docs/Redfish.md)
+[Redfish support document](https://github.com/openbmc/bmcweb/blob/master/Redfish.md)
 updated. OEM schemas should conform and be developed in line with the rules in
-[OEM SCHEMAS](https://github.com/openbmc/bmcweb/blob/master/docs/OEM_SCHEMAS.md).
+[OEM SCHEMAS](https://github.com/openbmc/bmcweb/blob/master/OEM_SCHEMAS.md).
 
 ### Common errors
 
 A number of examples of common errors are captured in the common errors doc. It
 is recommended that developers read and understand all of them before starting
 any openbmc development.
-[Common Errors](https://github.com/openbmc/bmcweb/blob/master/docs/COMMON_ERRORS.md).
+[Common Errors](https://github.com/openbmc/bmcweb/blob/master/COMMON_ERRORS.md).
 
 ### Commit messages
 
-Project
-[commit message formatting](https://github.com/openbmc/docs/blob/master/CONTRIBUTING.md#formatting-commit-messages)
-should be obeyed.
+Project commit message formatting should be obeyed
+[link](https://github.com/openbmc/docs/blob/master/CONTRIBUTING.md#formatting-commit-messages)
 
 Commit messages should answer the following questions:
 

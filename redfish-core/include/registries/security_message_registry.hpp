@@ -17,11 +17,9 @@
 
 // clang-format off
 
-namespace redfish::registries
+namespace redfish::registries::security
 {
-struct Security
-{
-static constexpr Header header = {
+const Header header = {
     "Copyright 2023 OpenBMC. All rights reserved.",
     "#MessageRegistry.v1_4_0.MessageRegistry",
     1,
@@ -33,8 +31,7 @@ static constexpr Header header = {
     "Security",
     "Security",
 };
-static constexpr const char* url = nullptr;
-static constexpr std::array registry =
+constexpr std::array registry =
 {
 		MessageEntry{
         "Alert",
@@ -231,9 +228,4 @@ enum class Index
 	insufficientPrivilegeForProperty = 13,
 	fWUpdateInProgress = 14
 };
-}; // struct Security
-
-[[gnu::constructor]] inline void registerSecurity()
-{ registerRegistry<Security>(); }
-
-} // namespace redfish::registries
+} // namespace redfish::registries::openbmc

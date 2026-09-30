@@ -17,11 +17,9 @@
 
 // clang-format off
 
-namespace redfish::registries
+namespace redfish::registries::fabric
 {
-struct Fabric
-{
-static constexpr Header header = {
+const Header header = {
     "Copyright 2014-2023 DMTF. All rights reserved.",
     "#MessageRegistry.v1_6_2.MessageRegistry",
     1,
@@ -33,11 +31,10 @@ static constexpr Header header = {
     "Fabric",
     "DMTF",
 };
-
-static constexpr const char* url =
+constexpr const char* url =
     "https://redfish.dmtf.org/registries/Fabric.1.0.2.json";
 
-static constexpr std::array registry =
+constexpr std::array registry =
 {
     MessageEntry{
         "AddressPoolCreated",
@@ -637,9 +634,4 @@ enum class Index
     zoneModified = 40,
     zoneRemoved = 41,
 };
-}; // struct fabric
-
-[[gnu::constructor]] inline void registerFabric()
-{ registerRegistry<Fabric>(); }
-
-} // namespace redfish::registries
+} // namespace redfish::registries::fabric

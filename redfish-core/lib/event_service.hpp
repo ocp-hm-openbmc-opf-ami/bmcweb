@@ -4,50 +4,33 @@
 #pragma once
 #include "account_service.hpp"
 #include "app.hpp"
-#include "async_resp.hpp"
-#include "dbus_utility.hpp"
-#include "error_messages.hpp"
 #include "event_service_manager.hpp"
-#include "event_service_store.hpp"
-#include "generated/enums/event_destination.hpp"
+#include "generated/enums/event_service.hpp"
 #include "http/utility.hpp"
-#include "http_request.hpp"
-#include "io_context_singleton.hpp"
 #include "logging.hpp"
 #include "multipart_parser.hpp"
 #include "query.hpp"
 #include "registries.hpp"
 #include "registries/privilege_registry.hpp"
+#include "registries_selector.hpp"
 #include "snmp_trap_event_clients.hpp"
-#include "subscription.hpp"
 #include "utils/json_utils.hpp"
 
-#include <asm-generic/errno.h>
 #include <stdlib.h>
 
-#include <boost/beast/http/status.hpp>
-#include <boost/beast/http/verb.hpp>
+#include <boost/beast/http/fields.hpp>
 #include <boost/system/error_code.hpp>
-#include <boost/system/result.hpp>
-#include <boost/url/format.hpp>
 #include <boost/url/parse.hpp>
-#include <boost/url/url.hpp>
-#include <sdbusplus/message/native_types.hpp>
 #include <sdbusplus/unpack_properties.hpp>
 #include <utils/dbus_utils.hpp>
 
-#include <algorithm>
-#include <array>
-#include <cerrno>
 #include <charconv>
-#include <cstddef>
-#include <cstdint>
 #include <map>
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <string>
-#include <utility>
 #include <vector>
 
 namespace redfish
@@ -782,18 +765,17 @@ bool validateMsgId(std::string_view messageId)
         msgSuffix = fields[4];
     }
 
-    // Lookup header using dynamic registry
-    auto registryEntry =
-        redfish::registries::getRegistryFromPrefix(std::string(msgPrefix));
-    if (!registryEntry)
+    // Lookup header - convert string_view to string only when needed
+    const auto* header =
+        redfish::registries::resolveHeader(std::string(msgPrefix));
+    if (!header)
     {
         return false;
     }
-    const redfish::registries::Header& hdr = registryEntry->get().header;
 
     // Compare version strings
-    std::string majorVersion = std::to_string(hdr.versionMajor);
-    std::string minorVersion = std::to_string(hdr.versionMinor);
+    std::string majorVersion = std::to_string(header->versionMajor);
+    std::string minorVersion = std::to_string(header->versionMinor);
 
     if (majorVersion != majorStr || minorVersion != minorStr)
     {
@@ -803,7 +785,7 @@ bool validateMsgId(std::string_view messageId)
     // For 5-part format, also validate patch version
     if (fieldCount == 5)
     {
-        std::string patchVersion = std::to_string(hdr.versionPatch);
+        std::string patchVersion = std::to_string(header->versionPatch);
         if (patchVersion != patchStr)
         {
             return false;
@@ -811,8 +793,8 @@ bool validateMsgId(std::string_view messageId)
     }
 
     // Get registry once and check for message existence
-    const auto registry = redfish::registries::getRegistryMessagesFromPrefix(
-        std::string(msgPrefix));
+    const auto registry =
+        redfish::registries::getRegistryFromPrefix(std::string(msgPrefix));
 
     return std::any_of(
         registry.begin(), registry.end(),
@@ -1391,7 +1373,7 @@ inline void requestRoutesEventService(App& app)
                 anySuccess = false;
                 anyFailure = false;
                 std::optional<bool> serviceEnabled;
-                std::optional<uint32_t> retryAttempts;
+                std::optional<uint32_t> retryAttemps;
                 std::optional<uint32_t> retryInterval;
                 SmtpPatchParams primarySmtpConfig;
                 SmtpPatchParams secondarySmtpConfig;
@@ -1399,7 +1381,7 @@ inline void requestRoutesEventService(App& app)
                 if (!json_util::readJsonPatch(                         //
                         req, asyncResp->res,                           //
                         "ServiceEnabled", serviceEnabled,              //
-                        "DeliveryRetryAttempts", retryAttempts,        //
+                        "DeliveryRetryAttempts", retryAttemps,         //
                         "DeliveryRetryIntervalSeconds", retryInterval, //
                         "Oem/Ami/SMTP/PrimaryConfiguration/Authentication",
                         primarySmtpConfig.authentication,              //
@@ -1458,19 +1440,19 @@ inline void requestRoutesEventService(App& app)
                     eventServiceConfig.enabled = *serviceEnabled;
                 }
 
-                if (retryAttempts)
+                if (retryAttemps)
                 {
                     // Supported range [1-3]
-                    if ((*retryAttempts < 1) || (*retryAttempts > 3))
+                    if ((*retryAttemps < 1) || (*retryAttemps > 3))
                     {
                         anyFailure = true;
                         messages::queryParameterOutOfRange(
-                            asyncResp->res, std::to_string(*retryAttempts),
+                            asyncResp->res, std::to_string(*retryAttemps),
                             "DeliveryRetryAttempts", "[1-3]");
                     }
                     else
                     {
-                        eventServiceConfig.retryAttempts = *retryAttempts;
+                        eventServiceConfig.retryAttempts = *retryAttemps;
                     }
                 }
 
@@ -1580,14 +1562,21 @@ inline void handleSubmitTestEventActionGet(
     asyncResp->res.jsonValue["Parameters"] = std::move(parameters);
 }
 
-inline const registries::Header* getRegistryHeader(const std::string& registry)
+inline const registries::Header* getRegistryHeader(std::string registry)
 {
-    auto entry = registries::getRegistryFromPrefix(registry);
-    if (entry)
+    if (registry == "Base")
     {
-        return &entry->get().header;
+        return &registries::base::header;
     }
-    return nullptr;
+    if (registry == "OpenBMC")
+    {
+        return &registries::openbmc::header;
+    }
+    if (registry == "TaskEvent")
+    {
+        return &registries::task_event::header;
+    }
+    return &registries::openbmc::header;
 }
 
 inline void requestRoutesSubmitTestEvent(App& app)
@@ -1602,7 +1591,6 @@ inline void requestRoutesSubmitTestEvent(App& app)
                 {
                     return;
                 }
-
                 TestEvent testEvent;
                 // clang-format off
                 
@@ -2076,7 +2064,7 @@ void handleEventServiceSubscriptionPostMember(
 
     std::shared_ptr<Subscription> subValue = std::make_shared<Subscription>(
         std::make_shared<persistent_data::UserSubscription>(), *url,
-        getIoContext());
+        app.ioContext());
 
     subValue->userSub->destinationUrl = *url;
     subValue->userSub->owner = req.session->username;
@@ -2259,8 +2247,8 @@ void handleEventServiceSubscriptionPostMember(
             // Check for Message ID in each of the selected Registry
             for (const std::string& it : registryPrefix)
             {
-                const redfish::registries::MessageEntries registry =
-                    redfish::registries::getRegistryMessagesFromPrefix(it);
+                const std::span<const redfish::registries::MessageEntry>
+                    registry = redfish::registries::getRegistryFromPrefix(it);
 
                 if (std::ranges::any_of(
                         registry, [&id](const redfish::registries::MessageEntry&

@@ -104,26 +104,6 @@ enum class ConfigLockOptions{
     CommandUnsupported,
 };
 
-enum class NMVeMinimumRequiredResetType{
-    Invalid,
-    NoReset,
-    ControllerLevel,
-    LimitedControllerLevel,
-    NVMSubsystemReset,
-    PowerCycle,
-};
-
-enum class NMVeUnfreezeAuthMode{
-    Invalid,
-    ProgrammedKey,
-    PhysicalId,
-};
-
-enum class NMVePersonalityKeyAlgorithm{
-    Invalid,
-    HMAC_SHA384,
-};
-
 NLOHMANN_JSON_SERIALIZE_ENUM(MediaType, {
     {MediaType::Invalid, "Invalid"},
     {MediaType::HDD, "HDD"},
@@ -201,45 +181,5 @@ NLOHMANN_JSON_SERIALIZE_ENUM(FormFactor, {
     {FormFactor::OEM, "OEM"},
 });
 
-NLOHMANN_JSON_SERIALIZE_ENUM(ConfigurationLock, {
-    {ConfigurationLock::Invalid, "Invalid"},
-    {ConfigurationLock::Enabled, "Enabled"},
-    {ConfigurationLock::Disabled, "Disabled"},
-    {ConfigurationLock::Partial, "Partial"},
-});
-
-NLOHMANN_JSON_SERIALIZE_ENUM(TargetConfigurationLockLevel, {
-    {TargetConfigurationLockLevel::Invalid, "Invalid"},
-    {TargetConfigurationLockLevel::Baseline, "Baseline"},
-});
-
-NLOHMANN_JSON_SERIALIZE_ENUM(ConfigLockOptions, {
-    {ConfigLockOptions::Invalid, "Invalid"},
-    {ConfigLockOptions::Unlocked, "Unlocked"},
-    {ConfigLockOptions::Locked, "Locked"},
-    {ConfigLockOptions::LockdownUnsupported, "LockdownUnsupported"},
-    {ConfigLockOptions::CommandUnsupported, "CommandUnsupported"},
-});
-
-NLOHMANN_JSON_SERIALIZE_ENUM(NMVeMinimumRequiredResetType, {
-    {NMVeMinimumRequiredResetType::Invalid, "Invalid"},
-    {NMVeMinimumRequiredResetType::NoReset, "NoReset"},
-    {NMVeMinimumRequiredResetType::ControllerLevel, "ControllerLevel"},
-    {NMVeMinimumRequiredResetType::LimitedControllerLevel, "LimitedControllerLevel"},
-    {NMVeMinimumRequiredResetType::NVMSubsystemReset, "NVMSubsystemReset"},
-    {NMVeMinimumRequiredResetType::PowerCycle, "PowerCycle"},
-});
-
-NLOHMANN_JSON_SERIALIZE_ENUM(NMVeUnfreezeAuthMode, {
-    {NMVeUnfreezeAuthMode::Invalid, "Invalid"},
-    {NMVeUnfreezeAuthMode::ProgrammedKey, "ProgrammedKey"},
-    {NMVeUnfreezeAuthMode::PhysicalId, "PhysicalId"},
-});
-
-NLOHMANN_JSON_SERIALIZE_ENUM(NMVePersonalityKeyAlgorithm, {
-    {NMVePersonalityKeyAlgorithm::Invalid, "Invalid"},
-    {NMVePersonalityKeyAlgorithm::HMAC_SHA384, "HMAC_SHA384"},
-});
-
+}
 // clang-format on
-} // namespace drive

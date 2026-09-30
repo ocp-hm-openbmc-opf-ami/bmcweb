@@ -457,9 +457,7 @@ class KafkaManager : public std::enable_shared_from_this<KafkaManager>
             BMCWEB_LOG_DEBUG("Kafka config file not exist");
             return;
         }
-        std::string cfgContent((std::istreambuf_iterator<char>(cfgFile)),
-                               std::istreambuf_iterator<char>());
-        auto jsonData = nlohmann::json::parse(cfgContent, nullptr, false);
+        auto jsonData = nlohmann::json::parse(cfgFile, nullptr, false);
         if (jsonData.is_discarded())
         {
             BMCWEB_LOG_ERROR("Kafka config file parse error.");
@@ -507,7 +505,7 @@ class KafkaManager : public std::enable_shared_from_this<KafkaManager>
                 {"CertificateUri", subData.certUri},
             });
         }
-        cfgFile << data.dump();
+        cfgFile << data;
     }
 
     std::vector<std::string> getAllIDs()
@@ -581,23 +579,19 @@ class KafkaManager : public std::enable_shared_from_this<KafkaManager>
                     return;
                 }
 
-                std::string kafkaContent((std::istreambuf_iterator<char>(file)),
-                                         std::istreambuf_iterator<char>());
-                nlohmann::json kafkaJson =
-                    nlohmann::json::parse(kafkaContent, nullptr, false);
+                nlohmann::json kafkaJson;
+                file >> kafkaJson;
 
                 subData.context = "Kafka_Subscription_" + subId;
-                subData.topic = kafkaJson["kafkaTopic"].get<std::string>();
-                subData.schemaId = kafkaJson["schemaId"].get<uint32_t>();
-                subData.sInterval =
-                    kafkaJson["streamingInterval"].get<uint32_t>();
-                subData.certUri = kafkaJson.value("certificate", std::string{});
-                subData.mainBroker =
-                    kafkaJson["kafkaBrokers"].at(0).get<std::string>();
+                subData.topic = kafkaJson["kafkaTopic"];
+                subData.schemaId = kafkaJson["schemaId"];
+                subData.sInterval = kafkaJson["streamingInterval"];
+                subData.certUri = kafkaJson.value("certificate", "");
+                subData.mainBroker = kafkaJson["kafkaBrokers"].at(0);
                 for (size_t i = 1; i < kafkaJson["kafkaBrokers"].size(); ++i)
                 {
                     subData.additionalBrokers.push_back(
-                        kafkaJson["kafkaBrokers"][i].get<std::string>());
+                        kafkaJson["kafkaBrokers"][i]);
                 }
             }
             catch (const std::exception& e)

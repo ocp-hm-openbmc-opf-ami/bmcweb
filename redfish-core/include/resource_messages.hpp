@@ -9,87 +9,86 @@
  * should be first pushed to the relevant registry in the DMTF
  * github organization.
  ***************************************************************/
-// These generated headers are a superset of what is needed.
-// clang sees them as an error, so ignore
-// NOLINTBEGIN(misc-include-cleaner)
+
+#include "http_response.hpp"
+
+#include <boost/url/url_view_base.hpp>
 #include <nlohmann/json.hpp>
 
-#include <cstdint>
+#include <source_location>
 #include <string_view>
-// NOLINTEND(misc-include-cleaner)
+
+// IWYU pragma: no_forward_declare crow::Response
 
 namespace redfish
 {
 
 namespace messages
 {
-nlohmann::json::object_t resourceCreated();
+nlohmann::json resourceCreated();
 
-nlohmann::json::object_t resourceRemoved();
+nlohmann::json resourceRemoved();
 
-nlohmann::json::object_t resourceErrorsDetected(std::string_view arg1,
-                                                std::string_view arg2);
+nlohmann::json resourceErrorsDetected(std::string_view arg1,
+                                      std::string_view arg2);
 
-nlohmann::json::object_t resourceErrorsCorrected(std::string_view arg1,
-                                                 std::string_view arg2);
+nlohmann::json resourceErrorsCorrected(std::string_view arg1,
+                                       std::string_view arg2);
 
-nlohmann::json::object_t resourceErrorThresholdExceeded(std::string_view arg1,
-                                                        uint64_t arg2);
-
-nlohmann::json::object_t resourceErrorThresholdCleared(std::string_view arg1,
-                                                       uint64_t arg2);
-
-nlohmann::json::object_t resourceWarningThresholdExceeded(std::string_view arg1,
-                                                          uint64_t arg2);
-
-nlohmann::json::object_t resourceWarningThresholdCleared(std::string_view arg1,
-                                                         uint64_t arg2);
-
-nlohmann::json::object_t resourceStatusChangedOK(std::string_view arg1,
-                                                 std::string_view arg2);
-
-nlohmann::json::object_t resourceStatusChangedWarning(std::string_view arg1,
-                                                      std::string_view arg2);
-
-nlohmann::json::object_t resourceStatusChangedCritical(std::string_view arg1,
-                                                       std::string_view arg2);
-
-nlohmann::json::object_t resourceStateChanged(std::string_view arg1,
+nlohmann::json resourceErrorThresholdExceeded(std::string_view arg1,
                                               std::string_view arg2);
 
-nlohmann::json::object_t resourcePoweredOn(std::string_view arg1);
+nlohmann::json resourceErrorThresholdCleared(std::string_view arg1,
+                                             std::string_view arg2);
 
-nlohmann::json::object_t resourcePoweringOn(std::string_view arg1);
+nlohmann::json resourceWarningThresholdExceeded(std::string_view arg1,
+                                                std::string_view arg2);
 
-nlohmann::json::object_t resourcePoweredOff(std::string_view arg1);
+nlohmann::json resourceWarningThresholdCleared(std::string_view arg1,
+                                               std::string_view arg2);
 
-nlohmann::json::object_t resourcePoweringOff(std::string_view arg1);
+nlohmann::json resourceStatusChangedOK(std::string_view arg1,
+                                       std::string_view arg2);
 
-nlohmann::json::object_t resourcePaused(std::string_view arg1);
+nlohmann::json resourceStatusChangedWarning(std::string_view arg1,
+                                            std::string_view arg2);
 
-nlohmann::json::object_t uRIForResourceChanged();
+nlohmann::json resourceStatusChangedCritical(std::string_view arg1,
+                                             std::string_view arg2);
 
-nlohmann::json::object_t resourceChanged();
+nlohmann::json resourceStateChanged(std::string_view arg1,
+                                    std::string_view arg2);
 
-nlohmann::json::object_t resourceVersionIncompatible(std::string_view arg1);
+nlohmann::json resourcePoweredOn(std::string_view arg1);
 
-nlohmann::json::object_t resourceSelfTestFailed(std::string_view arg1);
+nlohmann::json resourcePoweringOn(std::string_view arg1);
 
-nlohmann::json::object_t resourceSelfTestCompleted();
+nlohmann::json resourcePoweredOff(std::string_view arg1);
 
-nlohmann::json::object_t testMessage();
+nlohmann::json resourcePoweringOff(std::string_view arg1);
 
-nlohmann::json::object_t aggregationSourceDiscovered(std::string_view arg1,
-                                                     std::string_view arg2);
+nlohmann::json resourcePaused(std::string_view arg1);
 
-nlohmann::json::object_t licenseExpired(std::string_view arg1,
-                                        std::string_view arg2);
+nlohmann::json uRIForResourceChanged();
 
-nlohmann::json::object_t licenseChanged(std::string_view arg1,
-                                        std::string_view arg2);
+nlohmann::json resourceChanged();
 
-nlohmann::json::object_t licenseAdded(std::string_view arg1,
-                                      std::string_view arg2);
+nlohmann::json resourceVersionIncompatible(std::string_view arg1);
+
+nlohmann::json resourceSelfTestFailed(std::string_view arg1);
+
+nlohmann::json resourceSelfTestCompleted();
+
+nlohmann::json testMessage();
+
+nlohmann::json aggregationSourceDiscovered(std::string_view arg1,
+                                           std::string_view arg2);
+
+nlohmann::json licenseExpired(std::string_view arg1, std::string_view arg2);
+
+nlohmann::json licenseChanged(std::string_view arg1, std::string_view arg2);
+
+nlohmann::json licenseAdded(std::string_view arg1, std::string_view arg2);
 
 } // namespace messages
 } // namespace redfish

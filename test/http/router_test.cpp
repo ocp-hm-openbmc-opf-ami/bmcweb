@@ -21,7 +21,7 @@ namespace crow
 namespace
 {
 
-using utility::getParameterTag;
+using ::crow::utility::getParameterTag;
 
 TEST(Router, AllowHeader)
 {

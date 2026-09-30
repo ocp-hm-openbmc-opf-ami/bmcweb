@@ -4,16 +4,11 @@
 #pragma once
 
 #include "app.hpp"
-#include "async_resp.hpp"
-#include "dbus_singleton.hpp"
-#include "error_messages.hpp"
+#include "dbus_utility.hpp"
 #include "event_service_manager.hpp"
 #include "generated/enums/resource.hpp"
 #include "generated/enums/task_service.hpp"
 #include "http/parsing.hpp"
-#include "http_request.hpp"
-#include "http_response.hpp"
-#include "logging.hpp"
 #include "query.hpp"
 #include "registries/privilege_registry.hpp"
 #include "task_messages.hpp"
@@ -23,35 +18,18 @@
 #endif
 
 #include "utils/dbus_utils.hpp"
-#include "utils/etag_utils.hpp"
-#include "utils/time_utils.hpp"
 
-#include <boost/asio/error.hpp>
 #include <boost/asio/post.hpp>
 #include <boost/asio/steady_timer.hpp>
-#include <boost/beast/http/field.hpp>
-#include <boost/beast/http/status.hpp>
-#include <boost/beast/http/verb.hpp>
 #include <boost/url/format.hpp>
-#include <boost/url/url.hpp>
 #include <nlohmann/json.hpp>
-#include <sdbusplus/bus.hpp>
 #include <sdbusplus/bus/match.hpp>
-#include <sdbusplus/message.hpp>
 
-#include <algorithm>
-#include <array>
 #include <chrono>
-#include <cstddef>
 #include <ctime>
-#include <deque>
-#include <functional>
 #include <memory>
-#include <optional>
 #include <ranges>
-#include <string>
-#include <string_view>
-#include <utility>
+#include <variant>
 
 namespace redfish
 {
@@ -79,9 +57,9 @@ enum class operationType
 };
 
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
-inline std::deque<std::shared_ptr<struct TaskData>> tasks;
-inline std::unique_ptr<sdbusplus::bus::match_t> hostShutdownMatch;
-inline size_t lastTask = 1;
+static std::deque<std::shared_ptr<struct TaskData>> tasks;
+static std::unique_ptr<sdbusplus::bus::match_t> hostShutdownMatch;
+static size_t lastTask = 1;
 constexpr bool completed = true;
 
 struct Payload
@@ -182,35 +160,18 @@ struct TaskData : std::enable_shared_from_this<TaskData>
 
         if (tasks.size() >= maxTaskCount)
         {
-            const auto last = getTaskToRemove();
+            const auto& last = tasks.front();
 
             // destroy all references
-            (*last)->timer.cancel();
-            (*last)->match.reset();
+            last->timer.cancel();
+            last->match.reset();
 #ifdef ONETREE_RTP
-            redfish::taskservice::deleteTaskService((*last)->index);
+            redfish::taskservice::deleteTaskService(last->index);
 #endif
-            tasks.erase(last);
+            tasks.pop_front();
         }
         return tasks.emplace_back(std::make_shared<MakeSharedHelper>(
             std::move(handler), match, lastTask++));
-    }
-
-    /**
-     * @brief Get the first completed/aborted task or oldest running task to
-     * remove
-     */
-    static std::deque<std::shared_ptr<TaskData>>::iterator getTaskToRemove()
-    {
-        static constexpr std::array<std::string_view, 5> activeStates = {
-            "Running", "Pending", "Starting", "Suspended", "Interrupted"};
-
-        auto it = std::ranges::find_if(tasks, [](const auto& task) {
-            return std::ranges::find(activeStates, task->state) ==
-                   activeStates.end();
-        });
-
-        return (it != tasks.end()) ? it : tasks.begin();
     }
 
     void populateResp(crow::Response& res, size_t retryAfterSeconds = 30)
@@ -240,27 +201,6 @@ struct TaskData : std::enable_shared_from_this<TaskData>
                           taskMonitor.buffer());
             res.addHeader(boost::beast::http::field::retry_after,
                           std::to_string(retryAfterSeconds));
-            res.jsonValue["Name"] = "Task " + strIdx;
-            res.jsonValue["StartTime"] =
-                redfish::time_utils::getDateTimeStdtime(startTime);
-            res.jsonValue["Messages"] = messages;
-            res.jsonValue["TaskMonitor"] = taskMonitor;
-            res.jsonValue["HidePayload"] = !payload;
-            if (payload)
-            {
-                const task::Payload& p = *payload;
-                nlohmann::json::object_t payloadObj;
-                payloadObj["TargetUri"] = p.targetUri;
-                payloadObj["HttpOperation"] = p.httpOperation;
-                payloadObj["HttpHeaders"] = p.httpHeaders;
-                if (p.jsonBody.is_object())
-                {
-                    payloadObj["JsonBody"] = p.jsonBody.dump(
-                        2, ' ', true, nlohmann::json::error_handler_t::replace);
-                }
-                res.jsonValue["Payload"] = std::move(payloadObj);
-            }
-            res.jsonValue["PercentComplete"] = percentComplete;
         }
         else if (!taskCompleted)
         {
@@ -363,9 +303,8 @@ struct TaskData : std::enable_shared_from_this<TaskData>
                 self->messages.emplace_back(
                     messages::taskAborted(std::to_string(self->index)));
                 /*Added for task service */
-                nlohmann::json taskMsgJson =
-                    messages::taskAborted(std::to_string(self->index));
-                std::string taskMsg = taskMsgJson.dump();
+                std::string taskMsg =
+                    messages::taskAborted(std::to_string(self->index)).dump();
 #ifdef ONETREE_RTP
                 redfish::taskservice::setTaskMessage(taskMsg, self->index);
                 redfish::taskservice::setTaskState("Cancelled", self->index);
@@ -390,7 +329,7 @@ struct TaskData : std::enable_shared_from_this<TaskData>
         // "Killed" = taskRemoved
         // "Exception" = taskCompletedWarning
         // "Cancelled" = taskCancelled
-        nlohmann::json::object_t event;
+        nlohmann::json event;
         std::string indexStr = std::to_string(index);
         if (!state.empty())
         {
@@ -519,15 +458,13 @@ inline void createMultipleTasks(void)
 
     if (file.good())
     {
-        std::string taskContent((std::istreambuf_iterator<char>(file)),
-                                std::istreambuf_iterator<char>());
-        taskData = nlohmann::json::parse(taskContent, nullptr, false);
+        file >> taskData;
         for (const auto& local_tasks : taskData["tasks"])
         {
-            int state_pos = local_tasks["TaskState"].get<int>();
-            int health_pos = local_tasks["TaskHealth"].get<int>();
-            std::string taskstime = local_tasks["StartTime"].get<std::string>();
-            std::string tasketime = local_tasks["EndTime"].get<std::string>();
+            int state_pos = local_tasks["TaskState"];
+            int health_pos = local_tasks["TaskHealth"];
+            std::string taskstime = std::string(local_tasks["StartTime"]);
+            std::string tasketime = std::string(local_tasks["EndTime"]);
 
             auto task = TaskData::createTask(
                 [&](boost::system::error_code ec, sdbusplus::message_t& msg,
@@ -1136,8 +1073,6 @@ inline void requestRoutesTaskService(App& app)
                 asyncResp->res.jsonValue["ServiceEnabled"] = true;
                 asyncResp->res.jsonValue["Tasks"]["@odata.id"] =
                     "/redfish/v1/TaskService/Tasks";
-
-                etag_utils::setEtagOmitDateTimeHandler(asyncResp);
             });
 }
 

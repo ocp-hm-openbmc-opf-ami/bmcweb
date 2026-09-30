@@ -6,7 +6,6 @@
 
 #include <string>
 #include <string_view>
-#include <utility>
 
 namespace redfish
 {
@@ -17,21 +16,11 @@ namespace messages
 void addMessageToErrorJson(nlohmann::json& target,
                            const nlohmann::json& message)
 {
-    nlohmann::json::object_t* targetObj =
-        target.get_ptr<nlohmann::json::object_t*>();
-    if (targetObj == nullptr)
-    {
-        target = nlohmann::json::object_t();
-        targetObj = target.get_ptr<nlohmann::json::object_t*>();
-    }
-
-    nlohmann::json& error = (*targetObj)["error"];
-    nlohmann::json::object_t* errorObj =
-        error.get_ptr<nlohmann::json::object_t*>();
+    auto& error = target["error"];
 
     // If this is the first error message, fill in the information from the
     // first error message to the top level struct
-    if (errorObj == nullptr)
+    if (!error.is_object())
     {
         auto messageIdIterator = message.find("MessageId");
         if (messageIdIterator == message.end())
@@ -47,11 +36,8 @@ void addMessageToErrorJson(nlohmann::json& target,
             BMCWEB_LOG_CRITICAL("Attempt to add error message without Message");
             return;
         }
-        nlohmann::json::object_t errorMsg;
-        errorMsg["code"] = *messageIdIterator;
-        errorMsg["message"] = *messageFieldIterator;
-        error = std::move(errorMsg);
-        errorObj = error.get_ptr<nlohmann::json::object_t*>();
+        error["code"] = *messageIdIterator;
+        error["message"] = *messageFieldIterator;
     }
     else
     {
@@ -59,9 +45,8 @@ void addMessageToErrorJson(nlohmann::json& target,
         if (error["code"] != message["MessageId"] ||
             error["message"] != message["Message"])
         {
-            (*errorObj)["code"] =
-                std::string(messageVersionPrefix) + "GeneralError";
-            (*errorObj)["message"] =
+            error["code"] = std::string(messageVersionPrefix) + "GeneralError";
+            error["message"] =
                 "A general error has occurred. See Resolution for "
                 "information on how to resolve the error.";
         }
@@ -70,101 +55,78 @@ void addMessageToErrorJson(nlohmann::json& target,
     // This check could technically be done in the default construction
     // branch above, but because we need the pointer to the extended info field
     // anyway, it's more efficient to do it here.
-    auto extendedInfo = errorObj->try_emplace(messages::messageAnnotation,
-                                              nlohmann::json::array());
-
-    auto messageObj = message.get_ptr<const nlohmann::json::object_t*>();
-    if (messageObj != nullptr)
+    auto& extendedInfo = error[messages::messageAnnotation];
+    if (!extendedInfo.is_array())
     {
-        auto successmessageIdIterator = messageObj->find("MessageId");
-        if (successmessageIdIterator != messageObj->end() &&
-            successmessageIdIterator->second == "Base.1.19.Success")
+        extendedInfo = nlohmann::json::array();
+    }
+
+    auto successmessageIdIterator = message.find("MessageId");
+    if (successmessageIdIterator != message.end() &&
+        *successmessageIdIterator == "Base.1.19.Success")
+    {
+        bool successPresent = false;
+        for (const auto& item : extendedInfo)
         {
-            bool successPresent = false;
-            const auto* extendedArray =
-                extendedInfo.first->second
-                    .get_ptr<const nlohmann::json::array_t*>();
-            if (extendedArray != nullptr)
+            if (item == message)
             {
-                for (const auto& item : *extendedArray)
-                {
-                    if (item == message)
-                    {
-                        successPresent = true;
-                        break;
-                    }
-                }
-            }
-            if (!successPresent)
-            {
-                extendedInfo.first->second.push_back(message);
+                successPresent = true;
+                break;
             }
         }
-        else
+        if (!successPresent)
         {
-            extendedInfo.first->second.push_back(message);
+            extendedInfo.push_back(message);
         }
     }
     else
     {
-        extendedInfo.first->second.push_back(message);
+        extendedInfo.push_back(message);
     }
 }
 
 void moveErrorsToErrorJson(nlohmann::json& target, nlohmann::json& source)
 {
-    nlohmann::json::object_t* sourceObj =
-        source.get_ptr<nlohmann::json::object_t*>();
-    if (sourceObj == nullptr)
+    if (!source.is_object())
     {
         return;
     }
-
-    nlohmann::json::object_t::iterator errorIt = sourceObj->find("error");
-    if (errorIt == sourceObj->end())
+    auto errorIt = source.find("error");
+    if (errorIt == source.end())
     {
         // caller puts error message in root
         messages::addMessageToErrorJson(target, source);
         source.clear();
         return;
     }
-    nlohmann::json::object_t* errorObj =
-        errorIt->second.get_ptr<nlohmann::json::object_t*>();
-    if (errorObj == nullptr)
-    {
-        return;
-    }
-
-    nlohmann::json::object_t::iterator extendedInfoIt =
-        errorObj->find(messages::messageAnnotation);
-    if (extendedInfoIt == errorObj->end())
+    auto extendedInfoIt = errorIt->find(messages::messageAnnotation);
+    if (extendedInfoIt == errorIt->end())
     {
         return;
     }
     const nlohmann::json::array_t* extendedInfo =
-        extendedInfoIt->second.get_ptr<const nlohmann::json::array_t*>();
+        (*extendedInfoIt).get_ptr<const nlohmann::json::array_t*>();
     if (extendedInfo == nullptr)
     {
-        sourceObj->erase(errorIt);
+        source.erase(errorIt);
         return;
     }
     for (const nlohmann::json& message : *extendedInfo)
     {
         addMessageToErrorJson(target, message);
     }
-    sourceObj->erase(errorIt);
+    source.erase(errorIt);
 }
 
 void addMessageToJsonRoot(nlohmann::json& target, const nlohmann::json& message)
 {
-    nlohmann::json& annotation = target[messages::messageAnnotation];
-    if (!annotation.is_array())
+    if (!target[messages::messageAnnotation].is_array())
     {
         // Force object to be an array
-        annotation = nlohmann::json::array();
+        target[messages::messageAnnotation] = nlohmann::json::array();
     }
 
-    annotation.push_back(message);
+    target[messages::messageAnnotation].push_back(message);
 }
 
 void addMessageToJson(nlohmann::json& target, const nlohmann::json& message,

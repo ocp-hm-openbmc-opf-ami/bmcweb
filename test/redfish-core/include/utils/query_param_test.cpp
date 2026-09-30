@@ -11,6 +11,7 @@
 #include <boost/url/url_view.hpp>
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <optional>
 #include <span>
 #include <string>

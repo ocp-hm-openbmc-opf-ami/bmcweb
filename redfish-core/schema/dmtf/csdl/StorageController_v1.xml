@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!---->
 <!--################################################################################       -->
-<!--# Redfish Schema:  StorageController v1.12.0                                           -->
+<!--# Redfish Schema:  StorageController v1.9.0                                            -->
 <!--#                                                                                      -->
 <!--# For a detailed change log, see the README file contained in the DSP8010 bundle,      -->
 <!--# available at http://www.dmtf.org/standards/redfish                                   -->
-<!--# Copyright 2014-2026 DMTF.                                                            -->
+<!--# Copyright 2014-2024 DMTF.                                                            -->
 <!--# For the full DMTF copyright policy, see http://www.dmtf.org/about/policies/copyright -->
 <!--################################################################################       -->
 <!---->
@@ -97,29 +97,29 @@
         </Annotation>
         <Annotation Term="Redfish.Uris">
           <Collection>
-            <String>/redfish/v1/Storage/{StorageId}/Controllers/{StorageControllerId}</String>
-            <String>/redfish/v1/Systems/{ComputerSystemId}/Storage/{StorageId}/Controllers/{StorageControllerId}</String>
-            <String>/redfish/v1/CompositionService/ResourceBlocks/{ResourceBlockId}/Storage/{StorageId}/Controllers/{StorageControllerId}</String>
-            <String>/redfish/v1/CompositionService/ResourceBlocks/{ResourceBlockId}/Systems/{ComputerSystemId}/Storage/{StorageId}/Controllers/{StorageControllerId}</String>
-            <String>/redfish/v1/ResourceBlocks/{ResourceBlockId}/Storage/{StorageId}/Controllers/{StorageControllerId}</String>
-            <String>/redfish/v1/ResourceBlocks/{ResourceBlockId}/Systems/{ComputerSystemId}/Storage/{StorageId}/Controllers/{StorageControllerId}</String>
+            <String>/redfish/v1/Storage/{StorageId}/Controllers/{ControllerId}</String>
+            <String>/redfish/v1/Systems/{ComputerSystemId}/Storage/{StorageId}/Controllers/{ControllerId}</String>
+            <String>/redfish/v1/CompositionService/ResourceBlocks/{ResourceBlockId}/Storage/{StorageId}/Controllers/{ControllerId}</String>
+            <String>/redfish/v1/CompositionService/ResourceBlocks/{ResourceBlockId}/Systems/{ComputerSystemId}/Storage/{StorageId}/Controllers/{ControllerId}</String>
+            <String>/redfish/v1/ResourceBlocks/{ResourceBlockId}/Storage/{StorageId}/Controllers/{ControllerId}</String>
+            <String>/redfish/v1/ResourceBlocks/{ResourceBlockId}/Systems/{ComputerSystemId}/Storage/{StorageId}/Controllers/{ControllerId}</String>
           </Collection>
         </Annotation>
       </EntityType>
 
-      <ComplexType Name="NVMeSMARTCriticalWarnings" Abstract="true">
+      <ComplexType Name="NVMeSMARTCriticalWarnings"  Abstract="true">
         <Annotation Term="OData.AdditionalProperties" Bool="false"/>
         <Annotation Term="OData.Description" String="The NVMe SMART Critical Warnings for a storage controller."/>
         <Annotation Term="OData.LongDescription" String="This type shall contain the NVMe SMART Critical Warnings for a storage controller."/>
       </ComplexType>
 
       <Action Name="AttachNamespaces" IsBound="true">
-        <Annotation Term="OData.Description" String="This action attaches referenced namespaces or volumes to the storage controller.  Attached namespaces and volumes are added to the `AttachedVolumes` property in `Links`.  For NVMe, namespaces are modeled as `Volume` resources."/>
-        <Annotation Term="OData.LongDescription" String="This action shall attach referenced namespaces or volumes to the storage controller.  For NVMe, namespaces are modeled as `Volume` resources.  Services shall add the attached namespaces and volumes to the `AttachedVolumes` property in `Links`."/>
+        <Annotation Term="OData.Description" String="This action attaches referenced namespaces to the storage controller.  Attached namespaces are added to the `AttachedVolumes` property in `Links`."/>
+        <Annotation Term="OData.LongDescription" String="This action shall attach referenced namespaces to the storage controller.  Services shall add the attached namespaces to the `AttachedVolumes` property in `Links`."/>
         <Parameter Name="StorageController" Type="StorageController.v1_0_0.Actions"/>
         <Parameter Name="Namespaces" Type="Collection(Volume.Volume)" Nullable="false">
-          <Annotation Term="OData.Description" String="The namespaces or volumes to attach to the storage controller."/>
-          <Annotation Term="OData.LongDescription" String="This parameter shall contain an array of links to resources of type `Volume` that represent the namespaces or volumes to attach to the storage controller."/>
+          <Annotation Term="OData.Description" String="The namespaces to attach to the storage controller."/>
+          <Annotation Term="OData.LongDescription" String="This parameter shall contain an array of links to resources of type `Volume` that represent the namespaces to attach to the storage controller."/>
         </Parameter>
         <ReturnType Type="StorageController.v1_7_0.AttachDetachNamespacesResponse" Nullable="false"/>
         <Annotation Term="Redfish.Revisions">
@@ -133,12 +133,12 @@
       </Action>
 
       <Action Name="DetachNamespaces" IsBound="true">
-        <Annotation Term="OData.Description" String="This action detaches referenced namespaces or volumes from the storage controller.  Detached namespaces and volumes are removed from the `AttachedVolumes` property in `Links`.  For NVMe, namespaces are modeled as `Volume` resources."/>
-        <Annotation Term="OData.LongDescription" String="This action shall detach referenced namespaces or volumes from the storage controller.  Services shall remove the detached namespaces and volumes from the `AttachedVolumes` property in `Links`.  For NVMe, namespaces are modeled as `Volume` resources."/>
+        <Annotation Term="OData.Description" String="This action detaches referenced namespaces from the storage controller.  Detached namespaces are removed from the `AttachedVolumes` property in `Links`."/>
+        <Annotation Term="OData.LongDescription" String="This action shall detach referenced namespaces from the storage controller.  Services shall remove the detached namespaces from the `AttachedVolumes` property in `Links`."/>
         <Parameter Name="StorageController" Type="StorageController.v1_0_0.Actions"/>
         <Parameter Name="Namespaces" Type="Collection(Volume.Volume)" Nullable="false">
-          <Annotation Term="OData.Description" String="The namespaces or volumes to detach from the storage controller."/>
-          <Annotation Term="OData.LongDescription" String="This parameter shall contain an array of links to resources of type `Volume` that represent the namespaces or volumes to detach from the storage controller."/>
+          <Annotation Term="OData.Description" String="The namespaces to detach from the storage controller."/>
+          <Annotation Term="OData.LongDescription" String="This parameter shall contain an array of links to resources of type `Volume` that represent the namespaces to detach from the storage controller."/>
         </Parameter>
         <ReturnType Type="StorageController.v1_7_0.AttachDetachNamespacesResponse" Nullable="false"/>
         <Annotation Term="Redfish.Revisions">
@@ -165,7 +165,7 @@
         </Parameter>
         <Parameter Name="Data" Type="Edm.String" Nullable="false">
           <Annotation Term="OData.Description" String="The data to transfer."/>
-          <Annotation Term="OData.LongDescription" String="This parameter shall contain a Base64-encoded string, with padding characters, of the security protocol data to transfer."/>
+          <Annotation Term="OData.LongDescription" String="This parameter shall contain a Base64-encoded string of the security protocol data to transfer."/>
         </Parameter>
         <Annotation Term="Redfish.Revisions">
           <Collection>
@@ -199,24 +199,6 @@
             <Record>
               <PropertyValue Property="Kind" EnumMember="Redfish.RevisionKind/Added"/>
               <PropertyValue Property="Version" String="v1_7_0"/>
-            </Record>
-          </Collection>
-        </Annotation>
-      </Action>
-
-      <Action Name="Reset" IsBound="true">
-        <Annotation Term="OData.Description" String="This action resets this storage controller."/>
-        <Annotation Term="OData.LongDescription" String="This action shall reset this storage controller."/>
-        <Parameter Name="StorageController" Type="StorageController.v1_0_0.Actions"/>
-        <Parameter Name="ResetType" Type="Resource.ResetType">
-          <Annotation Term="OData.Description" String="The type of reset."/>
-          <Annotation Term="OData.LongDescription" String="This parameter shall contain the type of reset.  The service can accept a request without this parameter and can complete an implementation-specific default reset."/>
-        </Parameter>
-        <Annotation Term="Redfish.Revisions">
-          <Collection>
-            <Record>
-              <PropertyValue Property="Kind" EnumMember="Redfish.RevisionKind/Added"/>
-              <PropertyValue Property="Version" String="v1_11_0"/>
             </Record>
           </Collection>
         </Annotation>
@@ -536,28 +518,28 @@
       <ComplexType Name="NVMeSMARTCriticalWarnings" BaseType="StorageController.NVMeSMARTCriticalWarnings">
         <Property Name="PMRUnreliable" Type="Edm.Boolean">
           <Annotation Term="OData.Permissions" EnumMember="OData.Permission/Read"/>
-          <Annotation Term="OData.Description" String="The Persistent Memory Region has become read-only or unreliable."/>
-          <Annotation Term="OData.LongDescription" String="This property shall indicate that the Persistent Memory Region has become read-only or unreliable, as defined by the 'Persistent Memory Region Read-Only (PMRRO)' flag in the NVMe Base Specification.  PCIe memory reads can return invalid data or generate poisoned PCIe TLP(s).  Persistent Memory Region memory writes might not update memory or might update memory with undefined data.  The Persistent Memory Region might also have become non-persistent."/>
+          <Annotation Term="OData.Description" String="The Persistent Memory Region has become unreliable."/>
+          <Annotation Term="OData.LongDescription" String="This property shall indicate that the Persistent Memory Region has become unreliable.  PCIe memory reads can return invalid data or generate poisoned PCIe TLP(s).  Persistent Memory Region memory writes might not update memory or might update memory with undefined data.  The Persistent Memory Region might also have become non-persistent."/>
         </Property>
         <Property Name="PowerBackupFailed" Type="Edm.Boolean">
           <Annotation Term="OData.Permissions" EnumMember="OData.Permission/Read"/>
           <Annotation Term="OData.Description" String="Indicates that the volatile memory backup device has failed."/>
-          <Annotation Term="OData.LongDescription" String="This property shall indicate that the volatile memory backup device has failed, as defined by the 'Volatile Memory Backup Failed (VMBF)' flag in the NVMe Base Specification."/>
+          <Annotation Term="OData.LongDescription" String="This property shall indicate that the volatile memory backup device has failed."/>
         </Property>
         <Property Name="MediaInReadOnly" Type="Edm.Boolean">
           <Annotation Term="OData.Permissions" EnumMember="OData.Permission/Read"/>
           <Annotation Term="OData.Description" String="Indicates the media has been placed in read-only mode."/>
-          <Annotation Term="OData.LongDescription" String="This property shall indicate the media has been placed in read-only mode, as defined by the 'All Media Read-Only (AMRO)' flag in the NVMe Base Specification.  This is not set when the read-only condition of the media is a result of a change in the write protection state of a namespace."/>
+          <Annotation Term="OData.LongDescription" String="This property shall indicate the media has been placed in read-only mode.  This is not set when the read-only condition of the media is a result of a change in the write protection state of a namespace."/>
         </Property>
         <Property Name="OverallSubsystemDegraded" Type="Edm.Boolean">
           <Annotation Term="OData.Permissions" EnumMember="OData.Permission/Read"/>
           <Annotation Term="OData.Description" String="Indicates that the NVM subsystem reliability has been compromised."/>
-          <Annotation Term="OData.LongDescription" String="This property shall indicate that the NVM subsystem reliability has been compromised, as defined by the 'NVM Subsystem Degraded Reliability (NDR)' flag in the NVMe Base Specification."/>
+          <Annotation Term="OData.LongDescription" String="This property shall indicate that the NVM subsystem reliability has been compromised."/>
         </Property>
         <Property Name="SpareCapacityWornOut" Type="Edm.Boolean">
           <Annotation Term="OData.Permissions" EnumMember="OData.Permission/Read"/>
           <Annotation Term="OData.Description" String="Indicates that the available spare capacity has fallen below the threshold."/>
-          <Annotation Term="OData.LongDescription" String="This property shall indicate that the available spare capacity has fallen below the threshold, as defined by the 'Available Spare Capacity Below Threshold (ASCBT)' flag in the NVMe Base Specification."/>
+          <Annotation Term="OData.LongDescription" String="This property shall indicate that the available spare capacity has fallen below the threshold."/>
         </Property>
       </ComplexType>
 
@@ -619,12 +601,6 @@
       <EntityType Name="StorageController" BaseType="StorageController.v1_0_4.StorageController"/>
     </Schema>
 
-    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="StorageController.v1_0_6">
-      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
-      <Annotation Term="OData.Description" String="This version was created to map NVMe SMART properties directly back to the NVMe Base Specification."/>
-      <EntityType Name="StorageController" BaseType="StorageController.v1_0_5.StorageController"/>
-    </Schema>
-
     <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="StorageController.v1_1_0">
       <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
       <Annotation Term="Redfish.Release" String="2020.4"/>
@@ -677,12 +653,6 @@
       <EntityType Name="StorageController" BaseType="StorageController.v1_1_3.StorageController"/>
     </Schema>
 
-    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="StorageController.v1_1_5">
-      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
-      <Annotation Term="OData.Description" String="This version was created to map NVMe SMART properties directly back to the NVMe Base Specification."/>
-      <EntityType Name="StorageController" BaseType="StorageController.v1_1_4.StorageController"/>
-    </Schema>
-
     <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="StorageController.v1_2_0">
       <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
       <Annotation Term="Redfish.Release" String="2021.1"/>
@@ -723,12 +693,6 @@
       <EntityType Name="StorageController" BaseType="StorageController.v1_2_2.StorageController"/>
     </Schema>
 
-    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="StorageController.v1_2_4">
-      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
-      <Annotation Term="OData.Description" String="This version was created to map NVMe SMART properties directly back to the NVMe Base Specification."/>
-      <EntityType Name="StorageController" BaseType="StorageController.v1_2_3.StorageController"/>
-    </Schema>
-
     <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="StorageController.v1_3_0">
       <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
       <Annotation Term="Redfish.Release" String="2021.2"/>
@@ -761,12 +725,6 @@
       <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
       <Annotation Term="OData.Description" String="This version was created to force the regeneration of OpenAPI schemas to properly express nullable properties with external references.  It was also created to correct various typographical errors."/>
       <EntityType Name="StorageController" BaseType="StorageController.v1_3_2.StorageController"/>
-    </Schema>
-
-    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="StorageController.v1_3_4">
-      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
-      <Annotation Term="OData.Description" String="This version was created to map NVMe SMART properties directly back to the NVMe Base Specification."/>
-      <EntityType Name="StorageController" BaseType="StorageController.v1_3_3.StorageController"/>
     </Schema>
 
     <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="StorageController.v1_4_0">
@@ -807,12 +765,6 @@
       <EntityType Name="StorageController" BaseType="StorageController.v1_4_2.StorageController"/>
     </Schema>
 
-    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="StorageController.v1_4_4">
-      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
-      <Annotation Term="OData.Description" String="This version was created to map NVMe SMART properties directly back to the NVMe Base Specification."/>
-      <EntityType Name="StorageController" BaseType="StorageController.v1_4_3.StorageController"/>
-    </Schema>
-
     <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="StorageController.v1_5_0">
       <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
       <Annotation Term="Redfish.Release" String="2021.4"/>
@@ -837,12 +789,6 @@
       <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
       <Annotation Term="OData.Description" String="This version was created to force the regeneration of OpenAPI schemas to properly express nullable properties with external references.  It was also created to correct various typographical errors."/>
       <EntityType Name="StorageController" BaseType="StorageController.v1_5_2.StorageController"/>
-    </Schema>
-
-    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="StorageController.v1_5_4">
-      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
-      <Annotation Term="OData.Description" String="This version was created to map NVMe SMART properties directly back to the NVMe Base Specification."/>
-      <EntityType Name="StorageController" BaseType="StorageController.v1_5_3.StorageController"/>
     </Schema>
 
     <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="StorageController.v1_6_0">
@@ -877,12 +823,6 @@
       <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
       <Annotation Term="OData.Description" String="This version was created to force the regeneration of OpenAPI schemas to properly express nullable properties with external references.  It was also created to correct various typographical errors."/>
       <EntityType Name="StorageController" BaseType="StorageController.v1_6_2.StorageController"/>
-    </Schema>
-
-    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="StorageController.v1_6_4">
-      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
-      <Annotation Term="OData.Description" String="This version was created to map NVMe SMART properties directly back to the NVMe Base Specification."/>
-      <EntityType Name="StorageController" BaseType="StorageController.v1_6_3.StorageController"/>
     </Schema>
 
     <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="StorageController.v1_7_0">
@@ -927,7 +867,7 @@
         <Property Name="Data" Type="Edm.String" Nullable="false">
           <Annotation Term="OData.Permissions" EnumMember="OData.Permission/Read"/>
           <Annotation Term="OData.Description" String="The Base64-encoded security protocol data."/>
-          <Annotation Term="OData.LongDescription" String="This property shall contain a Base64-encoded string, with padding characters, of the security protocol data transferred from a controller."/>
+          <Annotation Term="OData.LongDescription" String="This property shall contain a Base64-encoded string of the security protocol data transferred from a controller."/>
         </Property>
       </ComplexType>
     </Schema>
@@ -956,18 +896,6 @@
       <EntityType Name="StorageController" BaseType="StorageController.v1_7_3.StorageController"/>
     </Schema>
 
-    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="StorageController.v1_7_5">
-      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
-      <Annotation Term="OData.Description" String="This version was created to clarify that Base64-encoded string properties include padding characters."/>
-      <EntityType Name="StorageController" BaseType="StorageController.v1_7_4.StorageController"/>
-    </Schema>
-
-    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="StorageController.v1_7_6">
-      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
-      <Annotation Term="OData.Description" String="This version was created to map NVMe SMART properties directly back to the NVMe Base Specification."/>
-      <EntityType Name="StorageController" BaseType="StorageController.v1_7_5.StorageController"/>
-    </Schema>
-
     <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="StorageController.v1_8_0">
       <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
       <Annotation Term="Redfish.Release" String="2024.3"/>
@@ -984,18 +912,6 @@
       </ComplexType>
     </Schema>
 
-    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="StorageController.v1_8_1">
-      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
-      <Annotation Term="OData.Description" String="This version was created to clarify that Base64-encoded string properties include padding characters."/>
-      <EntityType Name="StorageController" BaseType="StorageController.v1_8_0.StorageController"/>
-    </Schema>
-
-    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="StorageController.v1_8_2">
-      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
-      <Annotation Term="OData.Description" String="This version was created to map NVMe SMART properties directly back to the NVMe Base Specification."/>
-      <EntityType Name="StorageController" BaseType="StorageController.v1_8_1.StorageController"/>
-    </Schema>
-
     <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="StorageController.v1_9_0">
       <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
       <Annotation Term="Redfish.Release" String="2024.4"/>
@@ -1007,92 +923,6 @@
           <Annotation Term="OData.Permissions" EnumMember="OData.Permission/Read"/>
           <Annotation Term="OData.Description" String="The NVMe discovery transport service identifier for the discovery controller."/>
           <Annotation Term="OData.LongDescription" String="This property shall contain the NVMe discovery transport service identifier for the discovery controller.  This property shall only be present if `ControllerType` contains `Discovery`.  For NVMe/TCP, the default value should be `8009`."/>
-        </Property>
-      </ComplexType>
-    </Schema>
-
-    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="StorageController.v1_9_1">
-      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
-      <Annotation Term="OData.Description" String="This version was created to clarify that Base64-encoded string properties include padding characters."/>
-      <EntityType Name="StorageController" BaseType="StorageController.v1_9_0.StorageController"/>
-    </Schema>
-
-    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="StorageController.v1_9_2">
-      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
-      <Annotation Term="OData.Description" String="This version was created to map NVMe SMART properties directly back to the NVMe Base Specification."/>
-      <EntityType Name="StorageController" BaseType="StorageController.v1_9_1.StorageController"/>
-    </Schema>
-
-    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="StorageController.v1_10_0">
-      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
-      <Annotation Term="Redfish.Release" String="2025.3"/>
-
-      <EntityType Name="StorageController" BaseType="StorageController.v1_9_1.StorageController">
-        <Property Name="IsLogical" Type="Edm.Boolean">
-          <Annotation Term="OData.Permissions" EnumMember="OData.Permission/Read"/>
-          <Annotation Term="OData.Description" String="Indicates whether this is a logical storage controller."/>
-          <Annotation Term="OData.LongDescription" String="This property shall indicate whether this is a logical storage controller."/>
-        </Property>
-        <Property Name="MPFProperties" Type="StorageController.v1_10_0.MPFProperties">
-          <Annotation Term="OData.Description" String="The physical function-related properties for this storage controller within a multiple physical function storage controller."/>
-          <Annotation Term="OData.LongDescription" String="This property shall contain the physical function-related properties for this storage controller within a multiple physical function storage controller.  This property should only be present if `IsLogical` contains `true`."/>
-        </Property>
-      </EntityType>
-
-      <ComplexType Name="MPFProperties">
-        <Annotation Term="OData.AdditionalProperties" Bool="false"/>
-        <Annotation Term="OData.Description" String="The physical function-related properties for a storage controller within a multiple physical function storage controller."/>
-        <Annotation Term="OData.LongDescription" String="This type shall contain the physical function-related properties for a storage controller within a multiple physical function storage controller."/>
-        <Property Name="IsSupervisor" Type="Edm.Boolean">
-          <Annotation Term="OData.Permissions" EnumMember="OData.Permission/Read"/>
-          <Annotation Term="OData.Description" String="Indicates whether this physical function is the supervisor, which manages the other physical functions, manages the configuration of the controller, and controls management access."/>
-          <Annotation Term="OData.LongDescription" String="This property shall indicate whether this physical function is the supervisor, which manages the other physical functions, manages the configuration of the controller, and controls management access."/>
-        </Property>
-      </ComplexType>
-    </Schema>
-
-    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="StorageController.v1_10_1">
-      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
-      <Annotation Term="OData.Description" String="This version was created to update the description for `IsSupervisor`."/>
-      <EntityType Name="StorageController" BaseType="StorageController.v1_10_0.StorageController"/>
-    </Schema>
-
-    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="StorageController.v1_10_2">
-      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
-      <Annotation Term="OData.Description" String="This version was created to map NVMe SMART properties directly back to the NVMe Base Specification."/>
-      <EntityType Name="StorageController" BaseType="StorageController.v1_10_1.StorageController"/>
-    </Schema>
-
-    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="StorageController.v1_11_0">
-      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
-      <Annotation Term="Redfish.Release" String="2025.4"/>
-      <Annotation Term="OData.Description" String="This version was created to add the `Reset` action."/>
-
-      <EntityType Name="StorageController" BaseType="StorageController.v1_10_1.StorageController"/>
-    </Schema>
-
-    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="StorageController.v1_11_1">
-      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
-      <Annotation Term="OData.Description" String="This version was created to map NVMe SMART properties directly back to the NVMe Base Specification."/>
-      <EntityType Name="StorageController" BaseType="StorageController.v1_11_0.StorageController"/>
-    </Schema>
-
-    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="StorageController.v1_12_0">
-      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
-      <Annotation Term="Redfish.Release" String="2026.1"/>
-
-      <EntityType Name="StorageController" BaseType="StorageController.v1_11_1.StorageController"/>
-
-      <ComplexType Name="NVMeSMARTCriticalWarnings" BaseType="StorageController.v1_0_0.NVMeSMARTCriticalWarnings">
-        <Property Name="TemperatureThresholdCondition" Type="Edm.Boolean">
-          <Annotation Term="OData.Permissions" EnumMember="OData.Permission/Read"/>
-          <Annotation Term="OData.Description" String="A temperature in the NVM subsystem is either above a upper temperature limit or below a lower temperature limit."/>
-          <Annotation Term="OData.LongDescription" String="This property shall indicate that a temperature in the NVM subsystem is either above a upper temperature limit or below a lower temperature limit, as defined by the 'Temperature Threshold Condition (TTC)' flag in the NVMe Base Specification."/>
-        </Property>
-        <Property Name="IndeterminatePersonalityStatus" Type="Edm.Boolean">
-          <Annotation Term="OData.Permissions" EnumMember="OData.Permission/Read"/>
-          <Annotation Term="OData.Description" String="A request to change the settings of a personality did not complete successfully and the NVM subsystem was not able to revert to the previous personality."/>
-          <Annotation Term="OData.LongDescription" String="This property shall indicate that a request to change the settings of a personality did not complete successfully and the NVM subsystem was not able to revert to the previous personality, as defined by the 'Indeterminate Personality State (IPS)' flag in the NVMe Base Specification."/>
         </Property>
       </ComplexType>
     </Schema>

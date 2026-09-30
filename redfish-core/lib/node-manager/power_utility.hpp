@@ -1346,12 +1346,11 @@ static void patchNmDmtfComponentByMemberId(
     const std::string& name)
 {
     BMCWEB_LOG_DEBUG("patchNmDmtfComponentMemberId: {}", name);
-    auto reqCopy = std::make_shared<crow::Request>(req.copy());
 
     sensorAsyncResp->asyncResp->res.result(
         boost::beast::http::status::no_content);
     crow::connections::systemBus->async_method_call(
-        [reqCopy, sensorAsyncResp,
+        [req, sensorAsyncResp,
          name](const boost::system::error_code ec,
                const dbus::utility::MapperGetObject& getObjectType) {
             if (ec)
@@ -1363,7 +1362,7 @@ static void patchNmDmtfComponentByMemberId(
 
             getComponents(
                 sensorAsyncResp, nmServiceName,
-                [reqCopy, sensorAsyncResp, nmServiceName,
+                [req, sensorAsyncResp, nmServiceName,
                  name](const std::vector<nm::DeviceIndex>& processors,
                        const std::vector<nm::DeviceIndex>& memories) {
                     std::vector<std::tuple<nm::DomainId, nm::PolicyId,
@@ -1384,8 +1383,8 @@ static void patchNmDmtfComponentByMemberId(
                     std::optional<nlohmann::json> powerLimit;
                     std::optional<nlohmann::json> oem;
                     if (!json_util::readJsonAction(
-                            *reqCopy, sensorAsyncResp->asyncResp->res, "Oem",
-                            oem, "PowerLimit", powerLimit))
+                            req, sensorAsyncResp->asyncResp->res, "Oem", oem,
+                            "PowerLimit", powerLimit))
                     {
                         return;
                     }

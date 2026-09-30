@@ -3,15 +3,9 @@
 #pragma once
 
 #include "app.hpp"
-#include "async_resp.hpp"
-#include "dbus_singleton.hpp"
 #include "dbus_utility.hpp"
-#include "error_messages.hpp"
 #include "generated/enums/metric_report_definition.hpp"
 #include "generated/enums/resource.hpp"
-#include "http_request.hpp"
-#include "http_response.hpp"
-#include "logging.hpp"
 #include "query.hpp"
 #include "registries/privilege_registry.hpp"
 #include "sensors.hpp"
@@ -21,30 +15,13 @@
 #include "utils/telemetry_utils.hpp"
 #include "utils/time_utils.hpp"
 
-#include <asm-generic/errno.h>
-#include <systemd/sd-bus.h>
-
-#include <boost/asio/post.hpp>
-#include <boost/beast/http/field.hpp>
-#include <boost/beast/http/status.hpp>
-#include <boost/beast/http/verb.hpp>
 #include <boost/container/flat_map.hpp>
-#include <boost/container/flat_set.hpp>
 #include <boost/url/format.hpp>
-#include <boost/url/url.hpp>
-#include <nlohmann/json.hpp>
-#include <sdbusplus/message.hpp>
-#include <sdbusplus/message/native_types.hpp>
+#include <sdbusplus/asio/property.hpp>
 #include <sdbusplus/unpack_properties.hpp>
 
 #include <array>
-#include <chrono>
-#include <cstddef>
-#include <cstdint>
-#include <functional>
-#include <limits>
 #include <map>
-#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -480,7 +457,7 @@ inline void fillReportDefinition(
 
     asyncResp->res.jsonValue["ReportActions"] = std::move(redfishReportActions);
 
-    nlohmann::json::array_t metrics;
+    nlohmann::json::array_t metrics = nlohmann::json::array();
     for (const auto& [sensorData, collectionFunction, collectionTimeScope,
                       collectionDuration] : readingParams)
     {
@@ -786,7 +763,7 @@ class ReportUserArgs
                                                  "MetricReportDefinitionType");
                 return false;
             }
-            args.reportingType = std::move(dbusReportingType);
+            args.reportingType = dbusReportingType;
         }
 
         if (reportUpdatesStr)
@@ -799,7 +776,7 @@ class ReportUserArgs
                                                  "ReportUpdates");
                 return false;
             }
-            args.reportUpdates = std::move(dbusReportUpdates);
+            args.reportUpdates = dbusReportUpdates;
         }
 
         if (appendLimit)
@@ -952,8 +929,7 @@ class AddReport
                 metric.collectionTimeScope, metric.collectionDuration);
         }
 
-        dbus::utility::async_method_call(
-            asyncResp,
+        crow::connections::systemBus->async_method_call(
             [asyncResp, id = args.id, userArgs, uriToDbus,
              type](const boost::system::error_code& ec,
                    const sdbusplus::message_t& msg, const std::string&) {
@@ -1116,8 +1092,7 @@ class UpdateMetrics
             }
         }
 
-        dbus::utility::async_method_call(
-            asyncResp,
+        crow::connections::systemBus->async_method_call(
             [asyncResp, reportId,
              redfishMetrics](const boost::system::error_code& ec,
                              const sdbusplus::message_t& msg) {
@@ -1171,8 +1146,7 @@ inline void setReportEnabled(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp, std::string_view id,
     bool enabled)
 {
-    dbus::utility::async_method_call(
-        asyncResp,
+    crow::connections::systemBus->async_method_call(
         [asyncResp, id = std::string(id)](const boost::system::error_code& ec,
                                           const sdbusplus::message_t& msg) {
             ErrorVerificator ev(asyncResp->res, ec, msg);
@@ -1220,8 +1194,7 @@ inline void setReportTypeAndInterval(
         recurrenceInterval = static_cast<uint64_t>(durationNum->count());
     }
 
-    dbus::utility::async_method_call(
-        asyncResp,
+    crow::connections::systemBus->async_method_call(
         [asyncResp, id = std::string(id), reportingType,
          durationStr](const boost::system::error_code& ec,
                       const sdbusplus::message_t& msg) {
@@ -1250,8 +1223,7 @@ inline void setReportUpdates(
         return;
     }
 
-    dbus::utility::async_method_call(
-        asyncResp,
+    crow::connections::systemBus->async_method_call(
         [asyncResp, id = std::string(id),
          reportUpdates](const boost::system::error_code& ec,
                         const sdbusplus::message_t& msg) {
@@ -1278,8 +1250,7 @@ inline void setReportActions(
         return;
     }
 
-    dbus::utility::async_method_call(
-        asyncResp,
+    crow::connections::systemBus->async_method_call(
         [asyncResp, id = std::string(id),
          reportActions](const boost::system::error_code& ec,
                         const sdbusplus::message_t& msg) {
@@ -1526,8 +1497,7 @@ inline void handleReportPut(App& app, const crow::Request& req,
 
     const std::string reportPath = getDbusReportPath(id);
 
-    dbus::utility::async_method_call(
-        asyncResp,
+    crow::connections::systemBus->async_method_call(
         [asyncResp, reportId = std::string(id), args = std::move(args),
          userArgs = std::move(userArgs),
          chassisSensors = std::move(chassisSensors)](
@@ -1555,6 +1525,31 @@ inline void handleReportPut(App& app, const crow::Request& req,
                                         metricPropertyToDbusPaths) {
                     addReportReq->insert(metricPropertyToDbusPaths);
                 });
+        },
+        service, reportPath, "xyz.openbmc_project.Object.Delete", "Delete");
+}
+
+inline void handleReportDelete(
+    App& app, const crow::Request& req,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp, std::string_view id)
+{
+    if (!redfish::setUpRedfishRoute(app, req, asyncResp))
+    {
+        return;
+    }
+
+    const std::string reportPath = getDbusReportPath(id);
+
+    crow::connections::systemBus->async_method_call(
+        [asyncResp,
+         reportId = std::string(id)](const boost::system::error_code& ec,
+                                     const sdbusplus::message_t& msg) {
+            ErrorVerificator ev(asyncResp->res, ec, msg);
+            if (!ev.verifyId(reportId) || !ev.verify(reportId))
+            {
+                return;
+            }
+            asyncResp->res.result(boost::beast::http::status::no_content);
         },
         service, reportPath, "xyz.openbmc_project.Object.Delete", "Delete");
 }
@@ -1675,8 +1670,7 @@ inline void handleMetricReportDelete(
     }
     const std::string reportPath = telemetry::getDbusReportPath(id);
 
-    dbus::utility::async_method_call(
-        asyncResp,
+    crow::connections::systemBus->async_method_call(
         [asyncResp, id](const boost::system::error_code& ec) {
             /*
              * boost::system::errc and std::errc are missing value

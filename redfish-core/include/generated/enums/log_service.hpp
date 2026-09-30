@@ -70,7 +70,6 @@ enum class LogDiagnosticDataTypes{
     PreOS,
     OS,
     OEM,
-    Device,
 };
 
 enum class LogPurpose{
@@ -167,7 +166,6 @@ NLOHMANN_JSON_SERIALIZE_ENUM(LogDiagnosticDataTypes, {
     {LogDiagnosticDataTypes::PreOS, "PreOS"},
     {LogDiagnosticDataTypes::OS, "OS"},
     {LogDiagnosticDataTypes::OEM, "OEM"},
-    {LogDiagnosticDataTypes::Device, "Device"},
 });
 
 NLOHMANN_JSON_SERIALIZE_ENUM(LogPurpose, {
@@ -193,13 +191,5 @@ NLOHMANN_JSON_SERIALIZE_ENUM(TransferProtocolType, {
     {TransferProtocolType::OEM, "OEM"},
 });
 
-NLOHMANN_JSON_SERIALIZE_ENUM(AutoClearResolvedEntries, {
-    {AutoClearResolvedEntries::Invalid, "Invalid"},
-    {AutoClearResolvedEntries::ClearEventGroup, "ClearEventGroup"},
-    {AutoClearResolvedEntries::RetainCauseResolutionEntries, "RetainCauseResolutionEntries"},
-    {AutoClearResolvedEntries::UpdateCauseEntry, "UpdateCauseEntry"},
-    {AutoClearResolvedEntries::None, "None"},
-});
-
+}
 // clang-format on
-} // namespace log_service

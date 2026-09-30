@@ -2,14 +2,7 @@
 // SPDX-FileCopyrightText: Copyright OpenBMC Authors
 #pragma once
 
-#include "bmcweb_config.h"
-
 #include "app.hpp"
-#include "async_resp.hpp"
-#include "dbus_utility.hpp"
-#include "error_messages.hpp"
-#include "http_request.hpp"
-#include "logging.hpp"
 #include "query.hpp"
 #include "registries/privilege_registry.hpp"
 #include "utils/sw_utils.hpp"
@@ -17,13 +10,7 @@
 // Validate multi-host vs single-host system name
 #include "system_utils.hpp"
 
-#include <boost/beast/http/verb.hpp>
 #include <boost/url/format.hpp>
-
-#include <format>
-#include <functional>
-#include <memory>
-#include <string>
 
 namespace redfish
 {
@@ -608,8 +595,7 @@ static void setBiosPendingAttr(
                         if ((attrType == "String") ||
                             (attrType == "Enumeration"))
                         {
-                            std::string attrReqVal =
-                                pendingAttrIt.value().get<std::string>();
+                            std::string attrReqVal = pendingAttrIt.value();
                             // read the bound values for the attribute
                             const std::vector<AttrBoundType> boundValues =
                                 std::get<
@@ -725,8 +711,7 @@ static void setBiosPendingAttr(
                         }
                         else if (attrType == "Integer")
                         {
-                            int64_t attrReqVal =
-                                pendingAttrIt.value().get<int64_t>();
+                            int64_t attrReqVal = pendingAttrIt.value();
                             pendingAttrs.emplace(
                                 pendingAttrIt.key(),
                                 std::make_tuple(attrItType, attrReqVal));
@@ -998,8 +983,7 @@ inline void handleBiosResetPost(
     std::string resetFlag =
         "xyz.openbmc_project.BIOSConfig.Manager.ResetFlag.FactoryDefaults";
 
-    dbus::utility::async_method_call(
-        asyncResp,
+    crow::connections::systemBus->async_method_call(
         [asyncResp](const boost::system::error_code& ec) {
             if (ec)
             {

@@ -3,32 +3,18 @@
 #pragma once
 
 #include "app.hpp"
-#include "async_resp.hpp"
 #include "error_messages.hpp"
 #include "http_request.hpp"
 #include "http_response.hpp"
-#include "human_sort.hpp"
-#include "logging.hpp"
 #include "query.hpp"
 #include "registries/privilege_registry.hpp"
-#include "str_utility.hpp"
+#include "utility.hpp"
+#include "utils/json_utils.hpp"
 
-#include <boost/beast/http/field.hpp>
-#include <boost/beast/http/status.hpp>
-#include <boost/beast/http/verb.hpp>
 #include <boost/url/format.hpp>
 
-#include <algorithm>
-#include <array>
-#include <filesystem>
-#include <format>
-#include <functional>
-#include <memory>
 #include <ranges>
 #include <string>
-#include <system_error>
-#include <utility>
-#include <vector>
 
 namespace redfish
 {
@@ -210,6 +196,7 @@ inline void jsonSchemaIndexGet(
     json["@odata.type"] = "#JsonSchemaFileCollection.JsonSchemaFileCollection";
     json["Name"] = "JsonSchemaFile Collection";
     json["Description"] = "Collection of JsonSchemaFiles";
+    nlohmann::json::array_t members;
 
     std::error_code ec;
     std::filesystem::directory_iterator dirList(
@@ -219,8 +206,6 @@ inline void jsonSchemaIndexGet(
         messages::internalError(asyncResp->res);
         return;
     }
-
-    std::vector<std::string> schemaNames;
     for (const std::filesystem::path& file : dirList)
     {
         std::string filename = file.filename();
@@ -230,18 +215,12 @@ inline void jsonSchemaIndexGet(
         {
             continue;
         }
-        schemaNames.emplace_back(split[0]);
-    }
-    std::ranges::sort(schemaNames, AlphanumLess<std::string>());
-
-    nlohmann::json::array_t members;
-    for (const std::string& schema : schemaNames)
-    {
         nlohmann::json::object_t member;
         member["@odata.id"] =
-            boost::urls::format("/redfish/v1/JsonSchemas/{}", schema);
+            boost::urls::format("/redfish/v1/JsonSchemas/{}", split[0]);
         members.emplace_back(std::move(member));
     }
+
     json["Members@odata.count"] = members.size();
     json["Members"] = std::move(members);
 }
@@ -377,7 +356,7 @@ inline void requestRoutesRedfish(App& app)
         .methods(boost::beast::http::verb::get)(
             std::bind_front(redfishGet, std::ref(app)));
 
-    BMCWEB_ROUTE(app, "/redfish/v1/JsonSchemas/<str>/<str>/")
+    BMCWEB_ROUTE(app, "/redfish/v1/JsonSchemas/<str>/<str>")
         .privileges(redfish::privileges::getJsonSchemaFile)
         .methods(boost::beast::http::verb::get)(
             std::bind_front(jsonSchemaGetFile, std::ref(app)));

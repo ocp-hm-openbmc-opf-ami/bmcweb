@@ -13,7 +13,6 @@
 
 #include <array>
 #include <string>
-#include <utility>
 
 // Wrapper for boost::async_pipe ensuring proper pipe cleanup
 class CredentialsPipe
@@ -22,9 +21,6 @@ class CredentialsPipe
     explicit CredentialsPipe(boost::asio::io_context& io) : impl(io), read(io)
     {
         boost::system::error_code ec;
-
-        // Unclear why tidy complains here.
-        // NOLINTNEXTLINE(misc-include-cleaner)
         boost::asio::connect_pipe(read, impl, ec);
         if (ec)
         {
@@ -39,7 +35,6 @@ class CredentialsPipe
 
     ~CredentialsPipe()
     {
-        // NOLINTNEXTLINE(misc-include-cleaner)
         explicit_bzero(user.data(), user.capacity());
         explicit_bzero(pass.data(), pass.capacity());
     }

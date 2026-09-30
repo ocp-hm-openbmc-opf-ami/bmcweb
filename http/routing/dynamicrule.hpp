@@ -1,21 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright OpenBMC Authors
 #pragma once
-#include "async_resp.hpp"
 #include "baserule.hpp"
-#include "http_request.hpp"
 #include "privilegeparametertraits.hpp"
 #include "ruleparametertraits.hpp"
 #include "websocket.hpp"
 
-#include <boost/callable_traits/args.hpp>
+#include <boost/beast/http/verb.hpp>
 
 #include <functional>
-#include <memory>
-#include <stdexcept>
+#include <limits>
 #include <string>
-#include <tuple>
-#include <vector>
+#include <type_traits>
 
 namespace crow
 {

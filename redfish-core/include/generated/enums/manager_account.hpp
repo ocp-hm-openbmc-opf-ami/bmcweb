@@ -18,7 +18,6 @@ enum class AccountTypes{
     KVMIP,
     VirtualMedia,
     WebUI,
-    ControlPanel,
 };
 
 enum class SNMPAuthenticationProtocols{
@@ -52,7 +51,6 @@ NLOHMANN_JSON_SERIALIZE_ENUM(AccountTypes, {
     {AccountTypes::KVMIP, "KVMIP"},
     {AccountTypes::VirtualMedia, "VirtualMedia"},
     {AccountTypes::WebUI, "WebUI"},
-    {AccountTypes::ControlPanel, "ControlPanel"},
 });
 
 NLOHMANN_JSON_SERIALIZE_ENUM(SNMPAuthenticationProtocols, {
@@ -75,5 +73,5 @@ NLOHMANN_JSON_SERIALIZE_ENUM(SNMPEncryptionProtocols, {
     {SNMPEncryptionProtocols::CFB128_AES256, "CFB128_AES256"},
 });
 
+}
 // clang-format on
-} // namespace manager_account

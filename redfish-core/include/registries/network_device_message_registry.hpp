@@ -17,11 +17,9 @@
 
 // clang-format off
 
-namespace redfish::registries
+namespace redfish::registries::network_device
 {
-struct NetworkDevice
-{
-static constexpr Header header = {
+const Header header = {
     "Copyright 2019-2023 DMTF. All rights reserved.",
     "#MessageRegistry.v1_6_2.MessageRegistry",
     1,
@@ -33,11 +31,10 @@ static constexpr Header header = {
     "NetworkDevice",
     "DMTF",
 };
-
-static constexpr const char* url =
+constexpr const char* url =
     "https://redfish.dmtf.org/registries/NetworkDevice.1.0.3.json";
 
-static constexpr std::array registry =
+constexpr std::array registry =
 {
     MessageEntry{
         "CableInserted",
@@ -135,9 +132,4 @@ enum class Index
     degradedConnectionEstablished = 4,
     linkFlapDetected = 5,
 };
-}; // struct network_device
-
-[[gnu::constructor]] inline void registerNetworkDevice()
-{ registerRegistry<NetworkDevice>(); }
-
-} // namespace redfish::registries
+} // namespace redfish::registries::network_device

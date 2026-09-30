@@ -17,11 +17,9 @@
 
 // clang-format off
 
-namespace redfish::registries
+namespace redfish::registries::task_event
 {
-struct TaskEvent
-{
-static constexpr Header header = {
+const Header header = {
     "Copyright 2014-2020 DMTF in cooperation with the Storage Networking Industry Association (SNIA). All rights reserved.",
     "#MessageRegistry.v1_4_1.MessageRegistry",
     1,
@@ -33,11 +31,10 @@ static constexpr Header header = {
     "TaskEvent",
     "DMTF",
 };
-
-static constexpr const char* url =
+constexpr const char* url =
     "https://redfish.dmtf.org/registries/TaskEvent.1.0.3.json";
 
-static constexpr std::array registry =
+constexpr std::array registry =
 {
     MessageEntry{
         "TaskAborted",
@@ -162,9 +159,4 @@ enum class Index
     taskResumed = 7,
     taskStarted = 8
 };
-}; // struct task_event
-
-[[gnu::constructor]] inline void registerTaskEvent()
-{ registerRegistry<TaskEvent>(); }
-
-} // namespace redfish::registries
+} // namespace redfish::registries::task_event

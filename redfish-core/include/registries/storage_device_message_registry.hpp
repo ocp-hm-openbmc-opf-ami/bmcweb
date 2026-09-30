@@ -17,11 +17,9 @@
 
 // clang-format off
 
-namespace redfish::registries
+namespace redfish::registries::storage_device
 {
-struct StorageDevice
-{
-static constexpr Header header = {
+const Header header = {
     "Copyright 2020-2023 DMTF. All rights reserved.",
     "#MessageRegistry.v1_6_2.MessageRegistry",
     1,
@@ -33,11 +31,10 @@ static constexpr Header header = {
     "StorageDevice",
     "DMTF",
 };
-
-static constexpr const char* url =
+constexpr const char* url =
     "https://redfish.dmtf.org/registries/StorageDevice.1.2.1.json";
 
-static constexpr std::array registry =
+constexpr std::array registry =
 {
     MessageEntry{
         "BatteryCharging",
@@ -496,9 +493,4 @@ enum class Index
     writeCacheProtected = 32,
     writeCacheTemporarilyDegraded = 33,
 };
-}; // struct storage_device
-
-[[gnu::constructor]] inline void registerStorageDevice()
-{ registerRegistry<StorageDevice>(); }
-
-} // namespace redfish::registries
+} // namespace redfish::registries::storage_device

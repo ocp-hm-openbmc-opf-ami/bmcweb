@@ -17,11 +17,9 @@
 
 // clang-format off
 
-namespace redfish::registries
+namespace redfish::registries::eventlog
 {
-struct EventLog
-{
-static constexpr Header header = {
+const Header header = {
     "Copyright 2023 OpenBMC. All rights reserved.",
     "#MessageRegistry.v1_4_0.MessageRegistry",
     1,
@@ -33,8 +31,7 @@ static constexpr Header header = {
     "EventLog",
     "EventLog",
 };
-static constexpr const char* url = nullptr;
-static constexpr std::array registry =
+constexpr std::array registry =
 {
 		MessageEntry{
         "ResourceAdded",
@@ -109,9 +106,4 @@ enum class Index
 	alert = 5,
 	triggerAlert  = 6
 };
-}; // struct EventLog
-
-[[gnu::constructor]] inline void registerEventLog()
-{ registerRegistry<EventLog>(); }
-
-} // namespace redfish::registries
+} // namespace redfish::registries::openbmc
