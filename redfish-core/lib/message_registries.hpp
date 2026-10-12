@@ -72,6 +72,14 @@ inline void handleMessageRegistryFileCollectionGet(
         members.emplace_back(std::move(member));
     }
 
+    // PrivilegeRegistry uses a bespoke response format (Mappings instead of
+    // Messages), so it isn't registered in allRegistries() and must be added
+    // to the collection explicitly.
+    nlohmann::json::object_t privilegeRegistryMember;
+    privilegeRegistryMember["@odata.id"] =
+        "/redfish/v1/Registries/PrivilegeRegistry";
+    members.emplace_back(std::move(privilegeRegistryMember));
+
     asyncResp->res.jsonValue["Members@odata.count"] = members.size();
 }
 
