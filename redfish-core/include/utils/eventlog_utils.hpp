@@ -795,7 +795,7 @@ inline void afterLogEntriesGetManagedObjects(
 
     std::ranges::sort(entriesArray, [](const nlohmann::json& left,
                                        const nlohmann::json& right) {
-		            uint32_t leftId = 0;
+        uint32_t leftId = 0;
         uint32_t rightId = 0;
         parseEntryId(left["Id"].get<std::string>(), leftId);
         parseEntryId(right["Id"].get<std::string>(), rightId);
