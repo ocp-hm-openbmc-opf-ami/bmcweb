@@ -117,6 +117,66 @@ enum class DumpCreationProgress
     DUMP_CREATE_INPROGRESS
 };
 
+inline std::string timeFormat(std::string timestamp)
+{
+    std::size_t dot = timestamp.find_first_of('.');
+    std::size_t plus = timestamp.find_first_of('+');
+    if (dot != std::string::npos && plus != std::string::npos)
+    {
+        timestamp.erase(dot, plus - dot);
+    }
+    return timestamp;
+}
+
+inline std::string translateSeverityDbusToRedfish(const std::string& s)
+{
+    if ((s == "xyz.openbmc_project.Logging.Entry.Level.Alert") ||
+        (s == "xyz.openbmc_project.Logging.Entry.Level.Critical") ||
+        (s == "xyz.openbmc_project.Logging.Entry.Level.Emergency") ||
+        (s == "xyz.openbmc_project.Logging.Entry.Level.Error"))
+    {
+        return "Critical";
+    }
+    if ((s == "xyz.openbmc_project.Logging.Entry.Level.Debug") ||
+        (s == "xyz.openbmc_project.Logging.Entry.Level.Informational") ||
+        (s == "xyz.openbmc_project.Logging.Entry.Level.Notice"))
+    {
+        return "OK";
+    }
+    if (s == "xyz.openbmc_project.Logging.Entry.Level.Warning")
+    {
+        return "Warning";
+    }
+    if (s == "xyz.openbmc_project.Logging.Entry.Level.NotApplicable")
+    {
+        return "NotApplicable";
+    }
+    return "";
+}
+
+inline bool parseEntryId(const std::string& entryID, uint32_t& value)
+{
+    const auto* begin = entryID.data();
+    const auto* end = begin + entryID.size();
+    auto [ptr, ec] = std::from_chars(begin, end, value);
+    return ec == std::errc{} && ptr == end;
+}
+
+inline std::optional<bool> getProviderNotifyAction(const std::string& notify)
+{
+    std::optional<bool> notifyAction;
+    if (notify == "xyz.openbmc_project.Logging.Entry.Notify.Notify")
+    {
+        notifyAction = true;
+    }
+    else if (notify == "xyz.openbmc_project.Logging.Entry.Notify.Inhibit")
+    {
+        notifyAction = false;
+    }
+
+    return notifyAction;
+}
+
 const PropertyValue getCrashdumpConfig(
     const std::string& processName, const std::string& objectPath,
     const std::string& interfaceName, const std::string& propertyName)
@@ -1255,7 +1315,14 @@ inline void afterSELLogEntriesGetManagedObjects(
                                     entriesArray.emplace_back());
     }
 
-    redfish::json_util::sortJsonArrayByKey(entriesArray, "Id");
+    std::ranges::sort(entriesArray, [](const nlohmann::json& left,
+                                       const nlohmann::json& right) {
+        uint32_t leftId = 0;
+        uint32_t rightId = 0;
+        parseEntryId(left["Id"].get<std::string>(), leftId);
+        parseEntryId(right["Id"].get<std::string>(), rightId);
+        return leftId < rightId;
+    });
     asyncResp->res.jsonValue["Members@odata.count"] = entriesArray.size();
     asyncResp->res.jsonValue["Members"] = std::move(entriesArray);
 }
@@ -1349,6 +1416,14 @@ inline void handleLogServicesSELEntryDelete(
     {
         return;
     }
+
+    uint32_t entryIdNum = 0;
+    if (!parseEntryId(entryID, entryIdNum))
+    {
+        messages::resourceNotFound(asyncResp->res, "LogEntry", entryID);
+        return;
+    }
+
     dbus::utility::escapePathForDbus(entryId);
 
     // Process response from Logging service.
@@ -1377,7 +1452,7 @@ inline void handleLogServicesSELEntryDelete(
         respHandler, "xyz.openbmc_project.Logging",
         "/xyz/openbmc_project/logging/ipmi",
         "xyz.openbmc_project.Collection.DeleteLogType", "DeleteLogType", "ipmi",
-        static_cast<uint32_t>(std::stoi(entryID)));
+        entryIdNum);
 }
 
 inline void handleLogServicesSELEntryPatch(
@@ -1421,6 +1496,13 @@ inline void handleLogServicesSELEntryPatch(
 inline void dBusEntryDelete(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                             std::string logType, std::string entryID)
 {
+    uint32_t entryIdNum = 0;
+    if (!parseEntryId(entryID, entryIdNum))
+    {
+        messages::resourceNotFound(asyncResp->res, "LogEntry", entryID);
+        return;
+    }
+
     dbus::utility::escapePathForDbus(entryID);
 
     // Process response from Logging service.
@@ -1450,7 +1532,7 @@ inline void dBusEntryDelete(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
         respHandler, "xyz.openbmc_project.Logging",
         "/xyz/openbmc_project/logging/ipmi",
         "xyz.openbmc_project.Collection.DeleteLogType", "DeleteLogType",
-        logType, static_cast<uint32_t>(std::stoi(entryID)));
+        logType, entryIdNum);
 }
 
 inline void handleLogServicesSELClearLogPost(

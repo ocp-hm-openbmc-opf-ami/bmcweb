@@ -795,8 +795,11 @@ inline void afterLogEntriesGetManagedObjects(
 
     std::ranges::sort(entriesArray, [](const nlohmann::json& left,
                                        const nlohmann::json& right) {
-        return std::stoi(left["Id"].get<std::string>()) <=
-               std::stoi(right["Id"].get<std::string>());
+		            uint32_t leftId = 0;
+        uint32_t rightId = 0;
+        parseEntryId(left["Id"].get<std::string>(), leftId);
+        parseEntryId(right["Id"].get<std::string>(), rightId);
+        return leftId < rightId;
     });
     asyncResp->res.jsonValue["Members@odata.count"] = entriesArray.size();
     asyncResp->res.jsonValue["Members"] = std::move(entriesArray);
