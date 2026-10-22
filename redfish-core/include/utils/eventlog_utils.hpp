@@ -29,6 +29,7 @@
 #include <sdbusplus/unpack_properties.hpp>
 
 #include <algorithm>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -42,11 +43,21 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
 namespace redfish
 {
+
+inline bool parseEntryId(const std::string& entryID, uint32_t& value)
+{
+    const auto* begin = entryID.data();
+    const auto* end = begin + entryID.size();
+    auto [ptr, ec] = std::from_chars(begin, end, value);
+    return ec == std::errc{} && ptr == end;
+}
+
 namespace eventlog_utils
 {
 

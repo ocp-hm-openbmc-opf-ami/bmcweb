@@ -154,14 +154,6 @@ inline std::string translateSeverityDbusToRedfish(const std::string& s)
     return "";
 }
 
-inline bool parseEntryId(const std::string& entryID, uint32_t& value)
-{
-    const auto* begin = entryID.data();
-    const auto* end = begin + entryID.size();
-    auto [ptr, ec] = std::from_chars(begin, end, value);
-    return ec == std::errc{} && ptr == end;
-}
-
 inline std::optional<bool> getProviderNotifyAction(const std::string& notify)
 {
     std::optional<bool> notifyAction;
