@@ -387,7 +387,7 @@ TEST(ReadJsonPatch, VerifyReadJsonPatchIntegerReturnsOutOfRange)
         res.jsonValue["error"]["@Message.ExtendedInfo"];
     EXPECT_THAT(resExtInfo[0]["@odata.type"], "#Message.v1_3_0.Message");
     EXPECT_THAT(resExtInfo[0]["MessageId"],
-                "Base.1.19.PropertyValueOutOfRange");
+                "Base.1.24.PropertyValueOutOfRange");
     EXPECT_THAT(resExtInfo[0]["MessageSeverity"], "Warning");
 }
 
