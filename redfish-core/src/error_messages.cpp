@@ -224,11 +224,23 @@ void propertyDuplicate(crow::Response& res, std::string_view arg1)
 
 /**
  * @internal
- * @brief Formats PropertyUnknown message into JSON
+ * @brief Formats PropertyNotApplicable message into JSON
  *
  * See header file for more information
  * @endinternal
  */
+nlohmann::json::object_t propertyNotApplicable(std::string_view arg1)
+{
+    return getLog(redfish::registries::Base::Index::propertyNotApplicable,
+                  std::to_array({arg1}));
+}
+
+void propertyNotApplicable(crow::Response& res, std::string_view arg1)
+{
+    res.result(boost::beast::http::status::bad_request);
+    addMessageToErrorJson(res.jsonValue, propertyNotApplicable(arg1));
+}
+
 nlohmann::json::object_t propertyUnknown(std::string_view arg1)
 {
     return getLog(redfish::registries::Base::Index::propertyUnknown,

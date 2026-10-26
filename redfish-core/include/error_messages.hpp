@@ -96,6 +96,15 @@ nlohmann::json::object_t propertyDuplicate(std::string_view arg1);
 void propertyDuplicate(crow::Response& res, std::string_view arg1);
 
 /**
+ * @brief Formats PropertyNotApplicable message into JSON
+ * Message body: "The property <arg1> is not supported for modification
+ * operations for the resource."
+ */
+nlohmann::json::object_t propertyNotApplicable(std::string_view arg1);
+
+void propertyNotApplicable(crow::Response& res, std::string_view arg1);
+
+/**
  * @brief Formats PropertyUnknown message into JSON
  * Message body: "The property <arg1> is not in the list of valid properties for
  * the resource."
