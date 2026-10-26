@@ -1882,7 +1882,6 @@ void handleEventServiceSubscriptionPostMember(
     std::string destUrl;
     std::string protocol;
     std::optional<bool> verifyCertificate;
-    std::optional<std::string> vId;
     std::optional<std::string> context;
     std::optional<std::string> subscriptionType;
     std::optional<std::string> eventFormatType2;
@@ -1930,7 +1929,6 @@ void handleEventServiceSubscriptionPostMember(
             "RegistryPrefixes", regPrefixes,               //
             "MessageIds", msgIds,                          //
             "OriginResources", originResources,            //
-            "Id", vId,                                     //
             "DeliveryRetryPolicy", retryPolicy,            //
             "MetricReportDefinitions", mrdJsonArray,       //
             "ResourceTypes", resTypes,                     //
@@ -1988,13 +1986,6 @@ void handleEventServiceSubscriptionPostMember(
             messages::propertyValueIncorrect(asyncResp->res, "URI", param);
             return;
         }
-    }
-
-    if (vId)
-    {
-        messages::propertyNotWritable(asyncResp->res, "Id");
-        asyncResp->res.result(boost::beast::http::status::bad_request);
-        return;
     }
 
     if (protocol == "Oem" || protocol == "Kafka")
@@ -2695,8 +2686,6 @@ inline void requestRoutesEventDestination(App& app)
 
             if (isSnmpEthEntry)
             {
-                std::optional<std::string> vId;
-                std::optional<std::string> name;
                 std::optional<std::string> context;
                 std::optional<std::string> eventFormatType2;
                 std::optional<std::string> subscriptionType;
@@ -2707,8 +2696,6 @@ inline void requestRoutesEventDestination(App& app)
                         "Protocol", protocol,                //
                         "SNMP", snmpObj,                     //
                         "Oem/Ami/UserName", smtpUserName,    //
-                        "Id", vId,                           //
-                        "Name", name,                        //
                         "Context", context,                  //
                         "EventFormatType", eventFormatType2, //
                         "SubscriptionType", subscriptionType //
@@ -2718,16 +2705,6 @@ inline void requestRoutesEventDestination(App& app)
                 }
 
                 bool hasReadOnlyError = false;
-                if (vId)
-                {
-                    messages::propertyNotWritable(asyncResp->res, "Id");
-                    hasReadOnlyError = true;
-                }
-                if (name)
-                {
-                    messages::propertyNotWritable(asyncResp->res, "Name");
-                    hasReadOnlyError = true;
-                }
                 if (context)
                 {
                     messages::propertyNotWritable(asyncResp->res, "Context");
@@ -2902,8 +2879,6 @@ inline void requestRoutesEventDestination(App& app)
             std::optional<uint64_t> hbIntervalMinutes;
             std::optional<bool> verifyCertificate;
             std::optional<std::vector<nlohmann::json::object_t>> headers;
-            std::optional<std::string> vId;
-            std::optional<std::string> name;
             std::optional<std::string> eventFormatType2;
             std::optional<std::string> subscriptionType;
 
@@ -2918,8 +2893,6 @@ inline void requestRoutesEventDestination(App& app)
                     "HttpHeaders", headers,                        //
                     "SendHeartbeat", sendHeartbeat,                //
                     "VerifyCertificate", verifyCertificate,        //
-                    "Id", vId,                                     //
-                    "Name", name,                                  //
                     "EventFormatType", eventFormatType2,           //
                     "SubscriptionType", subscriptionType           //
                     ))
@@ -2928,16 +2901,6 @@ inline void requestRoutesEventDestination(App& app)
             }
 
             bool hasReadOnlyError = false;
-            if (vId)
-            {
-                messages::propertyNotWritable(asyncResp->res, "Id");
-                hasReadOnlyError = true;
-            }
-            if (name)
-            {
-                messages::propertyNotWritable(asyncResp->res, "Name");
-                hasReadOnlyError = true;
-            }
             if (eventFormatType2)
             {
                 messages::propertyNotWritable(asyncResp->res,
