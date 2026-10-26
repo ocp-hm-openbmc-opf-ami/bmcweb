@@ -4715,7 +4715,6 @@ inline void handleComputerSystemPatch(
     std::optional<nlohmann::json> serialConsole;
     std::optional<nlohmann::json> virtualMediaConfig;
     std::optional<nlohmann::json> kvmConfig;
-    std::optional<std::string> vId;
     std::optional<nlohmann::json> oem;
 
     // clang-format off
@@ -4743,7 +4742,6 @@ inline void handleComputerSystemPatch(
             "SerialConsole", serialConsole, //
             "VirtualMediaConfig", virtualMediaConfig, //
             "GraphicalConsole", kvmConfig, //
-            "Id", vId, //
             "Oem", oem //
             ))
 
@@ -4751,13 +4749,6 @@ inline void handleComputerSystemPatch(
         return;
     }
     
-    if (vId)
-    {
-        messages::propertyNotWritable(asyncResp->res, "Id");
-        asyncResp->res.result(boost::beast::http::status::bad_request);
-        return;
-    }
-
     if (assetTag)
     {
         setAssetTag(asyncResp, *assetTag);

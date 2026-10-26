@@ -1546,7 +1546,6 @@ inline void handleManagersNetworkProtocolPatch(
     std::optional<nlohmann::json> bmcweb;
     std::optional<nlohmann::json> ssh;
     std::optional<nlohmann::json> snmp;
-    std::optional<std::string> vId;
     std::optional<bool> bmcwebMasked;
     std::optional<bool> bmcwebRunning;
     std::optional<bool> ipmbMasked;
@@ -1570,7 +1569,7 @@ inline void handleManagersNetworkProtocolPatch(
 
     if (!json_util::readJsonPatch(
             req, asyncResp->res, "HostName", newHostName, "NTP", ntp, "IPMI",
-            ipmi, "HTTPS", bmcweb, "SSH", ssh, "SNMP", snmp, "Id", vId,
+            ipmi, "HTTPS", bmcweb, "SSH", ssh, "SNMP", snmp,
             "Oem/Ami/HTTPS/Masked", bmcwebMasked, "Oem/Ami/HTTPS/Running",
             bmcwebRunning, "Oem/Ami/IPMB/ProtocolEnabled", ipmbEnabled,
             "Oem/Ami/IPMB/Masked", ipmbMasked, "Oem/Ami/IPMB/Running",
@@ -1580,13 +1579,6 @@ inline void handleManagersNetworkProtocolPatch(
             oemCommunityStrings, "Oem/Ami/SNMP/SNMPTrapStatus",
             oemSnmpTrapStatus))
     {
-        return;
-    }
-
-    if (vId)
-    {
-        messages::propertyNotWritable(asyncResp->res, "Id");
-        asyncResp->res.result(boost::beast::http::status::bad_request);
         return;
     }
 

@@ -1360,7 +1360,6 @@ inline void handleManagerPatch(
     std::optional<std::string> datetime;
     std::optional<std::string> timeZoneName;
     std::optional<bool> locationIndicatorActive;
-    std::optional<std::string> vId;
     std::optional<nlohmann::json::object_t> pidControllers;
     std::optional<nlohmann::json::object_t> fanControllers;
     std::optional<nlohmann::json::object_t> fanZones;
@@ -1377,7 +1376,6 @@ inline void handleManagerPatch(
               "Oem/OpenBmc/Fan/PidControllers", pidControllers, //
               "Oem/OpenBmc/Fan/Profile", profile, //
               "Oem/OpenBmc/Fan/StepwiseControllers", stepwiseControllers, // */
-              "Id", vId, //
               "TimeZoneName", timeZoneName, //
               "LocationIndicatorActive", locationIndicatorActive, //
               "ServiceIdentification", serviceIdentification    //
@@ -1386,12 +1384,6 @@ inline void handleManagerPatch(
             return;
         }
     // clang-format on
-    if (vId)
-    {
-        messages::propertyNotWritable(asyncResp->res, "Id");
-        asyncResp->res.result(boost::beast::http::status::bad_request);
-        return;
-    }
     if (activeSoftwareImageOdataId)
     {
         setActiveFirmwareImage(asyncResp, *activeSoftwareImageOdataId);
@@ -2132,33 +2124,10 @@ inline void requestRoutesManagerSerialInterface(App& app)
                                                : console1DbusObject;
 
                 std::optional<std::string> bitRate;
-                std::optional<std::string> vId;
-                std::optional<std::string> name;
-                std::optional<std::string> description;
                 if (!json_util::readJsonPatch(req, asyncResp->res, "BitRate",
-                                              bitRate, "Id", vId, "Name", name,
-                                              "Description", description))
+                                              bitRate))
                 {
                     return;
-                }
-                if (vId)
-                {
-                    messages::propertyNotWritable(asyncResp->res, "Id");
-                    asyncResp->res.result(
-                        boost::beast::http::status::bad_request);
-                }
-                if (name)
-                {
-                    messages::propertyNotWritable(asyncResp->res, "Name");
-                    asyncResp->res.result(
-                        boost::beast::http::status::bad_request);
-                }
-                if (description)
-                {
-                    messages::propertyNotWritable(asyncResp->res,
-                                                  "Description");
-                    asyncResp->res.result(
-                        boost::beast::http::status::bad_request);
                 }
                 if (!bitRate)
                 {
@@ -2288,38 +2257,12 @@ inline void requestRoutesManagerSerialInterface(App& app)
             std::optional<std::string> parity;
             std::optional<std::string> stopbits;
             std::optional<bool> interfaceEnabled;
-            std::optional<std::string> id;
-            std::optional<std::string> name;
-            std::optional<std::string> description;
 
             if (!json_util::readJsonPatch(
                     req, asyncResp->res, "BitRate", bitrate, "DataBits",
                     databits, "FlowControl", flowcontrol, "InterfaceEnabled",
-                    interfaceEnabled, "Parity", parity, "StopBits", stopbits,
-                    "Id", id, "Name", name, "Description", description))
+                    interfaceEnabled, "Parity", parity, "StopBits", stopbits))
             {
-                return;
-            }
-
-            bool badProp = false;
-            if (id)
-            {
-                messages::propertyNotWritable(asyncResp->res, "Id");
-                badProp = true;
-            }
-            if (name)
-            {
-                messages::propertyNotWritable(asyncResp->res, "Name");
-                badProp = true;
-            }
-            if (description)
-            {
-                messages::propertyNotWritable(asyncResp->res, "Description");
-                badProp = true;
-            }
-            if (badProp)
-            {
-                asyncResp->res.result(boost::beast::http::status::bad_request);
                 return;
             }
 

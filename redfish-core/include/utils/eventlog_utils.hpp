@@ -1030,7 +1030,6 @@ inline void dBusEventLogEntryPatch(
     std::optional<bool> resolved;
     std::optional<std::string> created;
     std::optional<std::string> entryType;
-    std::optional<std::string> id;
     std::optional<std::string> modified;
     std::optional<std::string> severity;
     if (!json_util::readJsonPatch(  //
@@ -1038,7 +1037,6 @@ inline void dBusEventLogEntryPatch(
             "Resolved", resolved,   //
             "Created", created,     //
             "EntryType", entryType, //
-            "Id", id,               //
             "Modified", modified,   //
             "Severity", severity    //
             ))
@@ -1055,11 +1053,6 @@ inline void dBusEventLogEntryPatch(
     {
         isInValid = true;
         messages::propertyNotWritable(asyncResp->res, "EntryType");
-    }
-    if (id)
-    {
-        isInValid = true;
-        messages::propertyNotWritable(asyncResp->res, "Id");
     }
     if (modified)
     {

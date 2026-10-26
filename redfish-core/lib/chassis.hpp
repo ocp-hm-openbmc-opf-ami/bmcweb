@@ -957,7 +957,6 @@ inline void handleChassisPatch(
 
                 std::optional<bool> locationIndicatorActive;
                 std::optional<std::string> indicatorLed;
-                std::optional<std::string> vId;
 
                 if (param.empty())
                 {
@@ -967,18 +966,9 @@ inline void handleChassisPatch(
                 if (!json_util::readJsonPatch(                              //
                         *reqCopy, asyncResp->res,                           //
                         "LocationIndicatorActive", locationIndicatorActive, //
-                        "IndicatorLED", indicatorLed,                       //
-                        "Id", vId                                           //
+                        "IndicatorLED", indicatorLed                        //
                         ))
                 {
-                    return;
-                }
-
-                if (vId)
-                {
-                    messages::propertyNotWritable(asyncResp->res, "Id");
-                    asyncResp->res.result(
-                        boost::beast::http::status::bad_request);
                     return;
                 }
 

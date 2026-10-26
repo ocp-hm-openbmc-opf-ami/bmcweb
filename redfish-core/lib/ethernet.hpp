@@ -3648,8 +3648,6 @@ inline void requestEthernetInterfacesRoutes(App& app)
             std::optional<std::string> fqdn;
             std::optional<std::string> macAddress;
             std::optional<std::string> ipv6DefaultGateway;
-            std::optional<std::string> id;
-            std::optional<std::string> name;
             std::optional<nlohmann::json> linkStatus;
             std::optional<std::vector<nlohmann::json::object_t>> ipv4Addresses;
             std::optional<std::vector<nlohmann::json::object_t>> ipv6Addresses;
@@ -3684,8 +3682,6 @@ inline void requestEthernetInterfacesRoutes(App& app)
                 "HostName", hostname, //
                 "IPv4StaticAddresses", ipv4StaticAddresses, //
                 "IPv6DefaultGateway", ipv6DefaultGateway, //
-                "Id", id,
-                "Name", name,
                 "LinkStatus", linkStatus,
                 "IPv4Addresses", ipv4Addresses,
                 "IPv6Addresses", ipv6Addresses,
@@ -3715,8 +3711,6 @@ inline void requestEthernetInterfacesRoutes(App& app)
                                                std::move(ipv4StaticAddresses),
                                            ipv6DefaultGateway =
                                                std::move(ipv6DefaultGateway),
-                                           id = std::move(id),
-                                           name = std::move(name),
                                            linkStatus = std::move(linkStatus),
                                            ipv4Addresses =
                                                std::move(ipv4Addresses),
@@ -4193,16 +4187,6 @@ inline void requestEthernetInterfacesRoutes(App& app)
                 {
                     handleIPv6DefaultGateway(ifaceId, *ipv6StaticDefaultGateway,
                                              ipv6GatewayData, asyncResp);
-                }
-
-                if (id)
-                {
-                    messages::propertyNotWritable(asyncResp->res, "Id");
-                }
-
-                if (name)
-                {
-                    messages::propertyNotWritable(asyncResp->res, "Name");
                 }
 
                 if (linkStatus)
