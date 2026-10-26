@@ -78,7 +78,8 @@ void addMessageToErrorJson(nlohmann::json& target,
     {
         auto successmessageIdIterator = messageObj->find("MessageId");
         if (successmessageIdIterator != messageObj->end() &&
-            successmessageIdIterator->second == "Base.1.19.Success")
+            successmessageIdIterator->second ==
+                std::string(messageVersionPrefix) + "Success")
         {
             bool successPresent = false;
             const auto* extendedArray =
