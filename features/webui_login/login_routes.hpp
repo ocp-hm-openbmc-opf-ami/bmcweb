@@ -13,6 +13,7 @@
 #include "sessions.hpp"
 #include "user_info_utils.hpp"
 #include "utils/ip_utils.hpp"
+#include "utils/log_utils.hpp"
 #include "webassets.hpp"
 
 #include <security/_pam_types.h>
