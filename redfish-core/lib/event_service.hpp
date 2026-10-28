@@ -1414,7 +1414,7 @@ inline void requestRoutesEventService(App& app)
                         if (smtp != nullptr && !smtp->is_object())
                         {
                             messages::propertyNotApplicable(asyncResp->res,
-                                                          "SMTP");
+                                                            "SMTP");
                             return;
                         }
                     }
@@ -2725,13 +2725,13 @@ inline void requestRoutesEventDestination(App& app)
                 if (eventFormatType2)
                 {
                     messages::propertyNotApplicable(asyncResp->res,
-                                                  "EventFormatType");
+                                                    "EventFormatType");
                     hasReadOnlyError = true;
                 }
                 if (subscriptionType)
                 {
                     messages::propertyNotApplicable(asyncResp->res,
-                                                  "SubscriptionType");
+                                                    "SubscriptionType");
                     hasReadOnlyError = true;
                 }
                 if (hasReadOnlyError)
@@ -2916,13 +2916,13 @@ inline void requestRoutesEventDestination(App& app)
             if (eventFormatType2)
             {
                 messages::propertyNotApplicable(asyncResp->res,
-                                              "EventFormatType");
+                                                "EventFormatType");
                 hasReadOnlyError = true;
             }
             if (subscriptionType)
             {
                 messages::propertyNotApplicable(asyncResp->res,
-                                              "SubscriptionType");
+                                                "SubscriptionType");
                 hasReadOnlyError = true;
             }
             if (destination)

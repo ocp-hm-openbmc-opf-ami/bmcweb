@@ -3480,7 +3480,7 @@ void handleSyslogCertificatePatch(
                     if (configuration_size == 0)
                     {
                         messages::propertyNotApplicable(asyncResp->res,
-                                                      "Configuration");
+                                                        "Configuration");
                         return;
                     }
 
