@@ -1467,13 +1467,13 @@ inline void handleSessionServicePatch(
             }
             if (redfishMaxSession)
             {
-                messages::propertyNotWritable(asyncResp->res,
+                messages::propertyNotApplicable(asyncResp->res,
                                               "RedfishMaxSession");
                 return;
             }
             if (kvmMaxSession)
             {
-                messages::propertyNotWritable(asyncResp->res, "KvmMaxSession");
+                messages::propertyNotApplicable(asyncResp->res, "KvmMaxSession");
                 return;
             }
 

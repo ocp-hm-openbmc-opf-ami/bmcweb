@@ -1822,8 +1822,8 @@ inline void setEthernetInterfaceBoolProperty(
                         "org.freedesktop.DBus.Error.PropertyReadOnly") ==
                     dbusError->name)
                 {
-                    BMCWEB_LOG_ERROR("D-Bus propertyNotWritable error: {}", ec);
-                    messages::propertyNotWritable(asyncResp->res,
+                    BMCWEB_LOG_ERROR("D-Bus propertyNotApplicable error: {}", ec);
+                    messages::propertyNotApplicable(asyncResp->res,
                                                   "InterfaceEnabled");
                     return;
                 }
@@ -4176,7 +4176,7 @@ inline void requestEthernetInterfacesRoutes(App& app)
 
                 if (ipv6DefaultGateway)
                 {
-                    messages::propertyNotWritable(asyncResp->res,
+                    messages::propertyNotApplicable(asyncResp->res,
                                                   "IPv6DefaultGateway");
                 }
 
@@ -4191,24 +4191,24 @@ inline void requestEthernetInterfacesRoutes(App& app)
 
                 if (linkStatus)
                 {
-                    messages::propertyNotWritable(asyncResp->res, "LinkStatus");
+                    messages::propertyNotApplicable(asyncResp->res, "LinkStatus");
                 }
 
                 if (ipv4Addresses)
                 {
-                    messages::propertyNotWritable(asyncResp->res,
+                    messages::propertyNotApplicable(asyncResp->res,
                                                   "IPv4Addresses");
                 }
 
                 if (ipv6Addresses)
                 {
-                    messages::propertyNotWritable(asyncResp->res,
+                    messages::propertyNotApplicable(asyncResp->res,
                                                   "IPv6Addresses");
                 }
 
                 if (status)
                 {
-                    messages::propertyNotWritable(asyncResp->res, "Status");
+                    messages::propertyNotApplicable(asyncResp->res, "Status");
                 }
 
                 if (mtuSize)

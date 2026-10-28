@@ -384,7 +384,7 @@ inline void handleAggregationSourcePatch(
             if (satelliteInfo.contains(aggregationSourceId))
             {
                 // Source exists but is read-only (from Entity Manager)
-                messages::propertyNotWritable(asyncResp->res, "UserName");
+                messages::propertyNotApplicable(asyncResp->res, "UserName");
                 return;
             }
 

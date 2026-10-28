@@ -1586,7 +1586,7 @@ inline void handleManagersNetworkProtocolPatch(
 
     if (newHostName)
     {
-        messages::propertyNotWritable(asyncResp->res, "HostName");
+        messages::propertyNotApplicable(asyncResp->res, "HostName");
         return;
     }
 

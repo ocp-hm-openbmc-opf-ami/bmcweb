@@ -1047,22 +1047,22 @@ inline void dBusEventLogEntryPatch(
     if (created)
     {
         isInValid = true;
-        messages::propertyNotWritable(asyncResp->res, "Created");
+        messages::propertyNotApplicable(asyncResp->res, "Created");
     }
     if (entryType)
     {
         isInValid = true;
-        messages::propertyNotWritable(asyncResp->res, "EntryType");
+        messages::propertyNotApplicable(asyncResp->res, "EntryType");
     }
     if (modified)
     {
         isInValid = true;
-        messages::propertyNotWritable(asyncResp->res, "Modified");
+        messages::propertyNotApplicable(asyncResp->res, "Modified");
     }
     if (severity)
     {
         isInValid = true;
-        messages::propertyNotWritable(asyncResp->res, "Severity");
+        messages::propertyNotApplicable(asyncResp->res, "Severity");
     }
     if (isInValid == true)
     {

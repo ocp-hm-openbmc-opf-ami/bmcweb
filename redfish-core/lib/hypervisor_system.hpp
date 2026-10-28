@@ -761,7 +761,7 @@ inline void handleHypervisorEthernetInterfacePatch(
 
     if (ipv4Addresses)
     {
-        messages::propertyNotWritable(asyncResp->res, "IPv4Addresses");
+        messages::propertyNotApplicable(asyncResp->res, "IPv4Addresses");
         return;
     }
 
