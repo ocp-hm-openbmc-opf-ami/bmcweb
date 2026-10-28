@@ -4895,7 +4895,7 @@ inline void handleComputerSystemPatch(
     {
         if (oem->empty())
         {
-            messages::propertyNotWritable(asyncResp->res, "Oem");
+            messages::propertyNotApplicable(asyncResp->res, "Oem");
             return;
         }
 
@@ -4910,7 +4910,7 @@ inline void handleComputerSystemPatch(
         {
             if (ami->empty())
             {
-                messages::propertyNotWritable(asyncResp->res, "Ami");
+                messages::propertyNotApplicable(asyncResp->res, "Ami");
                 return;
             }
 
@@ -5024,7 +5024,7 @@ inline void handleComputerSystemPatch(
                                         // property; reject PATCH attempts.
                                         if (running)
                                         {
-                                            messages::propertyNotWritable(
+                                            messages::propertyNotApplicable(
                                                 asyncResp->res, "Running");
                                             asyncResp->res.result(
                                                 boost::beast::http::status::
@@ -5052,7 +5052,7 @@ inline void handleComputerSystemPatch(
                                         }
                                         if (serviceEnabled)
                                         {
-                                            messages::propertyNotWritable(
+                                            messages::propertyNotApplicable(
                                                 asyncResp->res,
                                                 "ServiceEnabled");
                                             asyncResp->res.result(

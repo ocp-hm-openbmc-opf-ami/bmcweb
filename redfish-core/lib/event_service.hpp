@@ -1395,7 +1395,7 @@ inline void requestRoutesEventService(App& app)
 
                         if (smtp != nullptr && !smtp->is_object())
                         {
-                            messages::propertyNotWritable(asyncResp->res,
+                            messages::propertyNotApplicable(asyncResp->res,
                                                           "SMTP");
                             return;
                         }
@@ -2707,18 +2707,18 @@ inline void requestRoutesEventDestination(App& app)
                 bool hasReadOnlyError = false;
                 if (context)
                 {
-                    messages::propertyNotWritable(asyncResp->res, "Context");
+                    messages::propertyNotApplicable(asyncResp->res, "Context");
                     hasReadOnlyError = true;
                 }
                 if (eventFormatType2)
                 {
-                    messages::propertyNotWritable(asyncResp->res,
+                    messages::propertyNotApplicable(asyncResp->res,
                                                   "EventFormatType");
                     hasReadOnlyError = true;
                 }
                 if (subscriptionType)
                 {
-                    messages::propertyNotWritable(asyncResp->res,
+                    messages::propertyNotApplicable(asyncResp->res,
                                                   "SubscriptionType");
                     hasReadOnlyError = true;
                 }
@@ -2903,19 +2903,19 @@ inline void requestRoutesEventDestination(App& app)
             bool hasReadOnlyError = false;
             if (eventFormatType2)
             {
-                messages::propertyNotWritable(asyncResp->res,
+                messages::propertyNotApplicable(asyncResp->res,
                                               "EventFormatType");
                 hasReadOnlyError = true;
             }
             if (subscriptionType)
             {
-                messages::propertyNotWritable(asyncResp->res,
+                messages::propertyNotApplicable(asyncResp->res,
                                               "SubscriptionType");
                 hasReadOnlyError = true;
             }
             if (destination)
             {
-                messages::propertyNotWritable(asyncResp->res, "Destination");
+                messages::propertyNotApplicable(asyncResp->res, "Destination");
                 hasReadOnlyError = true;
             }
             if (hasReadOnlyError)

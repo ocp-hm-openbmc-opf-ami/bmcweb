@@ -3027,7 +3027,7 @@ inline void handleAccountRadiusPatch(
         std::size_t oem_size = oem.value().size();
         if (oem_size == 0)
         {
-            messages::propertyNotWritable(asyncResp->res, "Oem");
+            messages::propertyNotApplicable(asyncResp->res, "Oem");
             // Do not return here, allow partial patch
         }
 
@@ -3042,7 +3042,7 @@ inline void handleAccountRadiusPatch(
             std::size_t ami_size = ami.value().size();
             if (ami_size == 0)
             {
-                messages::propertyNotWritable(asyncResp->res, "Ami");
+                messages::propertyNotApplicable(asyncResp->res, "Ami");
                 // Do not return here, allow partial patch
             }
 
@@ -3056,7 +3056,7 @@ inline void handleAccountRadiusPatch(
                 std::size_t radius_size = radius.value().size();
                 if (radius_size == 0)
                 {
-                    messages::propertyNotWritable(asyncResp->res, "RADIUS");
+                    messages::propertyNotApplicable(asyncResp->res, "RADIUS");
                     // Do not return here, allow partial patch
                 }
 
@@ -3678,7 +3678,7 @@ inline void handleAccountServicePatch(
 
     if (serviceEnable)
     {
-        messages::propertyNotWritable(asyncResp->res, "ServiceEnabled");
+        messages::propertyNotApplicable(asyncResp->res, "ServiceEnabled");
         asyncResp->res.result(boost::beast::http::status::bad_request);
         return;
     }
@@ -3714,7 +3714,7 @@ inline void handleAccountServicePatch(
 
     if (maxPasswordLength)
     {
-        messages::propertyNotWritable(asyncResp->res, "MaxPasswordLength");
+        messages::propertyNotApplicable(asyncResp->res, "MaxPasswordLength");
     }
 
     if (passwordcomplexity)
@@ -4604,7 +4604,7 @@ inline void handleAccountCollectionPost(
         std::size_t oemObj_size = oemObj->size();
         if (oemObj_size == 0)
         {
-            messages::propertyNotWritable(asyncResp->res, "Oem");
+            messages::propertyNotApplicable(asyncResp->res, "Oem");
             return;
         }
         if (!json_util::readJson(*oemObj, asyncResp->res, "Ami", ami))
@@ -4621,7 +4621,7 @@ inline void handleAccountCollectionPost(
             std::size_t ami_size = ami.size();
             if (ami_size == 0)
             {
-                messages::propertyNotWritable(asyncResp->res, "Ami");
+                messages::propertyNotApplicable(asyncResp->res, "Ami");
                 return;
             }
             if (!json_util::readJson(ami, asyncResp->res, "ChannelPrivileges",
@@ -4640,7 +4640,7 @@ inline void handleAccountCollectionPost(
             {
                 if (snmp->empty())
                 {
-                    messages::propertyNotWritable(asyncResp->res, "SNMP");
+                    messages::propertyNotApplicable(asyncResp->res, "SNMP");
                     return;
                 }
                 if (!json_util::readJson(*snmp, asyncResp->res, "Algorithm",
@@ -4678,7 +4678,7 @@ inline void handleAccountCollectionPost(
             {
                 if (smtp->empty())
                 {
-                    messages::propertyNotWritable(asyncResp->res, "SMTP");
+                    messages::propertyNotApplicable(asyncResp->res, "SMTP");
                     return;
                 }
                 if (!json_util::readJson(*smtp, asyncResp->res, "SMTPMailId",

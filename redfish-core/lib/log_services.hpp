@@ -4755,7 +4755,7 @@ void handleSyslogCertificatePatch(
                         configuration.value().size();
                     if (configuration_size == 0)
                     {
-                        messages::propertyNotWritable(asyncResp->res,
+                        messages::propertyNotApplicable(asyncResp->res,
                                                       "Configuration");
                         return;
                     }

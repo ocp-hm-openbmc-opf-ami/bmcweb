@@ -70,7 +70,7 @@ void afterSetProperty(
             }
             if (errorName == "xyz.openbmc_project.Common.Error.NotAllowed")
             {
-                messages::propertyNotWritable(asyncResp->res,
+                messages::propertyNotApplicable(asyncResp->res,
                                               redfishPropertyName);
                 return;
             }
