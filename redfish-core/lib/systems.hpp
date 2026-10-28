@@ -5006,29 +5006,12 @@ inline void handleComputerSystemPatch(
                                         !solsshItem.empty())
                                     {
                                         std::string id;
-                                        std::optional<bool> serviceEnabled;
                                         std::optional<bool> masked;
-                                        std::optional<nlohmann::json> running;
 
                                         if (!json_util::readJson(
                                                 solsshItem, asyncResp->res,
-                                                "Id", id, "Masked", masked,
-                                                "ServiceEnabled",
-                                                serviceEnabled, "Running",
-                                                running))
+                                                "Id", id, "Masked", masked))
                                         {
-                                            return;
-                                        }
-
-                                        // Running is a read-only status
-                                        // property; reject PATCH attempts.
-                                        if (running)
-                                        {
-                                            messages::propertyNotApplicable(
-                                                asyncResp->res, "Running");
-                                            asyncResp->res.result(
-                                                boost::beast::http::status::
-                                                    bad_request);
                                             return;
                                         }
 
@@ -5049,16 +5032,6 @@ inline void handleComputerSystemPatch(
                                             messages::propertyValueNotInList(
                                                 asyncResp->res, id, "Id");
                                             continue;
-                                        }
-                                        if (serviceEnabled)
-                                        {
-                                            messages::propertyNotApplicable(
-                                                asyncResp->res,
-                                                "ServiceEnabled");
-                                            asyncResp->res.result(
-                                                boost::beast::http::status::
-                                                    bad_request);
-                                            return;
                                         }
                                         if (system_utils::isDualHostEnabled())
                                         {

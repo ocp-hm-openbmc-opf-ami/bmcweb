@@ -3607,7 +3607,6 @@ inline void handleAccountServicePatch(
     std::optional<uint32_t> unlockTimeout;
     std::optional<uint16_t> lockoutThreshold;
     std::optional<uint8_t> minPasswordLength;
-    std::optional<uint16_t> maxPasswordLength;
     LdapPatchParams ldapObject;
     std::optional<std::string> certificateMappingAttribute;
     std::optional<bool> respondToUnauthenticatedClients;
@@ -3616,7 +3615,6 @@ inline void handleAccountServicePatch(
     std::optional<std::string> httpBasicAuth;
     std::optional<std::string> passwordcomplexity;
     std::optional<uint8_t> RememberOldPasswordTimes;
-    std::optional<bool> serviceEnable;
     // clang-format off
     if (!json_util::readJsonPatch(
             req, asyncResp->res, //
@@ -3642,7 +3640,6 @@ inline void handleAccountServicePatch(
             "LDAP/RemoteRoleMapping", ldapObject.remoteRoleMapData, //
             "LDAP/ServiceAddresses", ldapObject.serviceAddressList, //
             "LDAP/ServiceEnabled", ldapObject.serviceEnabled, //
-            "MaxPasswordLength", maxPasswordLength, //
             "MinPasswordLength", minPasswordLength, //
             "Oem/OpenBMC/AuthMethods/BasicAuth", auth.basicAuth, //
             "Oem/OpenBMC/AuthMethods/Cookie", auth.cookie, //
@@ -3651,8 +3648,7 @@ inline void handleAccountServicePatch(
             "Oem/OpenBMC/AuthMethods/XToken", auth.xToken, //
             "HTTPBasicAuth", httpBasicAuth, //
             "Oem/Ami/PasswordPolicyComplexity",passwordcomplexity, //
-            "Oem/Ami/RememberOldPasswordTimes",RememberOldPasswordTimes, //
-            "ServiceEnabled", serviceEnable //
+            "Oem/Ami/RememberOldPasswordTimes",RememberOldPasswordTimes //
             ))
     {
         return;
@@ -3674,13 +3670,6 @@ inline void handleAccountServicePatch(
             messages::propertyValueNotInList(asyncResp->res, "HttpBasicAuth",
                                              *httpBasicAuth);
         }
-    }
-
-    if (serviceEnable)
-    {
-        messages::propertyNotApplicable(asyncResp->res, "ServiceEnabled");
-        asyncResp->res.result(boost::beast::http::status::bad_request);
-        return;
     }
 
     if (respondToUnauthenticatedClients)
@@ -3710,11 +3699,6 @@ inline void handleAccountServicePatch(
                 }
                 messages::success(asyncResp->res);
             });
-    }
-
-    if (maxPasswordLength)
-    {
-        messages::propertyNotApplicable(asyncResp->res, "MaxPasswordLength");
     }
 
     if (passwordcomplexity)

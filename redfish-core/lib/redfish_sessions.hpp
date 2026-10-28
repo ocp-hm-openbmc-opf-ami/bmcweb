@@ -1450,29 +1450,12 @@ inline void handleSessionServicePatch(
             std::optional<uint64_t> kvmSessionTimeout;
             std::optional<uint16_t> bmcwebPort;
             std::optional<uint16_t> kvmPort;
-            std::optional<uint16_t> redfishMaxSession;
-            std::optional<uint16_t> kvmMaxSession;
-            if (!json_util::readJson(
-                    *ami, asyncResp->res, "KVMSessionTimeout",
-                    kvmSessionTimeout, "BMCwebPort", bmcwebPort, "KVMPort",
-                    kvmPort, "RedfishMaxSession", redfishMaxSession,
-                    "KvmMaxSession", kvmMaxSession))
+            if (!json_util::readJson(*ami, asyncResp->res, "KVMSessionTimeout",
+                                     kvmSessionTimeout, "BMCwebPort",
+                                     bmcwebPort, "KVMPort", kvmPort))
             {
                 return;
             }
-            if (redfishMaxSession)
-            {
-                messages::propertyNotApplicable(asyncResp->res,
-                                                "RedfishMaxSession");
-                return;
-            }
-            if (kvmMaxSession)
-            {
-                messages::propertyNotApplicable(asyncResp->res,
-                                                "KvmMaxSession");
-                return;
-            }
-
             if (kvmSessionTimeout)
             {
                 if (*kvmSessionTimeout <= 86400 && *kvmSessionTimeout >= 30)
