@@ -1028,43 +1028,7 @@ inline void dBusEventLogEntryPatch(
     const std::string& entryId, const std::string& objectPath)
 {
     std::optional<bool> resolved;
-    std::optional<std::string> created;
-    std::optional<std::string> entryType;
-    std::optional<std::string> modified;
-    std::optional<std::string> severity;
-    if (!json_util::readJsonPatch(  //
-            req, asyncResp->res,    //
-            "Resolved", resolved,   //
-            "Created", created,     //
-            "EntryType", entryType, //
-            "Modified", modified,   //
-            "Severity", severity    //
-            ))
-    {
-        return;
-    }
-    bool isInValid = false;
-    if (created)
-    {
-        isInValid = true;
-        messages::propertyNotApplicable(asyncResp->res, "Created");
-    }
-    if (entryType)
-    {
-        isInValid = true;
-        messages::propertyNotApplicable(asyncResp->res, "EntryType");
-    }
-    if (modified)
-    {
-        isInValid = true;
-        messages::propertyNotApplicable(asyncResp->res, "Modified");
-    }
-    if (severity)
-    {
-        isInValid = true;
-        messages::propertyNotApplicable(asyncResp->res, "Severity");
-    }
-    if (isInValid == true)
+    if (!json_util::readJsonPatch(req, asyncResp->res, "Resolved", resolved))
     {
         return;
     }

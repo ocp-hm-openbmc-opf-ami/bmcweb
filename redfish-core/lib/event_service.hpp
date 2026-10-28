@@ -2699,18 +2699,14 @@ inline void requestRoutesEventDestination(App& app)
             if (isSnmpEthEntry)
             {
                 std::optional<std::string> context;
-                std::optional<std::string> eventFormatType2;
-                std::optional<std::string> subscriptionType;
 
-                if (!json_util::readJsonPatch(               //
-                        req, asyncResp->res,                 //
-                        "Destination", destination,          //
-                        "Protocol", protocol,                //
-                        "SNMP", snmpObj,                     //
-                        "Oem/Ami/UserName", smtpUserName,    //
-                        "Context", context,                  //
-                        "EventFormatType", eventFormatType2, //
-                        "SubscriptionType", subscriptionType //
+                if (!json_util::readJsonPatch(            //
+                        req, asyncResp->res,              //
+                        "Destination", destination,       //
+                        "Protocol", protocol,             //
+                        "SNMP", snmpObj,                  //
+                        "Oem/Ami/UserName", smtpUserName, //
+                        "Context", context                //
                         ))
                 {
                     return;
@@ -2720,18 +2716,6 @@ inline void requestRoutesEventDestination(App& app)
                 if (context)
                 {
                     messages::propertyNotApplicable(asyncResp->res, "Context");
-                    hasReadOnlyError = true;
-                }
-                if (eventFormatType2)
-                {
-                    messages::propertyNotApplicable(asyncResp->res,
-                                                    "EventFormatType");
-                    hasReadOnlyError = true;
-                }
-                if (subscriptionType)
-                {
-                    messages::propertyNotApplicable(asyncResp->res,
-                                                    "SubscriptionType");
                     hasReadOnlyError = true;
                 }
                 if (hasReadOnlyError)
@@ -2891,8 +2875,6 @@ inline void requestRoutesEventDestination(App& app)
             std::optional<uint64_t> hbIntervalMinutes;
             std::optional<bool> verifyCertificate;
             std::optional<std::vector<nlohmann::json::object_t>> headers;
-            std::optional<std::string> eventFormatType2;
-            std::optional<std::string> subscriptionType;
 
             if (!json_util::readJsonPatch(                         //
                     req, asyncResp->res,                           //
@@ -2904,27 +2886,13 @@ inline void requestRoutesEventDestination(App& app)
                     "HeartbeatIntervalMinutes", hbIntervalMinutes, //
                     "HttpHeaders", headers,                        //
                     "SendHeartbeat", sendHeartbeat,                //
-                    "VerifyCertificate", verifyCertificate,        //
-                    "EventFormatType", eventFormatType2,           //
-                    "SubscriptionType", subscriptionType           //
+                    "VerifyCertificate", verifyCertificate         //
                     ))
             {
                 return;
             }
 
             bool hasReadOnlyError = false;
-            if (eventFormatType2)
-            {
-                messages::propertyNotApplicable(asyncResp->res,
-                                                "EventFormatType");
-                hasReadOnlyError = true;
-            }
-            if (subscriptionType)
-            {
-                messages::propertyNotApplicable(asyncResp->res,
-                                                "SubscriptionType");
-                hasReadOnlyError = true;
-            }
             if (destination)
             {
                 messages::propertyNotApplicable(asyncResp->res, "Destination");
