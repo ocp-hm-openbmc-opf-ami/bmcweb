@@ -1776,9 +1776,10 @@ inline void setEthernetInterfaceBoolProperty(
                         "org.freedesktop.DBus.Error.PropertyReadOnly") ==
                     dbusError->name)
                 {
-                    BMCWEB_LOG_ERROR("D-Bus propertyNotApplicable error: {}", ec);
+                    BMCWEB_LOG_ERROR("D-Bus propertyNotApplicable error: {}",
+                                     ec);
                     messages::propertyNotApplicable(asyncResp->res,
-                                                  "InterfaceEnabled");
+                                                    "InterfaceEnabled");
                     return;
                 }
             }
@@ -4133,7 +4134,7 @@ inline void requestEthernetInterfacesRoutes(App& app)
                 if (ipv6DefaultGateway)
                 {
                     messages::propertyNotApplicable(asyncResp->res,
-                                                  "IPv6DefaultGateway");
+                                                    "IPv6DefaultGateway");
                 }
 
                 // Only proceed with IPv6 gateway D-Bus call if both IPv6
@@ -4147,19 +4148,20 @@ inline void requestEthernetInterfacesRoutes(App& app)
 
                 if (linkStatus)
                 {
-                    messages::propertyNotApplicable(asyncResp->res, "LinkStatus");
+                    messages::propertyNotApplicable(asyncResp->res,
+                                                    "LinkStatus");
                 }
 
                 if (ipv4Addresses)
                 {
                     messages::propertyNotApplicable(asyncResp->res,
-                                                  "IPv4Addresses");
+                                                    "IPv4Addresses");
                 }
 
                 if (ipv6Addresses)
                 {
                     messages::propertyNotApplicable(asyncResp->res,
-                                                  "IPv6Addresses");
+                                                    "IPv6Addresses");
                 }
 
                 if (status)

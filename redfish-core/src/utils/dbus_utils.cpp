@@ -71,7 +71,7 @@ void afterSetProperty(
             if (errorName == "xyz.openbmc_project.Common.Error.NotAllowed")
             {
                 messages::propertyNotApplicable(asyncResp->res,
-                                              redfishPropertyName);
+                                                redfishPropertyName);
                 return;
             }
             if (errorName == "xyz.openbmc_project.Common.Error.Unavailable")
