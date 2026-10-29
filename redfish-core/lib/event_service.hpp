@@ -2686,30 +2686,17 @@ inline void requestRoutesEventDestination(App& app)
 
             if (isSnmpEthEntry)
             {
-                std::optional<std::string> context;
-
-                if (!json_util::readJsonPatch(            //
-                        req, asyncResp->res,              //
-                        "Destination", destination,       //
-                        "Protocol", protocol,             //
-                        "SNMP", snmpObj,                  //
-                        "Oem/Ami/UserName", smtpUserName, //
-                        "Context", context                //
+                if (!json_util::readJsonPatch(           //
+                        req, asyncResp->res,             //
+                        "Destination", destination,      //
+                        "Protocol", protocol,            //
+                        "SNMP", snmpObj,                 //
+                        "Oem/Ami/UserName", smtpUserName //
                         ))
                 {
                     return;
                 }
 
-                bool hasReadOnlyError = false;
-                if (context)
-                {
-                    messages::propertyNotApplicable(asyncResp->res, "Context");
-                    hasReadOnlyError = true;
-                }
-                if (hasReadOnlyError)
-                {
-                    return;
-                }
                 withValidatedSnmpSubscriptionEntry(
                     asyncResp, param,
                     [asyncResp, param, protocol, smtpUserName, snmpObj,
@@ -2866,7 +2853,6 @@ inline void requestRoutesEventDestination(App& app)
 
             if (!json_util::readJsonPatch(                         //
                     req, asyncResp->res,                           //
-                    "Destination", destination,                    //
                     "Protocol", protocol,                          //
                     "SNMP", snmpObj,                               //
                     "Context", context,                            //
@@ -2876,17 +2862,6 @@ inline void requestRoutesEventDestination(App& app)
                     "SendHeartbeat", sendHeartbeat,                //
                     "VerifyCertificate", verifyCertificate         //
                     ))
-            {
-                return;
-            }
-
-            bool hasReadOnlyError = false;
-            if (destination)
-            {
-                messages::propertyNotApplicable(asyncResp->res, "Destination");
-                hasReadOnlyError = true;
-            }
-            if (hasReadOnlyError)
             {
                 return;
             }

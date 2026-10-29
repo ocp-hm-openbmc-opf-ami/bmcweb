@@ -241,6 +241,13 @@ void propertyNotApplicable(crow::Response& res, std::string_view arg1)
     addMessageToErrorJson(res.jsonValue, propertyNotApplicable(arg1));
 }
 
+/**
+ * @internal
+ * @brief Formats PropertyUnknown message into JSON
+ *
+ * See header file for more information
+ * @endinternal
+ */
 nlohmann::json::object_t propertyUnknown(std::string_view arg1)
 {
     return getLog(redfish::registries::Base::Index::propertyUnknown,
