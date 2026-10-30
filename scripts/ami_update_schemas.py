@@ -24,7 +24,7 @@ from generate_schema_collections import generate_top_collections
 SCRIPT_DIR = os.path.dirname(os.path.realpath(__file__))
 
 REPO_URL = "https://github.com/DMTF/Redfish-Publications.git"
-DEFAULT_TAG = "2026.1"
+DEFAULT_TAG = "2026.2"
 
 redfish_core_path = os.path.join(SCRIPT_DIR, "..", "redfish-core")
 
