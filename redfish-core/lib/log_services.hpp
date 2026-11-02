@@ -1477,9 +1477,71 @@ inline void handleSystemsLogServicesEventLogActionsClearPost(
         }
     }
 
+<<<<<<< HEAD
     // Reload rsyslog so it knows to start new log files
     crow::connections::systemBus->async_method_call(
         [asyncResp](const boost::system::error_code& ec) {
+=======
+#if (defined(ONETREE_MSCCRAID)) ||                                             \
+    (defined(ONETREE_BRCMRAID) || defined(ONETREE_BRCMRAID8))
+    nlohmann::json::object_t raid;
+    raid["@odata.id"] = std::format("/redfish/v1/Systems/{}/LogServices/Raid",
+                                    BMCWEB_REDFISH_SYSTEM_URI_NAME);
+    logServiceArray.emplace_back(std::move(raid));
+#endif
+
+    nlohmann::json::object_t pldm;
+    pldm["@odata.id"] = std::format("/redfish/v1/Systems/{}/LogServices/Pldm",
+                                    BMCWEB_REDFISH_SYSTEM_URI_NAME);
+    logServiceArray.emplace_back(std::move(pldm));
+
+#ifdef ONETREE_NVIDIASIPACK
+    nlohmann::json::object_t debugToken;
+    debugToken["@odata.id"] =
+        "/redfish/v1/Systems/system/LogServices/DebugTokenService";
+    logServiceArray.emplace_back(std::move(debugToken));
+#endif
+    if constexpr (BMCWEB_REDFISH_DUMP_LOG)
+    {
+        nlohmann::json::object_t dumpLog;
+        dumpLog["@odata.id"] =
+            boost::urls::format("/redfish/v1/Systems/{}/LogServices/Dump",
+                                BMCWEB_REDFISH_SYSTEM_URI_NAME);
+        logServiceArray.emplace_back(std::move(dumpLog));
+    }
+
+    if constexpr (BMCWEB_REDFISH_CPU_LOG)
+    {
+        nlohmann::json::object_t crashdump;
+        crashdump["@odata.id"] =
+            boost::urls::format("/redfish/v1/Systems/{}/LogServices/Crashdump",
+                                BMCWEB_REDFISH_SYSTEM_URI_NAME);
+        logServiceArray.emplace_back(std::move(crashdump));
+    }
+
+    if constexpr (BMCWEB_REDFISH_HOST_LOGGER)
+    {
+        nlohmann::json::object_t hostlogger;
+        hostlogger["@odata.id"] =
+            boost::urls::format("/redfish/v1/Systems/{}/LogServices/HostLogger",
+                                BMCWEB_REDFISH_SYSTEM_URI_NAME);
+        logServiceArray.emplace_back(std::move(hostlogger));
+    }
+    nlohmann::json::object_t syslog;
+    syslog["@odata.id"] =
+        std::format("/redfish/v1/Systems/{}/LogServices/Syslog",
+                    BMCWEB_REDFISH_SYSTEM_URI_NAME);
+    logServiceArray.emplace_back(std::move(syslog));
+
+    asyncResp->res.jsonValue["Members@odata.count"] = logServiceArray.size();
+    constexpr std::array<std::string_view, 1> interfaces = {
+        "xyz.openbmc_project.State.Boot.PostCode"};
+    dbus::utility::getSubTreePaths(
+        "/", 0, interfaces,
+        [asyncResp](
+            const boost::system::error_code& ec,
+            const dbus::utility::MapperGetSubTreePathsResponse& subtreePath) {
+>>>>>>> cca7a241 (Supported PLDM Logservices from Redfish)
             if (ec)
             {
                 BMCWEB_LOG_ERROR("Failed to reload rsyslog: {}", ec);
@@ -2445,7 +2507,8 @@ inline void dBusEventLogEntryPatch(
 }
 
 inline void dBusEntryDelete(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-                            std::string logType, std::string entryID)
+                            std::string logType, std::string entryID,
+                            const std::string& objectPath)
 {
     uint32_t entryIdNum = 0;
     if (!parseEntryId(entryID, entryIdNum))
@@ -2480,8 +2543,7 @@ inline void dBusEntryDelete(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
 
     // Make call to Logging service to request Delete Log
     crow::connections::systemBus->async_method_call(
-        respHandler, "xyz.openbmc_project.Logging",
-        "/xyz/openbmc_project/logging/ipmi",
+        respHandler, "xyz.openbmc_project.Logging", objectPath,
         "xyz.openbmc_project.Collection.DeleteLogType", "DeleteLogType",
         logType, entryIdNum);
 }
@@ -2501,7 +2563,8 @@ inline void handleLogServicesSELClearLogPost(
         messages::resourceNotFound(asyncResp->res, "Manager", managerId);
         return;
     }
-    dBusEntryDelete(asyncResp, "ipmi", "0");
+    dBusEntryDelete(asyncResp, "ipmi", "0",
+                    "/xyz/openbmc_project/logging/ipmi");
 }
 
 inline void requestRoutesDBusEventLogEntry(App& app)
@@ -2808,10 +2871,50 @@ inline void handleBMCLogServicesCollectionGet(
 
 inline void requestRoutesBMCLogServiceCollection(App& app)
 {
+<<<<<<< HEAD
     BMCWEB_ROUTE(app, "/redfish/v1/Managers/<str>/LogServices/")
         .privileges(redfish::privileges::getLogServiceCollection)
         .methods(boost::beast::http::verb::get)(
             std::bind_front(handleBMCLogServicesCollectionGet, std::ref(app)));
+=======
+    if (!redfish::setUpRedfishRoute(app, req, asyncResp))
+    {
+        return;
+    }
+    if constexpr (BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM)
+    {
+        messages::resourceNotFound(asyncResp->res, "ComputerSystem",
+                                   systemName);
+        return;
+    }
+    if (!system_utils::validateSystemName(asyncResp, systemName))
+    {
+        return;
+    }
+    eventlog_utils::handleSystemsAndManagersEventLogServiceGet(
+        asyncResp, eventlog_utils::LogServiceParentCollection::Systems,
+        "EventLog", 1250);
+}
+
+inline void handleManagersEventLogServiceGet(
+
+    crow::App& app, const crow::Request& req,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& managerId)
+{
+    if (!redfish::setUpRedfishRoute(app, req, asyncResp))
+    {
+        return;
+    }
+    if (managerId != BMCWEB_REDFISH_MANAGER_URI_NAME)
+    {
+        messages::resourceNotFound(asyncResp->res, "Manager", managerId);
+        return;
+    }
+    eventlog_utils::handleSystemsAndManagersEventLogServiceGet(
+        asyncResp, eventlog_utils::LogServiceParentCollection::Managers,
+        "EventLog", 1250);
+>>>>>>> cca7a241 (Supported PLDM Logservices from Redfish)
 }
 
 inline void getDumpServiceInfo(
@@ -3512,6 +3615,26 @@ inline void requestRoutesBMCSELEntryCollection(App& app)
         .privileges(redfish::privileges::getLogEntryCollection)
         .methods(boost::beast::http::verb::get)(std::bind_front(
             handleLogServicesSELEntriesCollectionGet, std::ref(app)));
+
+    BMCWEB_ROUTE(app, "/redfish/v1/Managers/<str>/LogServices/SEL/Entries/")
+        .privileges(redfish::privileges::postLogEntryCollection)
+        .methods(boost::beast::http::verb::post)(
+            [&app](const crow::Request& req,
+                   const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+                   const std::string& managerId) {
+                if (!redfish::setUpRedfishRoute(app, req, asyncResp))
+                {
+                    return;
+                }
+                if (managerId != BMCWEB_REDFISH_MANAGER_URI_NAME)
+                {
+                    messages::resourceNotFound(asyncResp->res, "Manager",
+                                               managerId);
+                    return;
+                }
+                eventlog_utils::dBusEventLogEntryCreate(
+                    req, asyncResp, "SEL", "/xyz/openbmc_project/logging/ipmi");
+            });
 }
 
 inline void requestRoutesBMCSELEntry(App& app)
@@ -5111,4 +5234,228 @@ inline void requestRoutesSystemRsyslog(App& app)
         .methods(boost::beast::http::verb::patch)(
             std::bind_front(handleSyslogCertificatePatch, std::ref(app)));
 }
+<<<<<<< HEAD
+=======
+
+inline void requestRoutesSystemsLogServiceCollection(App& app)
+{
+    /**
+     * Functions triggers appropriate requests on DBus
+     */
+    BMCWEB_ROUTE(app, "/redfish/v1/Systems/<str>/LogServices/")
+        .privileges(redfish::privileges::getLogServiceCollection)
+        .methods(boost::beast::http::verb::get)(std::bind_front(
+            handleSystemsLogServiceCollectionGet, std::ref(app)));
+}
+
+inline void requestRoutesManagersLogServiceCollection(App& app)
+{
+    BMCWEB_ROUTE(app, "/redfish/v1/Managers/<str>/LogServices/")
+        .privileges(redfish::privileges::getLogServiceCollection)
+        .methods(boost::beast::http::verb::get)(std::bind_front(
+            handleManagersLogServicesCollectionGet, std::ref(app)));
+}
+
+inline void requestRoutesSystemsEventLogService(App& app)
+{
+    BMCWEB_ROUTE(app, "/redfish/v1/Systems/<str>/LogServices/EventLog/")
+        .privileges(redfish::privileges::getLogService)
+        .methods(boost::beast::http::verb::get)(
+            std::bind_front(handleSystemsEventLogServiceGet, std::ref(app)));
+}
+
+inline void requestRoutesManagersEventLogService(App& app)
+{
+    BMCWEB_ROUTE(app, "/redfish/v1/Managers/<str>/LogServices/EventLog/")
+        .privileges(redfish::privileges::getLogService)
+        .methods(boost::beast::http::verb::get)(
+            std::bind_front(handleManagersEventLogServiceGet, std::ref(app)));
+}
+
+inline void handleSystemsPldmLogEntryCollectionGet(
+    crow::App& app, const crow::Request& req,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& systemName)
+{
+    if (!redfish::setUpRedfishRoute(app, req, asyncResp))
+    {
+        return;
+    }
+    if constexpr (BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM)
+    {
+        // Option currently returns no systems.  TBD
+        messages::resourceNotFound(asyncResp->res, "ComputerSystem",
+                                   systemName);
+        return;
+    }
+    if (!system_utils::validateSystemName(asyncResp, systemName))
+    {
+        return;
+    }
+    eventlog_utils::dBusEventLogEntryCollection(
+        asyncResp, eventlog_utils::LogServiceParentCollection::Systems, "Pldm",
+        "/xyz/openbmc_project/logging/pldm");
+}
+
+inline void handleSystemsPldmLogEntryGet(
+    crow::App& app, const crow::Request& req,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& systemName, const std::string& entryId)
+{
+    if (!redfish::setUpRedfishRoute(app, req, asyncResp))
+    {
+        return;
+    }
+    if constexpr (BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM)
+    {
+        // Option currently returns no systems.  TBD
+        messages::resourceNotFound(asyncResp->res, "ComputerSystem",
+                                   systemName);
+        return;
+    }
+    if (!system_utils::validateSystemName(asyncResp, systemName))
+    {
+        return;
+    }
+    eventlog_utils::dBusEventLogEntryGet(
+        asyncResp, eventlog_utils::LogServiceParentCollection::Systems, entryId,
+        "Pldm", "/xyz/openbmc_project/logging/pldm");
+}
+inline void requestRoutesPldmLog(App& app)
+{
+    BMCWEB_ROUTE(app, "/redfish/v1/Systems/<str>/LogServices/Pldm/")
+        .privileges(redfish::privileges::getLogService)
+        .methods(boost::beast::http::verb::get)(
+            [&app](const crow::Request& req,
+                   const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+                   const std::string& systemName) {
+                if (!redfish::setUpRedfishRoute(app, req, asyncResp) ||
+                    !system_utils::validateSystemName(asyncResp, systemName))
+                {
+                    return;
+                }
+                eventlog_utils::handleSystemsAndManagersEventLogServiceGet(
+                    asyncResp,
+                    eventlog_utils::LogServiceParentCollection::Systems, "Pldm",
+                    1240);
+            });
+
+    BMCWEB_ROUTE(app, "/redfish/v1/Systems/<str>/LogServices/Pldm/Entries/")
+        .privileges(redfish::privileges::getLogEntryCollection)
+        .methods(boost::beast::http::verb::get)(std::bind_front(
+            handleSystemsPldmLogEntryCollectionGet, std::ref(app)));
+
+    BMCWEB_ROUTE(app, "/redfish/v1/Systems/<str>/LogServices/Pldm/Entries/")
+        .privileges(redfish::privileges::postLogEntryCollection)
+        .methods(boost::beast::http::verb::post)(
+            [&app](const crow::Request& req,
+                   const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+                   const std::string& systemName) {
+                if (!redfish::setUpRedfishRoute(app, req, asyncResp))
+                {
+                    return;
+                }
+                if constexpr (BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM)
+                {
+                    messages::resourceNotFound(asyncResp->res, "ComputerSystem",
+                                               systemName);
+                    return;
+                }
+                if (!system_utils::validateSystemName(asyncResp, systemName))
+                {
+                    return;
+                }
+                eventlog_utils::dBusEventLogEntryCreate(
+                    req, asyncResp, "PLDM",
+                    "/xyz/openbmc_project/logging/pldm");
+            });
+
+    BMCWEB_ROUTE(app,
+                 "/redfish/v1/Systems/<str>/LogServices/Pldm/Entries/<str>/")
+        .privileges(redfish::privileges::getLogEntry)
+        .methods(boost::beast::http::verb::get)(
+            std::bind_front(handleSystemsPldmLogEntryGet, std::ref(app)));
+
+    BMCWEB_ROUTE(app,
+                 "/redfish/v1/Systems/<str>/LogServices/Pldm/Entries/<str>/")
+        .privileges(redfish::privileges::patchLogEntry)
+        .methods(boost::beast::http::verb::patch)(
+            [&app](const crow::Request& req,
+                   const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+                   const std::string& systemName, const std::string& entryId) {
+                if (!redfish::setUpRedfishRoute(app, req, asyncResp) ||
+                    !system_utils::validateSystemName(asyncResp, systemName))
+                {
+                    return;
+                }
+                eventlog_utils::dBusEventLogEntryPatch(
+                    req, asyncResp, entryId,
+                    "/xyz/openbmc_project/logging/pldm");
+            });
+
+    BMCWEB_ROUTE(app,
+                 "/redfish/v1/Systems/<str>/LogServices/Pldm/Entries/<str>/")
+        .privileges(redfish::privileges::deleteLogEntry)
+        .methods(boost::beast::http::verb::delete_)(
+            [&app](const crow::Request& req,
+                   const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+                   const std::string& systemName, const std::string& entryId) {
+                if (!redfish::setUpRedfishRoute(app, req, asyncResp) ||
+                    !system_utils::validateSystemName(asyncResp, systemName))
+                {
+                    return;
+                }
+                dBusEntryDelete(asyncResp, "pldm", entryId,
+                                "/xyz/openbmc_project/logging/pldm");
+            });
+
+    BMCWEB_ROUTE(
+        app,
+        "/redfish/v1/Systems/<str>/LogServices/Pldm/Entries/<str>/attachment/")
+        .privileges(redfish::privileges::getLogEntry)
+        .methods(boost::beast::http::verb::get)(
+            [&app](const crow::Request& req,
+                   const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+                   const std::string& systemName, const std::string& entryId) {
+                if (!redfish::setUpRedfishRoute(app, req, asyncResp))
+                {
+                    return;
+                }
+                if (!system_utils::validateSystemName(asyncResp, systemName))
+                {
+                    return;
+                }
+                std::string_view accept = req.getHeaderValue("Accept");
+                if (accept.find("text/html, */*") == std::string::npos &&
+                    accept.find("text/html, */*;q=0.8") == std::string::npos &&
+                    accept.find("*/*") == std::string::npos &&
+                    accept.find("application/json") == std::string::npos)
+                {
+                    asyncResp->res.result(
+                        boost::beast::http::status::bad_request);
+                    return;
+                }
+                eventlog_utils::downloadEventLogEntry(
+                    asyncResp, entryId, "Pldm",
+                    "/xyz/openbmc_project/logging/pldm");
+            });
+
+    BMCWEB_ROUTE(
+        app,
+        "/redfish/v1/Systems/<str>/LogServices/Pldm/Actions/LogService.ClearLog/")
+        .privileges(redfish::privileges::postLogService)
+        .methods(boost::beast::http::verb::post)(
+            [&app](const crow::Request& req,
+                   const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+                   const std::string& systemName) {
+                if (!redfish::setUpRedfishRoute(app, req, asyncResp) ||
+                    !system_utils::validateSystemName(asyncResp, systemName))
+                {
+                    return;
+                }
+                dBusEntryDelete(asyncResp, "pldm", "0",
+                                "/xyz/openbmc_project/logging/pldm");
+            });
+}
+>>>>>>> cca7a241 (Supported PLDM Logservices from Redfish)
 } // namespace redfish

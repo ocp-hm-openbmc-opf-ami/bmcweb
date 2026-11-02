@@ -259,8 +259,16 @@ RedfishService::RedfishService(App& app)
     requestRoutesFru(app);
     requestRoutesFruCollection(app);
 
+<<<<<<< HEAD
     requestRoutesSystemLogServiceCollection(app);
     requestRoutesEventLogService(app);
+=======
+    requestRoutesPldmLog(app);
+
+    requestRoutesSystemsLogServiceCollection(app);
+    requestRoutesManagersLogServiceCollection(app);
+
+>>>>>>> cca7a241 (Supported PLDM Logservices from Redfish)
     requestRoutesSystemsLogServicesPostCode(app);
     // manager SEL for getting IPMI SEL entry
 
