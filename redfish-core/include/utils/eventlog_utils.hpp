@@ -14,6 +14,7 @@
 #include "str_utility.hpp"
 #include "utils/dbus_event_log_entry.hpp"
 #include "utils/etag_utils.hpp"
+#include "utils/json_utils.hpp"
 #include "utils/log_services_utils.hpp"
 #include "utils/query_param.hpp"
 #include "utils/time_utils.hpp"
@@ -131,7 +132,8 @@ inline std::string getLogEntryDescriptorFromParentCollection(
 
 inline void handleSystemsAndManagersEventLogServiceGet(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    LogServiceParentCollection collection)
+    LogServiceParentCollection collection, std::string_view logType,
+    uint64_t maxNumberOfRecords)
 {
     const std::string collectionStr =
         logServiceParentCollectionToString(collection);
@@ -147,29 +149,38 @@ inline void handleSystemsAndManagersEventLogServiceGet(
     }
 
     asyncResp->res.jsonValue["@odata.id"] = boost::urls::format(
-        "/redfish/v1/{}/{}/LogServices/EventLog", collectionStr, memberId);
+        "/redfish/v1/{}/{}/LogServices/{}", collectionStr, memberId, logType);
     asyncResp->res.jsonValue["@odata.type"] =
         json_util::odataType("LogService");
-    asyncResp->res.jsonValue["Name"] = "Event Log Service";
+    asyncResp->res.jsonValue["Name"] =
+        std::format("{} {} Log Entries", logEntryDescriptor, logType);
     asyncResp->res.jsonValue["Description"] =
-        std::format("{} Event Log Service", logEntryDescriptor);
-    asyncResp->res.jsonValue["Id"] = "EventLog";
+        std::format("{} {} Log Service", logEntryDescriptor, logType);
+    asyncResp->res.jsonValue["Id"] = logType;
     asyncResp->res.jsonValue["OverWritePolicy"] =
         log_service::OverWritePolicy::WrapsWhenFull;
-    asyncResp->res.jsonValue["MaxNumberOfRecords"] = 1250;
+    asyncResp->res.jsonValue["MaxNumberOfRecords"] = maxNumberOfRecords;
+    if (logType == "Pldm" || logType == "Raid")
+    {
+        asyncResp->res.jsonValue["LogEntryType"] = "OEM";
+    }
+    else
+    {
+        asyncResp->res.jsonValue["LogEntryType"] = "Event";
+    }
 
     auto [dateTime, offsetStr] = redfish::time_utils::getLocalDateTimeOffset();
     asyncResp->res.jsonValue["DateTime"] = dateTime;
     asyncResp->res.jsonValue["DateTimeLocalOffset"] = offsetStr;
 
     asyncResp->res.jsonValue["Entries"]["@odata.id"] =
-        boost::urls::format("/redfish/v1/{}/{}/LogServices/EventLog/Entries",
-                            collectionStr, memberId);
+        boost::urls::format("/redfish/v1/{}/{}/LogServices/{}/Entries",
+                            collectionStr, memberId, logType);
     asyncResp->res.jsonValue["Actions"]["#LogService.ClearLog"]["target"]
 
         = boost::urls::format(
-            "/redfish/v1/{}/{}/LogServices/EventLog/Actions/LogService.ClearLog",
-            collectionStr, memberId);
+            "/redfish/v1/{}/{}/LogServices/{}/Actions/LogService.ClearLog",
+            collectionStr, memberId, logType);
     etag_utils::setEtagOmitDateTimeHandler(asyncResp);
 }
 
@@ -695,19 +706,98 @@ inline std::string translateSeverityDbusToRedfish(const std::string& s)
     return "";
 }
 
+inline std::string translateSeverityDbusFromRedfish(const std::string& severity)
+{
+    if (severity == "Critical")
+    {
+        return "xyz.openbmc_project.Logging.Entry.Level.Critical";
+    }
+    if (severity == "Warning")
+    {
+        return "xyz.openbmc_project.Logging.Entry.Level.Warning";
+    }
+    if (severity == "OK")
+    {
+        return "xyz.openbmc_project.Logging.Entry.Level.Informational";
+    }
+    if (severity == "NotApplicable")
+    {
+        return "xyz.openbmc_project.Logging.Entry.Level.NotApplicable";
+    }
+    return "";
+}
+
+inline void dBusEventLogEntryCreate(
+    const crow::Request& req,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& logType, const std::string& dbusObjectPath)
+{
+    std::string message;
+    std::string severity;
+    std::optional<nlohmann::json::object_t> additionalData;
+    if (!json_util::readJsonAction(req, asyncResp->res, "Message", message,
+                                   "Severity", severity, "AdditionalData",
+                                   additionalData))
+    {
+        return;
+    }
+
+    std::string dbusSeverity = translateSeverityDbusFromRedfish(severity);
+    if (dbusSeverity.empty())
+    {
+        messages::propertyValueNotInList(asyncResp->res, severity, "Severity");
+        return;
+    }
+
+    std::map<std::string, std::string> dbusAdditionalData;
+    if (additionalData)
+    {
+        for (const auto& [key, value] : *additionalData)
+        {
+            const std::string* stringValue =
+                value.get_ptr<const std::string*>();
+            if (stringValue == nullptr)
+            {
+                messages::propertyValueTypeError(asyncResp->res, value,
+                                                 "AdditionalData");
+                return;
+            }
+            dbusAdditionalData.emplace(key, *stringValue);
+        }
+    }
+    dbusAdditionalData["LOGTYPE"] = logType;
+
+    dbus::utility::async_method_call(
+        asyncResp,
+        [asyncResp, logType](const boost::system::error_code& ec,
+                             const sdbusplus::message::object_path&) {
+            if (ec)
+            {
+                BMCWEB_LOG_ERROR("Creating {} log entry failed: {}", logType,
+                                 ec);
+                messages::internalError(asyncResp->res);
+                return;
+            }
+            messages::success(asyncResp->res);
+        },
+        "xyz.openbmc_project.Logging", dbusObjectPath,
+        "xyz.openbmc_project.Logging.Create", "Create", message, dbusSeverity,
+        dbusAdditionalData);
+}
+
 inline void fillEventLogLogEntryFromDbusLogEntry(
     const DbusEventLogEntry& entry, nlohmann::json& objectToFillOut,
     const std::string& collectionStr, const std::string_view memberId,
-    const std::string& logEntryDescriptor)
+    const std::string& logEntryDescriptor, const std::string& logType)
 {
     std::string Id = std::to_string(entry.Id);
     objectToFillOut["@odata.id"] =
-        boost::urls::format("/redfish/v1/{}/{}/LogServices/EventLog/Entries/{}",
-                            collectionStr, memberId, Id);
+        boost::urls::format("/redfish/v1/{}/{}/LogServices/{}/Entries/{}",
+                            collectionStr, memberId, logType, Id);
     objectToFillOut["Name"] =
-        std::format("{} Event Log Entry", logEntryDescriptor);
+        std::format("{} {} Log Entry", logEntryDescriptor, logType);
     objectToFillOut["Id"] = Id;
-    objectToFillOut["Description"] = "EventLog " + Id;
+    objectToFillOut["Description"] = logType + " " + Id;
     std::string msgID, msgForm;
     LogParseError status = fillMessageEntry(entry.Message, msgID, msgForm);
     if (status != LogParseError::success)
@@ -730,7 +820,7 @@ inline void fillEventLogLogEntryFromDbusLogEntry(
     {
         objectToFillOut["Resolution"] = *entry.Resolution;
     }
-    objectToFillOut["EntryType"] = "Event";
+    objectToFillOut["EntryType"] = logType;
     std::string severity = translateSeverityDbusToRedfish(entry.Severity);
     if ((!severity.empty()) && (severity != "NotApplicable"))
     {
@@ -741,15 +831,16 @@ inline void fillEventLogLogEntryFromDbusLogEntry(
     if (entry.Path != nullptr)
     {
         objectToFillOut["AdditionalDataURI"] = boost::urls::format(
-            "/redfish/v1/{}/{}/LogServices/EventLog/Entries/{}/attachment",
-            collectionStr, memberId, std::to_string(entry.Id));
+            "/redfish/v1/{}/{}/LogServices/{}/Entries/{}/attachment",
+            collectionStr, memberId, logType, std::to_string(entry.Id));
     }
 }
 
 inline void afterLogEntriesGetManagedObjects(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
     const std::string& collectionStr, const std::string_view memberId,
-    const std::string& logEntryDescriptor, const boost::system::error_code& ec,
+    const std::string& logEntryDescriptor, const std::string& logType,
+    const boost::system::error_code& ec,
     const dbus::utility::ManagedObjectType& resp)
 {
     if (ec)
@@ -795,7 +886,7 @@ inline void afterLogEntriesGetManagedObjects(
         }
         fillEventLogLogEntryFromDbusLogEntry(
             *optEntry, entriesArray.emplace_back(), collectionStr, memberId,
-            logEntryDescriptor);
+            logEntryDescriptor, logType);
         auto& entry = entriesArray.back();
         entry["@odata.type"] = logEntryOdata; // common for all entries
         entry["Created"] = timeFormat(redfish::time_utils::getDateTimeUintMs(
@@ -818,7 +909,8 @@ inline void afterLogEntriesGetManagedObjects(
 
 inline void dBusEventLogEntryCollection(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    LogServiceParentCollection collection)
+    LogServiceParentCollection collection, std::string logType,
+    std::string dbusObjectPath)
 {
     const std::string_view memberId =
         getMemberIdFromParentCollection(collection);
@@ -838,31 +930,33 @@ inline void dBusEventLogEntryCollection(
     asyncResp->res.jsonValue["@odata.type"] =
         json_util::odataType("LogEntryCollection");
     asyncResp->res.jsonValue["@odata.id"] =
-        boost::urls::format("/redfish/v1/{}/{}/LogServices/EventLog/Entries",
-                            collectionStr, memberId);
+        boost::urls::format("/redfish/v1/{}/{}/LogServices/{}/Entries",
+                            collectionStr, memberId, logType);
+    std::string logServiceName = logType == "Pldm" ? "PLDM" : "Event";
     asyncResp->res.jsonValue["Name"] =
-        std::format("{} Event Log Entries", logEntryDescriptor);
-    asyncResp->res.jsonValue["Description"] =
-        std::format("Collection of {} Event Log Entries", logEntryDescriptor);
+        std::format("{} {} Log Entries", logEntryDescriptor, logServiceName);
+    asyncResp->res.jsonValue["Description"] = std::format(
+        "Collection of {} {} Log Entries", logEntryDescriptor, logServiceName);
 
     // DBus implementation of EventLog/Entries
     // Make call to Logging Service to find all log entry objects
-    sdbusplus::message::object_path path("/xyz/openbmc_project/logging/entry");
+    sdbusplus::message::object_path path(dbusObjectPath);
     dbus::utility::getManagedObjects(
         "xyz.openbmc_project.Logging", path,
-        [asyncResp, collectionStr, memberId,
-         logEntryDescriptor](const boost::system::error_code& ec,
-                             const dbus::utility::ManagedObjectType& resp) {
+        [asyncResp, collectionStr, memberId, logEntryDescriptor,
+         logType](const boost::system::error_code& ec,
+                  const dbus::utility::ManagedObjectType& resp) {
             afterLogEntriesGetManagedObjects(asyncResp, collectionStr, memberId,
-                                             logEntryDescriptor, ec, resp);
+                                             logEntryDescriptor, logType, ec,
+                                             resp);
         });
 }
 
 inline void afterDBusEventLogEntryGet(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
     const std::string& collectionStr, const std::string_view memberId,
-    const std::string& logEntryDescriptor, const std::string& entryID,
-    const boost::system::error_code& ec,
+    const std::string& logEntryDescriptor, const std::string& logType,
+    const std::string& entryID, const boost::system::error_code& ec,
     const dbus::utility::DBusPropertiesMap& resp)
 {
     if (ec.value() == EBADR)
@@ -888,7 +982,7 @@ inline void afterDBusEventLogEntryGet(
 
     fillEventLogLogEntryFromDbusLogEntry(
         *optEntry, asyncResp->res.jsonValue, collectionStr, memberId,
-        logEntryDescriptor);
+        logEntryDescriptor, logType);
     asyncResp->res.jsonValue["@odata.type"] = json_util::odataType("LogEntry");
     std::string timeZone =
         crow::utility::getTimeZone(crow::utility::localTimeZone);
@@ -902,7 +996,8 @@ inline void afterDBusEventLogEntryGet(
 
 inline void dBusEventLogEntryGet(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    LogServiceParentCollection collection, std::string entryID)
+    LogServiceParentCollection collection, std::string entryID,
+    std::string logType, std::string dbusObjectPath)
 {
     const std::string collectionStr =
         logServiceParentCollectionToString(collection);
@@ -922,16 +1017,15 @@ inline void dBusEventLogEntryGet(
     // DBus implementation of EventLog/Entries
     // Make call to Logging Service to find all log entry objects
     dbus::utility::getAllProperties(
-        "xyz.openbmc_project.Logging",
-        "/xyz/openbmc_project/logging/entry/" + entryID, "",
+        "xyz.openbmc_project.Logging", dbusObjectPath + "/" + entryID, "",
         std::bind_front(afterDBusEventLogEntryGet, asyncResp, collectionStr,
-                        memberId, logEntryDescriptor, entryID));
+                        memberId, logEntryDescriptor, logType, entryID));
 }
 
 inline void dBusEventLogEntryPatch(
     const crow::Request& req,
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    const std::string& entryId)
+    const std::string& entryId, const std::string& objectPath)
 {
     std::optional<bool> resolved;
     std::optional<std::string> created;
@@ -983,10 +1077,11 @@ inline void dBusEventLogEntryPatch(
     }
     BMCWEB_LOG_DEBUG("Set Resolved");
 
+    sdbusplus::message::object_path entryObjectPath(objectPath);
+    entryObjectPath /= entryId;
     setDbusProperty(asyncResp, "Resolved", "xyz.openbmc_project.Logging",
-                    "/xyz/openbmc_project/logging/entry/" + entryId,
-                    "xyz.openbmc_project.Logging.Entry", "Resolved",
-                    resolved.value_or(false));
+                    entryObjectPath, "xyz.openbmc_project.Logging.Entry",
+                    "Resolved", resolved.value_or(false));
 }
 
 inline void dBusEventLogEntryDelete(
@@ -1054,11 +1149,11 @@ inline void dBusLogServiceActionsClear(
 
 inline void downloadEventLogEntry(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    const std::string& entryID, const std::string& downloadEntryType)
+    const std::string& entryID, const std::string& downloadEntryType,
+    const std::string& objectPath)
 {
     std::string entryPath =
-        sdbusplus::message::object_path("/xyz/openbmc_project/logging/entry") /
-        entryID;
+        sdbusplus::message::object_path(objectPath) / entryID;
 
     dbus::utility::getProperty<std::map<std::string, std::string>>(
         "xyz.openbmc_project.Logging", entryPath,

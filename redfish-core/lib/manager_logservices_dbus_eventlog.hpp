@@ -42,7 +42,8 @@ inline void handleManagersDBusEventLogEntryCollection(
         return;
     }
     eventlog_utils::dBusEventLogEntryCollection(
-        asyncResp, eventlog_utils::LogServiceParentCollection::Managers);
+        asyncResp, eventlog_utils::LogServiceParentCollection::Managers,
+        "EventLog", "/xyz/openbmc_project/logging/entry");
 }
 
 inline void handleManagersDBusEventLogEntryGet(
@@ -62,7 +63,7 @@ inline void handleManagersDBusEventLogEntryGet(
 
     eventlog_utils::dBusEventLogEntryGet(
         asyncResp, eventlog_utils::LogServiceParentCollection::Managers,
-        entryId);
+        entryId, "EventLog", "/xyz/openbmc_project/logging/entry");
 }
 
 inline void handleManagersDBusEventLogEntryPatch(
@@ -80,7 +81,8 @@ inline void handleManagersDBusEventLogEntryPatch(
         return;
     }
 
-    eventlog_utils::dBusEventLogEntryPatch(req, asyncResp, entryId);
+    eventlog_utils::dBusEventLogEntryPatch(
+        req, asyncResp, entryId, "/xyz/openbmc_project/logging/entry");
 }
 
 inline void handleManagersDBusEventLogEntryDelete(
@@ -144,7 +146,8 @@ inline void handleManagersDBusEventLogEntryDownload(
         messages::resourceNotFound(asyncResp->res, "Manager", managerId);
         return;
     }
-    eventlog_utils::downloadEventLogEntry(asyncResp, entryId, "System");
+    eventlog_utils::downloadEventLogEntry(asyncResp, entryId, "System",
+                                          "/xyz/openbmc_project/logging/entry");
 }
 
 inline void requestRoutesManagersDBusEventLog(App& app)

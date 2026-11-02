@@ -270,6 +270,8 @@ RedfishService::RedfishService(App& app)
     requestRoutesFru(app);
     requestRoutesFruCollection(app);
 
+    requestRoutesPldmLog(app);
+
     requestRoutesSystemsLogServiceCollection(app);
     requestRoutesManagersLogServiceCollection(app);
 

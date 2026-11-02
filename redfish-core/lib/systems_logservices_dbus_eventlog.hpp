@@ -55,7 +55,8 @@ inline void handleSystemsDBusEventLogEntryCollection(
         return;
     }
     eventlog_utils::dBusEventLogEntryCollection(
-        asyncResp, eventlog_utils::LogServiceParentCollection::Systems);
+        asyncResp, eventlog_utils::LogServiceParentCollection::Systems,
+        "EventLog", "/xyz/openbmc_project/logging/entry");
 }
 
 inline void handleSystemsDBusEventLogEntryGet(
@@ -89,8 +90,8 @@ inline void handleSystemsDBusEventLogEntryGet(
     asyncResp->res.addHeader("Allow", "GET, PATCH, DELETE");
 
     eventlog_utils::dBusEventLogEntryGet(
-        asyncResp, eventlog_utils::LogServiceParentCollection::Systems,
-        entryId);
+        asyncResp, eventlog_utils::LogServiceParentCollection::Systems, entryId,
+        "EventLog", "/xyz/openbmc_project/logging/entry");
 }
 
 inline void handleSystemsDBusEventLogEntryPatch(
@@ -134,8 +135,9 @@ inline void handleSystemsDBusEventLogEntryPatch(
                                            entryId);
                 return;
             }
-            eventlog_utils::dBusEventLogEntryPatch(*reqCopy, asyncResp,
-                                                   entryId);
+            eventlog_utils::dBusEventLogEntryPatch(
+                *reqCopy, asyncResp, entryId,
+                "/xyz/openbmc_project/logging/entry");
         });
 }
 
@@ -223,7 +225,8 @@ inline void handleSystemsDBusEventLogEntryDownloadGet(
         return;
     }
 
-    eventlog_utils::downloadEventLogEntry(asyncResp, entryId, "System");
+    eventlog_utils::downloadEventLogEntry(asyncResp, entryId, "System",
+                                          "/xyz/openbmc_project/logging/entry");
 }
 
 inline void requestRoutesSystemsDBusEventLog(App& app)
@@ -232,6 +235,31 @@ inline void requestRoutesSystemsDBusEventLog(App& app)
         .privileges(redfish::privileges::getLogEntryCollection)
         .methods(boost::beast::http::verb::get)(std::bind_front(
             handleSystemsDBusEventLogEntryCollection, std::ref(app)));
+
+    BMCWEB_ROUTE(app, "/redfish/v1/Systems/<str>/LogServices/EventLog/Entries/")
+        .privileges(redfish::privileges::postLogEntryCollection)
+        .methods(boost::beast::http::verb::post)(
+            [&app](const crow::Request& req,
+                   const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+                   const std::string& systemName) {
+                if (!redfish::setUpRedfishRoute(app, req, asyncResp))
+                {
+                    return;
+                }
+                if constexpr (BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM)
+                {
+                    messages::resourceNotFound(asyncResp->res, "ComputerSystem",
+                                               systemName);
+                    return;
+                }
+                if (!system_utils::validateSystemName(asyncResp, systemName))
+                {
+                    return;
+                }
+                eventlog_utils::dBusEventLogEntryCreate(
+                    req, asyncResp, "Event",
+                    "/xyz/openbmc_project/logging/entry");
+            });
 
     BMCWEB_ROUTE(
         app, "/redfish/v1/Systems/<str>/LogServices/EventLog/Entries/<str>/")
