@@ -4,15 +4,11 @@
 
 #include "http_request.hpp"
 
-#include <fcntl.h>
-#include <unistd.h>
-
 #include <boost/beast/http/fields.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <filesystem>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -32,13 +28,7 @@ enum class ParserError
     ERROR_UNEXPECTED_END_OF_HEADER,
     ERROR_UNEXPECTED_END_OF_INPUT,
     ERROR_DATA_AFTER_FINAL_BOUNDARY,
-    ERROR_OUT_OF_RANGE,
-    ERROR_FILE_CREATION,
-    ERROR_FILE_WRITE,
-    ERROR_UNSUPPORTED_FILE_TYPE,
-    ERROR_FILEPATH_MISSING,
-    ERROR_FILEPATH_DIRECTORY_INVALID,
-    ERROR_FILE_ALREADY_EXISTS
+    ERROR_OUT_OF_RANGE
 };
 
 enum class State
@@ -67,25 +57,12 @@ struct FormPart
 {
     boost::beast::http::fields fields;
     std::string content;
-    bool isFileMode = false;
-    int fd = -1;
 };
 
 class MultipartParser
 {
   public:
     MultipartParser() = default;
-
-    ~MultipartParser()
-    {
-        for (auto& part : mime_fields)
-        {
-            if (part.fd != -1)
-            {
-                close(part.fd);
-            }
-        }
-    }
 
     // Upstream API: accepts pre-extracted contentType and body.
     [[nodiscard]] ParserError parse(std::string_view contentType,
@@ -106,10 +83,8 @@ class MultipartParser
     }
 
     // Backward-compatible overload for callers that pass a crow::Request.
-    [[nodiscard]] ParserError parse(const crow::Request& req,
-                                    bool enableLargeFileModeIn = false)
+    [[nodiscard]] ParserError parse(const crow::Request& req)
     {
-        enableLargeFileMode = enableLargeFileModeIn;
         return parse(req.getHeaderValue("content-type"), req.body());
     }
 
@@ -163,11 +138,6 @@ class MultipartParser
                         }
                         index = 0;
                         mime_fields.emplace_back();
-
-                        // Reset to analyze the next FormPart
-                        targetFilePath = "";
-                        currentPartIsFilePath = false;
-                        currentPartIsUploadFile = false;
 
                         state = State::HEADER_FIELD_START;
                         break;
@@ -231,55 +201,6 @@ class MultipartParser
                                                i - headerValueMark);
                         mime_fields.rbegin()->fields.set(currentHeaderName,
                                                          value);
-
-                        if (enableLargeFileMode)
-                        {
-                            mime_fields.rbegin()->isFileMode = true;
-
-                            if (currentHeaderName == "Content-Disposition")
-                            {
-                                size_t index = value.find(';');
-                                if (index != std::string::npos)
-                                {
-                                    for (const auto& param :
-                                         boost::beast::http::param_list{
-                                             value.substr(index)})
-                                    {
-                                        if (param.first == "name")
-                                        {
-                                            if (param.second == "FilePath")
-                                            {
-                                                currentPartIsFilePath = true;
-                                            }
-                                            else if (param.second ==
-                                                     "UploadFile")
-                                            {
-                                                currentPartIsUploadFile = true;
-                                                if (targetFilePath == "")
-                                                {
-                                                    return ParserError::
-                                                        ERROR_FILEPATH_MISSING;
-                                                }
-
-                                                // get fd
-                                                mime_fields.rbegin()->fd =
-                                                    open(targetFilePath.c_str(),
-                                                         O_CREAT | O_WRONLY |
-                                                             O_TRUNC,
-                                                         0600);
-                                                if (mime_fields.rbegin()->fd ==
-                                                    -1)
-                                                {
-                                                    return ParserError::
-                                                        ERROR_FILE_CREATION;
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
                         state = State::HEADER_VALUE_ALMOST_DONE;
                     }
                     break;
@@ -407,25 +328,8 @@ class MultipartParser
                 {
                     const char* start = &buffer[partDataMark];
                     size_t size = i - partDataMark;
-
-                    // Write directly to file
-                    if (!mime_fields.empty() &&
-                        mime_fields.rbegin()->isFileMode &&
-                        currentPartIsUploadFile)
-                    {
-                        // write
-                        ssize_t written =
-                            write(mime_fields.rbegin()->fd, start, size);
-                        if (written != static_cast<ssize_t>(size))
-                        {
-                            return ParserError::ERROR_FILE_WRITE;
-                        }
-                    }
-                    else
-                    {
-                        mime_fields.rbegin()->content +=
-                            std::string_view(start, size);
-                    }
+                    mime_fields.rbegin()->content +=
+                        std::string_view(start, size);
                 }
                 index++;
             }
@@ -459,55 +363,6 @@ class MultipartParser
                 index = 0;
                 if (c == lf)
                 {
-                    // End multipart field (UploadFile or FilePath)
-                    if (!mime_fields.empty() &&
-                        mime_fields.rbegin()->isFileMode)
-                    {
-                        if (currentPartIsFilePath)
-                        {
-                            targetFilePath = mime_fields.rbegin()->content;
-                            std::filesystem::path filepath(targetFilePath);
-
-                            if (filepath.parent_path() != "/tmp/lmedia")
-                            {
-                                BMCWEB_LOG_ERROR("Invalid file path: {}",
-                                                 targetFilePath);
-                                return ParserError::
-                                    ERROR_FILEPATH_DIRECTORY_INVALID;
-                            }
-
-                            if (std::filesystem::exists(targetFilePath))
-                            {
-                                BMCWEB_LOG_ERROR("File already exists: {}",
-                                                 targetFilePath);
-                                return ParserError::ERROR_FILE_ALREADY_EXISTS;
-                            }
-
-                            std::string extension =
-                                filepath.extension().string();
-                            const std::vector<std::string> supportedExtensions =
-                                {".nrg", ".img", ".iso", ".ima"};
-                            if (std::find(supportedExtensions.begin(),
-                                          supportedExtensions.end(),
-                                          extension) ==
-                                supportedExtensions.end())
-                            {
-                                BMCWEB_LOG_ERROR(
-                                    "Unsupported file extension: {}",
-                                    extension);
-                                return ParserError::ERROR_UNSUPPORTED_FILE_TYPE;
-                            }
-                        }
-
-                        if (currentPartIsUploadFile)
-                        {
-                            if (mime_fields.rbegin()->fd != -1)
-                            {
-                                close(mime_fields.rbegin()->fd);
-                                mime_fields.rbegin()->fd = -1;
-                            }
-                        }
-                    }
                     // unset the PART_BOUNDARY flag
                     flags = Boundary::NON_BOUNDARY;
                     mime_fields.emplace_back();
@@ -574,9 +429,4 @@ class MultipartParser
     size_t partDataMark = 0;
     size_t headerFieldMark = 0;
     size_t headerValueMark = 0;
-
-    std::string targetFilePath = "";
-    bool currentPartIsFilePath = false;
-    bool currentPartIsUploadFile = false;
-    bool enableLargeFileMode = false;
 };
