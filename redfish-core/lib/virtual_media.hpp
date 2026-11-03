@@ -405,19 +405,6 @@ inline void getRmediareconnectValues(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
     const std::string& name)
 {
-    std::string path;
-    if (name == "system1")
-    {
-        path = "/xyz/openbmc_project/VirtualMedia1";
-    }
-    else
-    {
-        path = "/xyz/openbmc_project/VirtualMedia";
-    }
-
-    std::string serviceName =
-        (name == "system1") ? rmedia1ServiceName : rmediaServiceName;
-
     crow::connections::systemBus->async_method_call(
         [asyncResp](const boost::system::error_code& ec,
                     const std::tuple<uint32_t, uint32_t>& result) {
@@ -426,13 +413,15 @@ inline void getRmediareconnectValues(
                 BMCWEB_LOG_DEBUG("DBUS response error");
                 return;
             }
-            asyncResp->res.jsonValue["Oem"]["Ami"]["RetryCount"] =
-                std::get<0>(result);
 
+            const auto& [retryCount, retryInterval] = result;
+            asyncResp->res.jsonValue["Oem"]["Ami"]["RetryCount"] = retryCount;
             asyncResp->res.jsonValue["Oem"]["Ami"]["RetryInterval"] =
-                std::get<1>(result);
+                retryInterval;
         },
-        serviceName, path, rmediaInterfaceName, "GetAll");
+        (name == "system1") ? rmedia1ServiceName : rmediaServiceName,
+        (name == "system1") ? rmedia1ObjPath : rmediaObjPath,
+        rmediaInterfaceName, "GetAll");
 }
 
 /**
