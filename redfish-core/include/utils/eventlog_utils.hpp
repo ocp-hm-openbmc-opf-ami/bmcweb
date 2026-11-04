@@ -1046,7 +1046,12 @@ inline void dBusEventLogEntryDelete(
 {
     BMCWEB_LOG_DEBUG("Do delete single event entries.");
 
-    dbus::utility::escapePathForDbus(entryID);
+    uint32_t id = 0;
+    if (!parseEntryId(entryID, id))
+    {
+        messages::resourceNotFound(asyncResp->res, "LogEntry", entryID);
+        return;
+    }
 
     // Process response from Logging service.
     auto respHandler = [asyncResp,
@@ -1054,16 +1059,14 @@ inline void dBusEventLogEntryDelete(
         BMCWEB_LOG_DEBUG("EventLogEntry (DBus) doDelete callback: Done");
         if (ec)
         {
-            if (ec.value() == EBADR)
+            if (ec.value() == EBADR || ec.value() == EIO)
             {
                 messages::resourceNotFound(asyncResp->res, "LogEntry", entryID);
                 return;
             }
-            // TODO Handle for specific error code
             BMCWEB_LOG_ERROR(
                 "EventLogEntry (DBus) doDelete respHandler got error {}", ec);
-            asyncResp->res.result(
-                boost::beast::http::status::internal_server_error);
+            messages::internalError(asyncResp->res);
             return;
         }
 
@@ -1071,10 +1074,11 @@ inline void dBusEventLogEntryDelete(
     };
 
     // Make call to Logging service to request Delete Log
-    dbus::utility::async_method_call(
-        asyncResp, respHandler, "xyz.openbmc_project.Logging",
-        "/xyz/openbmc_project/logging/entry/" + entryID,
-        "xyz.openbmc_project.Object.Delete", "Delete");
+    crow::connections::systemBus->async_method_call(
+        respHandler, "xyz.openbmc_project.Logging",
+        "/xyz/openbmc_project/logging/entry",
+        "xyz.openbmc_project.Collection.DeleteLogType", "DeleteLogType",
+        "default", id);
 }
 
 inline void dBusLogServiceActionsClear(
