@@ -1861,7 +1861,8 @@ inline void handleUpdateServicePost(
     else
     {
         BMCWEB_LOG_DEBUG("Bad content type specified:{}", contentType);
-        messages::unrecognizedRequestBody(asyncResp->res);
+        asyncResp->res.result(
+            boost::beast::http::status::unsupported_media_type);
     }
 }
 
