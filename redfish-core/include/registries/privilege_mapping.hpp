@@ -118,7 +118,7 @@ std::vector<std::pair<std::string,
                                                 	{"DELETE", {"ConfigureManager"}},
                                                 	{"POST", {"ConfigureManager"}},
 						     }},
-			                        {"AMIResetToDefaults", {
+			                        {"AmiResetToDefaults", {
                         	                        {"GET", {"Login"}},
                                 	                {"HEAD", {"Login"}},
                                         	        {"PATCH", {"ConfigureManager"}},
