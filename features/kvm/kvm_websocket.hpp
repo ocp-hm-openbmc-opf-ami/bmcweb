@@ -35,7 +35,9 @@ using KvmSessionInfoEntry = std::tuple<uint8_t, std::string, std::string,
                                        uint8_t, uint8_t, uint8_t, std::string>;
 using KvmSessionInfoType = std::vector<KvmSessionInfoEntry>;
 
-uint16_t getPortNumberFromDBus()
+// Retrieve port from D-Bus for the given KVM service (start_2dipkvm or start_2dipkvm1)
+uint16_t getPortNumberFromDBus(
+    const std::string& serviceName = "start_2dipkvm")
 {
     PropertyValue property;
     uint16_t portNumber = 5900; // Default port number
@@ -44,10 +46,13 @@ uint16_t getPortNumberFromDBus()
         // Create a D-Bus connection
         auto bus = sdbusplus::bus::new_default_system();
 
+        std::string objectPath =
+            "/xyz/openbmc_project/control/service/" + serviceName;
+
         // Prepare the D-Bus method call
         auto method = bus.new_method_call(
             "xyz.openbmc_project.Control.Service.Manager",
-            "/xyz/openbmc_project/control/service/start_2dipkvm",
+            objectPath.c_str(),
             "org.freedesktop.DBus.Properties", "Get");
 
         // Append interface and property name to the method call
@@ -111,13 +116,15 @@ uint16_t getActiveKVMSessionsFromDBus()
 class KvmSession : public std::enable_shared_from_this<KvmSession>
 {
   public:
+    // serviceName determines the D-Bus path for port lookup and enables independent timeout per node
     explicit KvmSession(crow::websocket::Connection& connIn,
-                        const std::uint16_t portIn = 5900) :
-        conn(connIn), hostSocket(getIoContext()), timeoutTimer(getIoContext()),
+                        const std::string& serviceName = "start_2dipkvm") :
+        conn(connIn), hostSocket(getIoContext()),
+        timeoutTimer(getIoContext()),
         timeoutInSeconds(
             persistent_data::SessionStore::getInstance().getTimeoutInSeconds())
     {
-        uint16_t port = (portIn == 5900) ? getPortNumberFromDBus() : portIn;
+        uint16_t port = getPortNumberFromDBus(serviceName);
         boost::asio::ip::tcp::endpoint endpoint(
             boost::asio::ip::make_address("127.0.0.1"), port);
         hostSocket.async_connect(
@@ -409,8 +416,9 @@ inline void requestRoutes(App& app)
             .onopen([maxSessions](crow::websocket::Connection& conn) {
                 BMCWEB_LOG_DEBUG("Connection {} opened", logPtr(&conn));
 
-                const std::uint16_t port = 5901;
-                sessions[&conn] = std::make_shared<KvmSession>(conn, port);
+                // Use start_2dipkvm1 service for KVM/1 node with independent timeout
+                sessions[&conn] =
+                    std::make_shared<KvmSession>(conn, "start_2dipkvm1");
                 conn.session->kvmConnections++;
 
                 if (getActiveKVMSessionsFromDBus() >= maxSessions)
