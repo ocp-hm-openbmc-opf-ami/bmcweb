@@ -10,6 +10,7 @@
 #include "assembly.hpp"
 #include "bios.hpp"
 #include "cable.hpp"
+#include "certificate_enrollment.hpp"
 #include "certificate_service.hpp"
 #include "chassis.hpp"
 #include "cups_service.hpp"
@@ -376,6 +377,7 @@ RedfishService::RedfishService(App& app)
     // requestRoutesMessageRegistry(app);
 
     requestRoutesCertificateService(app);
+    requestRoutesCertificateEnrollment(app);
     requestRoutesHTTPSCertificate(app);
     requestRoutesLDAPCertificate(app);
     requestRoutesTrustStoreCertificate(app);

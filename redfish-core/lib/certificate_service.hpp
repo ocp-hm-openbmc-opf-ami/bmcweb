@@ -722,6 +722,8 @@ inline void handleCertificateServiceGet(
         asyncResp->res.jsonValue["CertificateLocations"]["@odata.id"] =
             "/redfish/v1/CertificateService/CertificateLocations";
     }
+    asyncResp->res.jsonValue["CertificateEnrollments"]["@odata.id"] =
+        "/redfish/v1/CertificateService/CertificateEnrollments";
     nlohmann::json& actions = asyncResp->res.jsonValue["Actions"];
     nlohmann::json& replace = actions["#CertificateService.ReplaceCertificate"];
     replace["target"] =
