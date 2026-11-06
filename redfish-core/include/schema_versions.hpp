@@ -19,7 +19,7 @@ namespace redfish
 namespace schema
 {
 
-constexpr std::array<std::pair<std::string_view, std::string_view>, 381>
+constexpr std::array<std::pair<std::string_view, std::string_view>, 382>
     schemaVersions{{
         {"AccelerationFunction", "v1_0_5"},
         {"AccelerationFunctionCollection", ""},
@@ -64,6 +64,7 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 381>
         {"AmiEventService", "v1_0_0"},
         {"AmiExternalAccountProvider", "v1_0_0"},
         {"AmiFirewallConfiguration", "v1_0_0"},
+	{"AmiFirmwareProvisioning", "v1_0_0"},
         {"AmiInventoryCRC", "v1_0_0"},
         {"AmiInventoryStatus", "v1_0_0"},
         {"AmiJpeg", "v1_0_0"},

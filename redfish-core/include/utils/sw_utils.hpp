@@ -97,7 +97,6 @@ inline void afterGetProperties(
         if (ec.value() != EBADR)
         {
             BMCWEB_LOG_ERROR("error_code = {}", ec);
-            messages::internalError(asyncResp->res);
         }
         return;
     }
@@ -113,7 +112,6 @@ inline void afterGetProperties(
         swInvPurpose, "Version", version);
     if (!success)
     {
-        messages::internalError(asyncResp->res);
         return;
     }
     if (swInvPurpose == nullptr || *swInvPurpose != swVersionPurpose)
@@ -123,7 +121,6 @@ inline void afterGetProperties(
     }
     if (version == nullptr)
     {
-        messages::internalError(asyncResp->res);
         return;
     }
 

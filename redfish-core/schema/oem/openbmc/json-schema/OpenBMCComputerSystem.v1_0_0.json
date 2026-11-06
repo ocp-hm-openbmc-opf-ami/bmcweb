@@ -21,10 +21,13 @@
                 }
             },
             "properties": {
+                "Status": {
+                    "$ref": "#/definitions/PlatformFirmwareState"
+                },
                 "ProvisioningStatus": {
                     "anyOf": [
                         {
-                            "$ref": "http://redfish.dmtf.org/schemas/v1/OpenBMCComputerSystem.json#/definitions/FirmwareProvisioningStatus"
+                            "$ref": "#/definitions/FirmwareProvisioningStatus"
                         },
                         {
                             "type": "null"
@@ -152,7 +155,23 @@
                     ]
                 }
             },
-            "properties": {},
+            "properties": {
+                "FirmwareProvisioning": {
+                    "$ref": "#/definitions/FirmwareProvisioning"
+                }
+            },
+            "type": "object"
+        },
+        "PlatformFirmwareState": {
+            "additionalProperties": false,
+            "properties": {
+                "Data": {
+                    "type": "integer"
+                },
+                "PlatformState": {
+                    "type": "string"
+                }
+            },
             "type": "object"
         }
     },

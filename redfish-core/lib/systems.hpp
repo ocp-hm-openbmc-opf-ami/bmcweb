@@ -2193,8 +2193,8 @@ void getProvisioningStatus(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
                     .jsonValue["Oem"]["OpenBmc"]["FirmwareProvisioning"];
             asyncResp->res.jsonValue["Oem"]["OpenBmc"]["@odata.type"] =
                 json_util::odataType("OpenBMCComputerSystem", "OpenBmc");
-            oemPFR["@odata.type"] =
-                "#OpenBMCComputerSystem.FirmwareProvisioning";
+            oemPFR["@odata.type"] = json_util::odataType(
+                "OpenBMCComputerSystem", "FirmwareProvisioning");
 
             if (ec)
             {

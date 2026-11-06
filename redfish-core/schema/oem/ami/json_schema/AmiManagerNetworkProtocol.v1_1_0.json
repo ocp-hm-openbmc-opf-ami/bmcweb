@@ -103,6 +103,17 @@
                     "description": "AMI BIOS inventory and CRC grouping information.",
                     "longDescription": "Contains BIOS inventory details including RTP version, Redfish version and grouped CRC values (CPU, DIMM, PCIE, CERTIFICATE, SECUREBOOT) defined by the AmiBIOSInventoryCRC schema."
                 },
+                "FirmwareProvisioning": {
+                    "anyOf": [
+                        {
+                            "$ref": "/redfish/v1/JsonSchemas/AmiFirmwareProvisioning/AmiFirmwareProvisioning.v1_0_0.json#/definitions/AmiFirmwareProvisioning"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "PFR provisioning flags, firmware versions and security version numbers."
+                },
                 "DefaultChannel": {
                     "$ref": "#/definitions/ChannelList",
                     "description": "Indicates the primary/preferred channel for each platform. The privilege of the default channel should match the RoleId attribute when a Manager Account is created.",
