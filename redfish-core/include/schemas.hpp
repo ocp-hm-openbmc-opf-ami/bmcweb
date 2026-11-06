@@ -15,7 +15,7 @@
 
 namespace redfish
 {
-    constexpr std::array<std::string_view,172> schemas {
+    constexpr std::array<std::string_view,176> schemas {
         "AMICaCert",
         "AmiBIOSInventoryCRC",
         "AMIInventoryStatus",
@@ -55,6 +55,8 @@ namespace redfish
         "CableCollection",
         "Certificate",
         "CertificateCollection",
+        "CertificateEnrollment",
+        "CertificateEnrollmentCollection",
         "CertificateLocations",
         "CertificateService",
         "Chassis",
