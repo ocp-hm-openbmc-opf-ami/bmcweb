@@ -2,27 +2,47 @@
 // SPDX-FileCopyrightText: Copyright OpenBMC Authors
 #pragma once
 
+#include "bmcweb_config.h"
+
 #include "app.hpp"
 #include "dbus_utility.hpp"
+#include "io_context_singleton.hpp"
+#include "logging.hpp"
 #include "privileges.hpp"
 #include "virtual_media.hpp"
 #include "websocket.hpp"
 
+// NOLINTNEXTLINE(modernize-deprecated-headers)
+#include <signal.h>
+
+#include <boost/asio/buffer.hpp>
+#include <boost/asio/error.hpp>
+#include <boost/asio/io_context.hpp>
 #include <boost/asio/local/stream_protocol.hpp>
 #include <boost/asio/readable_pipe.hpp>
 #include <boost/asio/writable_pipe.hpp>
-#include <boost/asio/write.hpp>
 #include <boost/beast/core/buffers_to_string.hpp>
+#include <boost/beast/core/error.hpp>
 #include <boost/beast/core/flat_static_buffer.hpp>
 #include <boost/container/flat_map.hpp>
 #include <boost/process/v2/process.hpp>
 #include <boost/process/v2/stdio.hpp>
 #include <registries/privilege_registry.hpp>
-#include <sdbusplus/asio/property.hpp>
+#include <sdbusplus/message/native_types.hpp>
+#include <sdbusplus/unpack_properties.hpp>
 
+#include <cerrno>
 #include <csignal>
+#include <cstddef>
+#include <filesystem>
+#include <format>
+#include <functional>
+#include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
+#include <system_error>
+#include <utility>
 
 namespace crow
 {
@@ -37,7 +57,7 @@ static crow::websocket::Connection* session = nullptr;
 // for the message header:
 // https://github.com/NetworkBlockDevice/nbd/blob/master/doc/proto.md#simple-reply-message
 static constexpr auto nbdBufferSize = (128 * 1024 + 16) * 4;
-bool host1 = false;
+
 class Handler : public std::enable_shared_from_this<Handler>
 {
   public:
@@ -59,6 +79,7 @@ class Handler : public std::enable_shared_from_this<Handler>
     {
         // boost::process::child::terminate uses SIGKILL, need to send SIGTERM
         // to allow the proxy to stop nbd-client and the USB device gadget.
+        // NOLINTNEXTLINE(misc-include-cleaner)
         int rc = kill(proxy.id(), SIGTERM);
         if (rc != 0)
         {
@@ -188,51 +209,24 @@ struct NbdProxyServer : std::enable_shared_from_this<NbdProxyServer>
 {
     NbdProxyServer(crow::websocket::Connection& connIn,
                    const std::string& socketIdIn,
-                   const std::string& endpointIdIn,
-                   unsigned int endpointIndexIn, const std::string& pathIn) :
+                   const std::string& endpointIdIn, const std::string& pathIn,
+                   const std::string& serviceIn) :
         socketId(socketIdIn), endpointId(endpointIdIn), path(pathIn),
-        endpointIndex(endpointIndexIn),
-
-        peerSocket(connIn.getIoContext()),
-        acceptor(connIn.getIoContext(), stream_protocol::endpoint(socketId)),
+        service(serviceIn), peerSocket(getIoContext()),
+        acceptor(getIoContext(), stream_protocol::endpoint(socketId)),
         connection(connIn)
-    {}
+    {
+        std::filesystem::path endpointPath(endpointIdIn);
+        endpointIndex = static_cast<unsigned int>(
+            std::stoul(endpointPath.filename().string()));
+    }
 
     NbdProxyServer(const NbdProxyServer&) = delete;
     NbdProxyServer(NbdProxyServer&&) = delete;
     NbdProxyServer& operator=(const NbdProxyServer&) = delete;
     NbdProxyServer& operator=(NbdProxyServer&&) = delete;
 
-    ~NbdProxyServer()
-    {
-        BMCWEB_LOG_DEBUG("NbdProxyServer destructor");
-
-        BMCWEB_LOG_DEBUG("peerSocket->close()");
-        boost::system::error_code ec;
-        peerSocket.close(ec);
-
-        BMCWEB_LOG_DEBUG("std::filesystem::remove({})", socketId);
-        std::error_code ec2;
-        std::filesystem::remove(socketId.c_str(), ec2);
-        if (ec2)
-        {
-            BMCWEB_LOG_DEBUG("Failed to remove file, ignoring");
-        }
-
-        redfish::powerSaveMode(POWER_SAVE_MODE_ENABLE);
-        if (crow::obmc_vm::host1)
-        {
-            crow::connections::systemBus->async_method_call(
-                dbus::utility::logError, "xyz.openbmc_project.VirtualMedia1",
-                path, "xyz.openbmc_project.VirtualMedia.Proxy", "Unmount");
-        }
-        else
-        {
-            crow::connections::systemBus->async_method_call(
-                dbus::utility::logError, "xyz.openbmc_project.VirtualMedia",
-                path, "xyz.openbmc_project.VirtualMedia.Proxy", "Unmount");
-        }
-    }
+    ~NbdProxyServer();
 
     std::string getEndpointId() const
     {
@@ -303,26 +297,13 @@ struct NbdProxyServer : std::enable_shared_from_this<NbdProxyServer>
                         std::to_string(connection.sessionMap[uniqueId]);
         }
 
-        if (crow::obmc_vm::host1)
-        {
-            crow::connections::systemBus->async_method_call(
-                [weak{weak_from_this()}](const boost::system::error_code& ec,
-                                         bool isBinary) {
-                    afterMount(weak, ec, isBinary);
-                },
-                "xyz.openbmc_project.VirtualMedia1", path,
-                "xyz.openbmc_project.VirtualMedia.Proxy", "Mount", sessionId);
-        }
-        else
-        {
-            crow::connections::systemBus->async_method_call(
-                [weak{weak_from_this()}](const boost::system::error_code& ec,
-                                         bool isBinary) {
-                    afterMount(weak, ec, isBinary);
-                },
-                "xyz.openbmc_project.VirtualMedia", path,
-                "xyz.openbmc_project.VirtualMedia.Proxy", "Mount", sessionId);
-        }
+        crow::connections::systemBus->async_method_call(
+            [weak{weak_from_this()}](const boost::system::error_code& ec,
+                                     bool isBinary) {
+                afterMount(weak, ec, isBinary);
+            },
+            service, path, "xyz.openbmc_project.VirtualMedia.Proxy", "Mount",
+            sessionId);
     }
 
     void send(std::string_view buffer, std::function<void()>&& onDone)
@@ -431,6 +412,7 @@ struct NbdProxyServer : std::enable_shared_from_this<NbdProxyServer>
     const std::string socketId;
     const std::string endpointId;
     const std::string path;
+    const std::string service;
     unsigned endpointIndex; // endpoint id represented in unsigned int
 
     bool uxWriteInProgress = false;
@@ -455,9 +437,37 @@ using SessionMap = boost::container::flat_map<crow::websocket::Connection*,
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
 static SessionMap sessions;
 
+inline NbdProxyServer::~NbdProxyServer()
+{
+    BMCWEB_LOG_DEBUG("NbdProxyServer destructor");
+
+    BMCWEB_LOG_DEBUG("peerSocket->close()");
+    boost::system::error_code ec;
+    peerSocket.close(ec);
+
+    BMCWEB_LOG_DEBUG("std::filesystem::remove({})", socketId);
+    std::error_code ec2;
+    std::filesystem::remove(socketId.c_str(), ec2);
+    if (ec2)
+    {
+        BMCWEB_LOG_DEBUG("Failed to remove file, ignoring");
+    }
+
+    // Only re-enable USB power save mode when no other VM proxy
+    // sessions are active. Enabling it prematurely would kill USB
+    // gadgets for other still-active virtual media services.
+    if (sessions.empty())
+    {
+        redfish::powerSaveMode(POWER_SAVE_MODE_ENABLE);
+    }
+    crow::connections::systemBus->async_method_call(
+        dbus::utility::logError, service, path,
+        "xyz.openbmc_project.VirtualMedia.Proxy", "Unmount");
+}
+
 inline void afterGetSocket(
-    crow::websocket::Connection& conn, unsigned int endpointIndex,
-    const sdbusplus::message::object_path& path,
+    crow::websocket::Connection& conn,
+    const sdbusplus::message::object_path& path, const std::string& service,
     const boost::system::error_code& ec,
     const dbus::utility::DBusPropertiesMap& propertiesList)
 {
@@ -508,33 +518,9 @@ inline void afterGetSocket(
     }
 
     sessions[&conn] = std::make_shared<NbdProxyServer>(conn, socket, endpointId,
-                                                       endpointIndex, path);
+                                                       path, service);
     sessions[&conn]->run();
     conn.session->vmNbdActive[sessions[&conn]->getEndpointIndex()] = true;
-}
-
-// Maps the raw NBD endpoint ID string ("0","1","4","5") to a
-// contiguous session-slot index used for vmNbdActive[].
-//   "0" -> 0,  "1" -> 1,  "4" -> 2,  "5" -> 3
-inline std::optional<unsigned int> getSessionSlotIndex(const std::string& index)
-{
-    if (index == "0")
-    {
-        return 0;
-    }
-    if (index == "1")
-    {
-        return 1;
-    }
-    if (index == "4")
-    {
-        return 2;
-    }
-    if (index == "5")
-    {
-        return 3;
-    }
-    return std::nullopt;
 }
 
 inline void onOpen(crow::websocket::Connection& conn)
@@ -550,38 +536,34 @@ inline void onOpen(crow::websocket::Connection& conn)
 
     std::string index = conn.url().segments().back();
 
-    std::optional<unsigned int> endpointIndex = getSessionSlotIndex(index);
-    if (!endpointIndex)
-    {
-        BMCWEB_LOG_ERROR("Invalid index - \"{}\"", index);
-        conn.close("Internal error");
-        return;
-    }
-
     std::string path, service;
     if ((index == "0" || index == "1"))
     {
-        crow::obmc_vm::host1 = false;
         service = "xyz.openbmc_project.VirtualMedia";
         path = std::format("/xyz/openbmc_project/VirtualMedia/Proxy/Slot_{}",
                            index);
     }
-    else
+    else if (index == "4" || index == "5")
     {
-        crow::obmc_vm::host1 = true;
         service = "xyz.openbmc_project.VirtualMedia1";
 
         int slot = index[0] - '4';
         path = std::format("/xyz/openbmc_project/VirtualMedia1/Proxy/Slot_{}",
                            slot);
     }
+    else
+    {
+        BMCWEB_LOG_ERROR("Invalid index - \"{}\"", index);
+        conn.close("Internal error");
+        return;
+    }
 
     dbus::utility::getAllProperties(
         service, path, "xyz.openbmc_project.VirtualMedia.MountPoint",
-        [&conn, endpointIndex = *endpointIndex,
-         path](const boost::system::error_code& ec,
-               const dbus::utility::DBusPropertiesMap& propertiesList) {
-            afterGetSocket(conn, endpointIndex, path, ec, propertiesList);
+        [&conn, path,
+         service](const boost::system::error_code& ec,
+                  const dbus::utility::DBusPropertiesMap& propertiesList) {
+            afterGetSocket(conn, path, service, ec, propertiesList);
         });
 
     // We need to wait for dbus and the websockets to hook up before data is
@@ -634,14 +616,14 @@ inline void requestRoutes(App& app)
 
     if constexpr (BMCWEB_VM_NBDPROXY)
     {
-        BMCWEB_ROUTE(app, "/nbd/<str>")
+        BMCWEB_ROUTE(app, "/nbd/<str>/")
             .websocket()
             .privileges(redfish::privileges::privilegeSetLoginConfigureManager)
             .onopen(nbd_proxy::onOpen)
             .onclose(nbd_proxy::onClose)
             .onmessageex(nbd_proxy::onMessage);
 
-        BMCWEB_ROUTE(app, "/vm/0/0")
+        BMCWEB_ROUTE(app, "/vm/0/0/")
             .websocket()
             .privileges(redfish::privileges::privilegeSetConfigureManager)
             .onopen(nbd_proxy::onOpen)
@@ -650,7 +632,7 @@ inline void requestRoutes(App& app)
     }
     if constexpr (BMCWEB_VM_WEBSOCKET)
     {
-        BMCWEB_ROUTE(app, "/vm/0/0")
+        BMCWEB_ROUTE(app, "/vm/0/0/")
             .websocket()
             .privileges(redfish::privileges::privilegeSetConfigureManager)
             .onopen([](crow::websocket::Connection& conn) {
@@ -673,7 +655,7 @@ inline void requestRoutes(App& app)
                 // media is the last digit of the endpoint /vm/0/0. A future
                 // enhancement can include supporting different endpoint values.
                 const char* media = "0";
-                handler = std::make_shared<Handler>(media, conn.getIoContext());
+                handler = std::make_shared<Handler>(media, getIoContext());
                 handler->connect();
             })
             .onclose([](crow::websocket::Connection& conn,
