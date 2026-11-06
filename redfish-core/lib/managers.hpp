@@ -1593,11 +1593,6 @@ inline void handleManagerSerialInterfaceGet(
 
     if (isIpmiSol || (dualHost && isIpmiSol1))
     {
-#ifdef ONETREE_EVB_NUVOTON_NPCM845
-        messages::resourceNotFound(asyncResp->res, "SerialInterface",
-                                   serialName);
-        return;
-#else
         std::string serialInterfaceService =
             isIpmiSol ? consoleDbusService : console1DbusService;
         std::string serialInterfaceObject =
@@ -1688,7 +1683,6 @@ inline void handleManagerSerialInterfaceGet(
                 populateIpmiSolResponse();
             });
         return;
-#endif
     }
 
     auto fillSerialResponseCb = [asyncResp, serialName,
@@ -2023,7 +2017,6 @@ inline void requestRoutesManagerSerialInterface(App& app)
                 "Collection of Serial Interfaces for this System";
 
             nlohmann::json::array_t members;
-#ifndef ONETREE_EVB_NUVOTON_NPCM845
             members.emplace_back(nlohmann::json::object(
                 {{"@odata.id",
                   boost::urls::format(
@@ -2037,8 +2030,6 @@ inline void requestRoutesManagerSerialInterface(App& app)
                           "/redfish/v1/Managers/{}/SerialInterfaces/IPMI-SOL1",
                           BMCWEB_REDFISH_MANAGER_URI_NAME)}}));
             }
-#endif
-
             std::vector<std::string> tokens;
             findSerialDevice(tokens);
             for (const auto& token : tokens)
@@ -2109,7 +2100,6 @@ inline void requestRoutesManagerSerialInterface(App& app)
 
             asyncResp->res.clearHeader(boost::beast::http::field::allow);
 
-#ifndef ONETREE_EVB_NUVOTON_NPCM845
             if (serialName == "IPMI-SOL" ||
                 (system_utils::isDualHostEnabled() &&
                  serialName == "IPMI-SOL1"))
@@ -2232,14 +2222,6 @@ inline void requestRoutesManagerSerialInterface(App& app)
                     });
                 return;
             }
-#else
-            if (serialName == "IPMI-SOL" || serialName == "IPMI-SOL1")
-            {
-                messages::resourceNotFound(asyncResp->res, "SerialInterface",
-                                           serialName);
-                return;
-            }
-#endif
 
             if ((!isSerialDeviceExists(serialName)) ||
                 (!isDeviceEnabled(serialName)))
@@ -2497,7 +2479,6 @@ inline void requestRoutesManagerSerialInterface(App& app)
                     return;
                 }
 
-#ifndef ONETREE_EVB_NUVOTON_NPCM845
                 if (serialName == "IPMI-SOL" ||
                     (system_utils::isDualHostEnabled() &&
                      serialName == "IPMI-SOL1"))
@@ -2506,15 +2487,6 @@ inline void requestRoutesManagerSerialInterface(App& app)
                     messages::operationNotAllowed(asyncResp->res);
                     return;
                 }
-#else
-                if (serialName == "IPMI-SOL" || serialName == "IPMI-SOL1")
-                {
-                    messages::resourceNotFound(asyncResp->res,
-                                               "SerialInterface", serialName);
-                    return;
-                }
-#endif
-
                 if (!isSerialDeviceExists(serialName))
                 {
                     messages::resourceNotFound(asyncResp->res,
