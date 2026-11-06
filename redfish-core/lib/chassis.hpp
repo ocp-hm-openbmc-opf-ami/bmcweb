@@ -1334,7 +1334,7 @@ inline void createImmediateResetTask(
                     taskData->state = "Running";
                     taskData->messages.emplace_back(
                         messages::taskStarted(index));
-                    taskData->extendTimer(std::chrono::minutes(5));
+                    taskData->extendTimer(std::chrono::minutes(10));
                     return !task::completed;
                 }
 
