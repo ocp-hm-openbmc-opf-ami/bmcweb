@@ -36,6 +36,9 @@
 
 #define MAX_VLANPRIORITY 7
 
+#define MIN_VLANID 2
+#define MAX_VLANID 4094
+
 namespace redfish
 {
 
@@ -3415,6 +3418,13 @@ inline void handleEthernetInterfacePost(
         // create
         messages::propertyValueIncorrect(asyncResp->res, "VLAN/VLANEnable",
                                          "false");
+        return;
+    }
+
+    if (vlanId < MIN_VLANID || vlanId > MAX_VLANID)
+    {
+        messages::propertyValueOutOfRange(
+            asyncResp->res, std::to_string(vlanId), "VLAN/VLANId");
         return;
     }
 
