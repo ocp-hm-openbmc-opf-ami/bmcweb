@@ -307,7 +307,7 @@
                     "longDescription": "The value of this property shall specify the event filter table entry number of the Pef entry.",
                     "maximum": 40,
                     "minimum": 0,
-                    "readonly": false,
+                    "readonly": true,
                     "type": [
                         "integer",
                         "null"
