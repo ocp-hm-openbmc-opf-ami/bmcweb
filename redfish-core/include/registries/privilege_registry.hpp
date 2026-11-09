@@ -1017,7 +1017,7 @@ const static auto& postLogService = privilegeSetConfigureManager;
 
 // Subordinate override for ComputerSystem -> LogServiceCollection -> LogService
 const static auto& patchLogServiceSubOverComputerSystemLogServiceCollection = privilegeSetConfigureComponents;
-const static auto& postLogServiceSubOverComputerSystemLogServiceCollection = privilegeSetConfigureComponents;
+const static auto& postLogServiceSubOverComputerSystemLogServiceCollection = postLogService; //privilegeSetConfigureComponents;
 const static auto& putLogServiceSubOverComputerSystemLogServiceCollection = privilegeSetConfigureComponents;
 const static auto& deleteLogServiceSubOverComputerSystemLogServiceCollection = privilegeSetConfigureComponents;
 
