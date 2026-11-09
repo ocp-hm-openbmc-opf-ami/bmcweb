@@ -841,110 +841,6 @@ inline void getDimmData(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
         });
 }
 
-inline void handleSetDimmData(
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    bool locationIndicatorActive, const std::string& dimmPath)
-{
-    setLocationIndicatorActive(asyncResp, dimmPath, locationIndicatorActive);
-}
-
-inline void afterGetValidDimmPath(
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    const std::string& dimmId, const boost::system::error_code& ec,
-    const dbus::utility::MapperGetSubTreePathsResponse& subtree,
-    const std::function<void(const std::string& dimmPath)>& callback)
-{
-    if (ec)
-    {
-        if (ec.value() == EBADR)
-        {
-            /* Need to report error for PATCH */
-            BMCWEB_LOG_WARNING("Dimm not found in inventory");
-            messages::resourceNotFound(asyncResp->res, "Memory", dimmId);
-        }
-        else
-        {
-            BMCWEB_LOG_ERROR("DBUS response error: {}", ec.value());
-            messages::internalError(asyncResp->res);
-        }
-        return;
-    }
-
-    for (const auto& objectPath : subtree)
-    {
-        // Ignore any objects which don't end with our desired dimm name
-        sdbusplus::message::object_path path(objectPath);
-        if (path.filename() == dimmId)
-        {
-            callback(path);
-            return;
-        }
-    }
-
-    // Object not found
-    messages::resourceNotFound(asyncResp->res, "Memory", dimmId);
-}
-
-inline void getValidDimmPath(
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    const std::string& dimmId,
-    std::function<void(const std::string& dimmPath)>&& callback)
-{
-    BMCWEB_LOG_DEBUG("Get dimm path for {}", dimmId);
-    constexpr std::array<std::string_view, 1> interfaces = {
-        "xyz.openbmc_project.Inventory.Item.Dimm"};
-
-    dbus::utility::getSubTreePaths(
-        "/xyz/openbmc_project/inventory", 0, interfaces,
-        [asyncResp, dimmId, callback{std::move(callback)}](
-            const boost::system::error_code& ec,
-            const dbus::utility::MapperGetSubTreePathsResponse& subtree) {
-            afterGetValidDimmPath(asyncResp, dimmId, ec, subtree, callback);
-        });
-}
-
-inline void handleMemoryPatch(
-    App& app, const crow::Request& req,
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    const std::string& systemName, const std::string& dimmId)
-{
-    if (!redfish::setUpRedfishRoute(app, req, asyncResp))
-    {
-        return;
-    }
-
-    if constexpr (BMCWEB_EXPERIMENTAL_REDFISH_MULTI_COMPUTER_SYSTEM)
-    {
-        // Option currently returns no systems.  TBD
-        messages::resourceNotFound(asyncResp->res, "ComputerSystem",
-                                   systemName);
-        return;
-    }
-
-    if (systemName != BMCWEB_REDFISH_SYSTEM_URI_NAME)
-    {
-        messages::resourceNotFound(asyncResp->res, "ComputerSystem",
-                                   systemName);
-        return;
-    }
-
-    std::optional<bool> locationIndicatorActive;
-    if (!json_util::readJsonPatch(                             //
-            req, asyncResp->res,                               //
-            "LocationIndicatorActive", locationIndicatorActive //
-            ))
-    {
-        return;
-    }
-
-    if (locationIndicatorActive)
-    {
-        getValidDimmPath(asyncResp, dimmId,
-                         std::bind_front(handleSetDimmData, asyncResp,
-                                         *locationIndicatorActive));
-    }
-}
-
 inline void handleMemoryGet(App& app, const crow::Request& req,
                             const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                             const std::string& systemName,
@@ -1037,14 +933,10 @@ inline void requestRoutesMemory(App& app)
             std::bind_front(handleMemoryGet, std::ref(app)));
 
     BMCWEB_ROUTE(app, "/redfish/v1/Systems/<str>/Memory/<str>/")
-        .privileges(redfish::privileges::patchMemory)
-        .methods(boost::beast::http::verb::patch)(
-            std::bind_front(handleMemoryPatch, std::ref(app)));
-
-    BMCWEB_ROUTE(app, "/redfish/v1/Systems/<str>/Memory/<str>/")
         .privileges(redfish::privileges::getMemory)
         .methods(boost::beast::http::verb::post, boost::beast::http::verb::put,
-                 boost::beast::http::verb::delete_)(
+                 boost::beast::http::verb::delete_,
+                 boost::beast::http::verb::patch)(
             [&app](const crow::Request& /* req */,
                    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                    const std::string& /* systemName */,
