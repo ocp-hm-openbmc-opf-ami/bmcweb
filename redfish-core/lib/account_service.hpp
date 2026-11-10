@@ -183,6 +183,10 @@ inline std::string getRoleIdFromPrivilege(std::string_view role)
     {
         return "Operator";
     }
+    if (role == "priv-noaccess")
+    {
+        return "NoAccess";
+    }
     return "";
 }
 inline std::string getPrivilegeFromRoleId(std::string_view role)
@@ -202,6 +206,10 @@ inline std::string getPrivilegeFromRoleId(std::string_view role)
     if (role == "Operator")
     {
         return "priv-operator";
+    }
+    if (role == "NoAccess")
+    {
+        return "priv-noaccess";
     }
     return ""; // If the role is invalid, return empty.
 }
@@ -4300,7 +4308,7 @@ inline void validateChannelPrivilegesCreateUser(
             std::vector<std::string> dbusChannelPrivileges;
             std::vector<uint8_t> dbusChannelAccess;
             const std::set<std::string> validChannelPrivileges = {
-                "Administrator", "Operator", "ReadOnly"};
+                "Administrator", "Operator", "ReadOnly", "NoAccess"};
             nlohmann::json channelIds = nlohmann::json::array();
             nlohmann::json defaultChannelId = 0;
             bool defaultChannelFlag = false;

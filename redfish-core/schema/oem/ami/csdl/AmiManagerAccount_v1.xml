@@ -155,6 +155,9 @@
         <Member Name="ReadOnly">
           <Annotation Term="OData.Description" String="View-only access."/>
         </Member>
+        <Member Name="NoAccess">
+          <Annotation Term="OData.Description" String="No access."/>
+        </Member>
       </EnumType>
       <EnumType Name="SNMPAuthenticationAlgorithm">
         <Member Name="SHA-384">
