@@ -2135,6 +2135,8 @@ inline void getPlatformState(std::shared_ptr<bmcweb::AsyncResp> aResp)
             nlohmann::json& oemPFR =
                 aResp->res.jsonValue["Oem"]["OpenBmc"]["FirmwareProvisioning"]
                                     ["Status"];
+            oemPFR["@odata.type"] = json_util::odataType(
+                "OpenBMCComputerSystem", "PlatformFirmwareState");
 
             if (ec)
             {

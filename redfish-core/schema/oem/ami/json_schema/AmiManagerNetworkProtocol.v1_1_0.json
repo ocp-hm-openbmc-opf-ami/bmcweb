@@ -112,7 +112,7 @@
                             "type": "null"
                         }
                     ],
-                    "description": "PFR provisioning flags, firmware versions and security version numbers."
+                    "description": "PFR firmware versions and security version numbers."
                 },
                 "DefaultChannel": {
                     "$ref": "#/definitions/ChannelList",

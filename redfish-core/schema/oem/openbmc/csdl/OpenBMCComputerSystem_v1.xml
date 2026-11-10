@@ -72,7 +72,10 @@
                 </Property>
             </ComplexType>
             <ComplexType Name="PlatformFirmwareState" BaseType="Resource.OemObject">
-                <Property Name="Data" Type="Edm.Byte"/>
+                <Property Name="Data" Type="Edm.Int64">
+                    <Annotation Term="Validation.Minimum" Int="0"/>
+                    <Annotation Term="Validation.Maximum" Int="255"/>
+                </Property>
                 <Property Name="PlatformState" Type="Edm.String"/>
             </ComplexType>
 
