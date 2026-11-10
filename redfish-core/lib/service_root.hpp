@@ -12,9 +12,16 @@
 #include "query.hpp"
 #include "registries/privilege_registry.hpp"
 #include "utils/json_utils.hpp"
-#include "utils/systemd_utils.hpp"
+#include "utils/manager_utils.hpp"
 
+#include <boost/beast/http/field.hpp>
+#include <boost/beast/http/verb.hpp>
+#include <boost/url/format.hpp>
 #include <nlohmann/json.hpp>
+
+#include <functional>
+#include <memory>
+#include <string>
 
 namespace redfish
 {
@@ -52,6 +59,7 @@ inline void handleServiceRootGetImpl(
         "/redfish/v1/SessionService/Sessions";
     asyncResp->res.jsonValue["AccountService"]["@odata.id"] =
         "/redfish/v1/AccountService";
+    asyncResp->res.jsonValue["Vendor"] = BMCWEB_VENDOR_NAME;
     if constexpr (BMCWEB_REDFISH_AGGREGATION)
     {
         asyncResp->res.jsonValue["AggregationService"]["@odata.id"] =
@@ -66,6 +74,10 @@ inline void handleServiceRootGetImpl(
 #ifndef ONETREE_PSM
     asyncResp->res.jsonValue["Systems"]["@odata.id"] = "/redfish/v1/Systems";
 #endif
+
+#ifdef ONETREE_FABRIC
+    asyncResp->res.jsonValue["Fabrics"]["@odata.id"] = "/redfish/v1/Fabrics";
+#endif
     asyncResp->res.jsonValue["Registries"]["@odata.id"] =
         "/redfish/v1/Registries";
     asyncResp->res.jsonValue["UpdateService"]["@odata.id"] =
@@ -78,6 +90,8 @@ inline void handleServiceRootGetImpl(
         "/redfish/v1/EventService";
     asyncResp->res.jsonValue["TelemetryService"]["@odata.id"] =
         "/redfish/v1/TelemetryService";
+    manager_utils::getServiceIdentification(asyncResp, true);
+
 #if (!defined(ONETREE_RM)) && (!defined(ONETREE_PSM))
     asyncResp->res.jsonValue["Cables"]["@odata.id"] = "/redfish/v1/Cables";
 #endif
