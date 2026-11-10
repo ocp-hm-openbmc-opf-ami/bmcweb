@@ -256,7 +256,6 @@ RedfishService::RedfishService(App& app)
     requestRoutesChassis(app);
     requestRoutesChassisResetAction(app);
     requestRoutesChassisResetActionInfo(app);
-    requestRoutesChassisDrive(app);
 #if (!defined(ONETREE_RM))
     requestRoutesUpdateService(app);
 #endif
