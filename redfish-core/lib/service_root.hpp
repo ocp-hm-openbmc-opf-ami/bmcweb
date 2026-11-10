@@ -74,8 +74,10 @@ inline void handleServiceRootGetImpl(
 #ifndef ONETREE_PSM
     asyncResp->res.jsonValue["Systems"]["@odata.id"] = "/redfish/v1/Systems";
 #endif
-    // Fabrics is not yet supported, omit until implemented
-    // asyncResp->res.jsonValue["Fabrics"]["@odata.id"] = "/redfish/v1/Fabrics";
+
+#ifdef ONETREE_FABRIC
+    asyncResp->res.jsonValue["Fabrics"]["@odata.id"] = "/redfish/v1/Fabrics";
+#endif
     asyncResp->res.jsonValue["Registries"]["@odata.id"] =
         "/redfish/v1/Registries";
     asyncResp->res.jsonValue["UpdateService"]["@odata.id"] =

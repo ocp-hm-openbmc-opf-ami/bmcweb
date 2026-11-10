@@ -98,6 +98,7 @@
 #include "ext/src/psm.hpp"
 #endif
 
+
 #if BMCWEB_AMI_THERMALEQUIPMENT_MACRO
 #include "ext/src/thermal_equipment.hpp"
 #endif
@@ -170,6 +171,10 @@
 
 #ifdef ONETREE_PSM
 #include "ext/src/psm.hpp"
+#endif
+
+#ifdef ONETREE_FABRIC
+#include "ext/src/fabrics.hpp"
 #endif
 
 #ifdef ONETREE_RPC
@@ -354,6 +359,7 @@ RedfishService::RedfishService(App& app)
     requestRoutesSystems(app);
 #endif
 
+
     requestRoutesBiosService(app);
     requestRoutesBiosReset(app);
     requestRoutesBiosSettings(app);
@@ -387,6 +393,10 @@ RedfishService::RedfishService(App& app)
     requestRoutesSystemPCIeDevice(app);
 #ifndef ONETREE_PSM
     requestRoutesPCIeSlots(app);
+#endif
+
+#ifdef ONETREE_FABRIC
+    redfish::fabric::registerFabricRoutes(app);
 #endif
     requestRoutesSensorCollection(app);
     requestRoutesSensor(app);
