@@ -35,9 +35,9 @@ using KvmSessionInfoEntry = std::tuple<uint8_t, std::string, std::string,
                                        uint8_t, uint8_t, uint8_t, std::string>;
 using KvmSessionInfoType = std::vector<KvmSessionInfoEntry>;
 
-// Retrieve port from D-Bus for the given KVM service (start_2dipkvm or start_2dipkvm1)
-uint16_t getPortNumberFromDBus(
-    const std::string& serviceName = "start_2dipkvm")
+// Retrieve port from D-Bus for the given KVM service (start_2dipkvm or
+// start_2dipkvm1)
+uint16_t getPortNumberFromDBus(const std::string& serviceName = "start_2dipkvm")
 {
     PropertyValue property;
     uint16_t portNumber = 5900; // Default port number
@@ -51,8 +51,7 @@ uint16_t getPortNumberFromDBus(
 
         // Prepare the D-Bus method call
         auto method = bus.new_method_call(
-            "xyz.openbmc_project.Control.Service.Manager",
-            objectPath.c_str(),
+            "xyz.openbmc_project.Control.Service.Manager", objectPath.c_str(),
             "org.freedesktop.DBus.Properties", "Get");
 
         // Append interface and property name to the method call
@@ -116,11 +115,11 @@ uint16_t getActiveKVMSessionsFromDBus()
 class KvmSession : public std::enable_shared_from_this<KvmSession>
 {
   public:
-    // serviceName determines the D-Bus path for port lookup and enables independent timeout per node
+    // serviceName determines the D-Bus path for port lookup and enables
+    // independent timeout per node
     explicit KvmSession(crow::websocket::Connection& connIn,
                         const std::string& serviceName = "start_2dipkvm") :
-        conn(connIn), hostSocket(getIoContext()),
-        timeoutTimer(getIoContext()),
+        conn(connIn), hostSocket(getIoContext()), timeoutTimer(getIoContext()),
         timeoutInSeconds(
             persistent_data::SessionStore::getInstance().getTimeoutInSeconds())
     {
@@ -416,7 +415,8 @@ inline void requestRoutes(App& app)
             .onopen([maxSessions](crow::websocket::Connection& conn) {
                 BMCWEB_LOG_DEBUG("Connection {} opened", logPtr(&conn));
 
-                // Use start_2dipkvm1 service for KVM/1 node with independent timeout
+                // Use start_2dipkvm1 service for KVM/1 node with independent
+                // timeout
                 sessions[&conn] =
                     std::make_shared<KvmSession>(conn, "start_2dipkvm1");
                 conn.session->kvmConnections++;
