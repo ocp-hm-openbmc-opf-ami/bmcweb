@@ -576,7 +576,9 @@ inline void handleDecoratorAssetProperties(
         std::move(managersInChassis);
 #endif
     asyncResp->res.jsonValue["Links"]["ManagedBy"] = std::move(managedBy);
+#ifndef ONETREE_PSM
     getChassisState(asyncResp);
+#endif
     getStorageLink(asyncResp, path);
 }
 
