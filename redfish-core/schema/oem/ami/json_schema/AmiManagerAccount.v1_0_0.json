@@ -149,12 +149,14 @@
             "enum": [
                 "Administrator",
                 "Operator",
-                "ReadOnly"
+                "ReadOnly",
+                "NoAccess"
             ],
             "enumDescriptions": {
                 "Administrator": "Full system control, including configuration and firmware updates.",
                 "Operator": "Limited control, usually excluding security and configuration management.",
-                "ReadOnly": "View-only access."
+                "ReadOnly": "View-only access.",
+                "NoAccess": "No access."
             },
             "type": "string"
         },
