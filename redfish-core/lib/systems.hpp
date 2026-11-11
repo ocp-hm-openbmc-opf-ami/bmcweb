@@ -3491,6 +3491,8 @@ void createResetMaintenanceWindowTask(
                     taskData->state = "Cancelled";
                     taskData->messages.emplace_back(
                         messages::taskCancelled(index));
+                    taskData->setTerminalError(
+                        boost::beast::http::status::bad_request);
                     taskAlreadyHappened = false;
                     timerFlag = false;
                     return task::completed;
@@ -3524,6 +3526,7 @@ void createResetMaintenanceWindowTask(
                             taskData->state = "Completed";
                             taskData->messages.emplace_back(
                                 messages::taskCompletedOK(index));
+                            taskData->setTerminalNoContent();
                             return task::completed;
                         }
                     }
@@ -3555,6 +3558,7 @@ void createResetMaintenanceWindowTask(
                             taskData->messages.emplace_back(
                                 messages::taskCompletedOK(index));
                             taskData->state = "Completed";
+                            taskData->setTerminalNoContent();
                             return task::completed;
                         }
                     }
@@ -3689,6 +3693,8 @@ void createSystemMaintenanceWindowTask(
                     taskData->state = "Cancelled";
                     taskData->messages.emplace_back(
                         messages::taskCancelled(index));
+                    taskData->setTerminalError(
+                        boost::beast::http::status::bad_request);
                     taskAlreadyHappened = false;
                     timerFlag = false;
                     return task::completed;
@@ -3719,6 +3725,7 @@ void createSystemMaintenanceWindowTask(
                         taskData->state = "Completed";
                         taskData->messages.emplace_back(
                             messages::taskCompletedOK(index));
+                        taskData->setTerminalNoContent();
                         return task::completed;
                     }
                 }
@@ -3840,6 +3847,7 @@ void SystemsImmediateResetTask(
                     taskData->messages.emplace_back(
                         messages::taskCompletedOK(index));
                     taskData->state = "Completed";
+                    taskData->setTerminalNoContent();
                     return task::completed;
                 }
 
@@ -3852,6 +3860,7 @@ void SystemsImmediateResetTask(
                     taskData->messages.emplace_back(
                         messages::taskCompletedOK(index));
                     taskData->state = "Completed";
+                    taskData->setTerminalNoContent();
                     return task::completed;
                 }
                 taskData->extendTimer(std::chrono::minutes(10));

@@ -23,6 +23,7 @@
 #include "str_utility.hpp"
 #include "task.hpp"
 #include "task_messages.hpp"
+#include "update_messages.hpp"
 #include "update_service_header.hpp"
 #include "utility.hpp"
 #include "utils/collection.hpp"
@@ -428,7 +429,8 @@ inline void activateImage(const std::string& objPath,
 #endif
 }
 
-inline bool handleCreateTask(const boost::system::error_code& ec2,
+inline bool handleCreateTask(const nlohmann::json& completionResponse,
+                             const boost::system::error_code& ec2,
                              sdbusplus::message_t& msg,
                              const std::shared_ptr<task::TaskData>& taskData)
 {
@@ -479,6 +481,7 @@ inline bool handleCreateTask(const boost::system::error_code& ec2,
             BMCWEB_LOG_DEBUG("Task state = Complete");
             taskData->messages.emplace_back(messages::taskCompletedOK(index));
             taskData->state = "Completed";
+            taskData->setTerminalOk(completionResponse);
             return task::completed;
 
 #else
@@ -499,6 +502,7 @@ inline bool handleCreateTask(const boost::system::error_code& ec2,
         {
             taskData->messages.emplace_back(messages::taskCompletedOK(index));
             taskData->state = "Completed";
+            taskData->setTerminalOk(completionResponse);
             return task::completed;
         }
     }
@@ -560,6 +564,7 @@ inline bool handleCreateTask(const boost::system::error_code& ec2,
             taskData->state = "Cancelled";
             taskData->status = "Warning";
             taskData->messages.emplace_back(messages::taskCancelled(index));
+            taskData->setTerminalError(boost::beast::http::status::bad_request);
             return task::completed;
         }
 
@@ -613,8 +618,12 @@ inline void createTask(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                        task::Payload&& payload,
                        const sdbusplus::message::object_path& objPath)
 {
+    nlohmann::json completionResponse;
+    messages::addMessageToErrorJson(
+        completionResponse,
+        messages::updateSuccessful("BMC", "firmware image"));
     std::shared_ptr<task::TaskData> task = task::TaskData::createTask(
-        std::bind_front(handleCreateTask),
+        std::bind_front(handleCreateTask, std::move(completionResponse)),
         "type='signal',interface='org.freedesktop.DBus.Properties',"
         "member='PropertiesChanged',path='" +
             objPath.str + "'");
