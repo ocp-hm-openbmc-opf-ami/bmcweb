@@ -1912,90 +1912,117 @@ inline void handleUpdateServiceMultipartUpdatePost(
 
 inline void getpreserveProperties(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    std::string objectPaths, std::string uri)
+    const std::string& objectPath, const std::string& uri, bool isEnabled)
 {
-    std::string propertyname;
-    size_t lastPosition = objectPaths.find_last_of('/');
-    if (lastPosition != std::string::npos)
-    {
-        propertyname = objectPaths.substr(lastPosition + 1);
-    }
+    const std::size_t lastPosition = objectPath.find_last_of('/');
+    const std::string propertyName = lastPosition == std::string::npos
+                                         ? std::string{}
+                                         : objectPath.substr(lastPosition + 1);
 
 #if ONETREE_RM
     // When Rack Manager is enabled, hide KVM and Boot_Override from response
-    if (propertyname == "KVM" || propertyname == "Boot_Override")
+    if (propertyName == "KVM" || propertyName == "Boot_Override")
     {
         return;
     }
 #endif
 
-    dbus::utility::getProperty<bool>(
-        *crow::connections::systemBus, "xyz.openbmc_project.EntityManager",
-        objectPaths, "xyz.openbmc_project.Configuration.Preserve", "isEnable",
-        [asyncResp, propertyname,
-         uri](const boost::system::error_code ec1, bool Enable) {
-            if (ec1)
-            {
-                messages::internalError(asyncResp->res);
-                return;
-            }
-            if (uri == "UpdateService")
-            {
-                asyncResp->res.jsonValue["Oem"]["Ami"]["PreserveConfiguration"]
-                                        [propertyname] = Enable;
-            }
-            else
-            {
-                asyncResp->res
-                    .jsonValue["PreserveConfiguration"][propertyname] = Enable;
-            }
-        });
+    if (uri == "UpdateService")
+    {
+        asyncResp->res
+            .jsonValue["Oem"]["Ami"]["PreserveConfiguration"][propertyName] =
+            isEnabled;
+    }
+    else
+    {
+        asyncResp->res.jsonValue["PreserveConfiguration"][propertyName] =
+            isEnabled;
+    }
 }
 
 inline void getPreserveConfig(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp, std::string uri)
 {
-    auto bus = sdbusplus::bus::new_default();
-    auto getpreserveobjectpaths = bus.new_method_call(
-        "xyz.openbmc_project.ObjectMapper",
-        "/xyz/openbmc_project/object_mapper",
-        "xyz.openbmc_project.ObjectMapper", "GetSubTreePaths");
-    getpreserveobjectpaths.append(
-        "/", 0,
-        std::vector<std::string>{"xyz.openbmc_project.Configuration.Preserve"});
-
-    auto getpreserveobjects = bus.call(getpreserveobjectpaths);
-    std::vector<std::string> configList;
-    getpreserveobjects.read(configList);
-
-    for (const auto& configObj : configList)
-    {
-        try
-        {
-            auto isOptionalCall = bus.new_method_call(
-                "xyz.openbmc_project.EntityManager", configObj.c_str(),
-                "org.freedesktop.DBus.Properties", "Get");
-            isOptionalCall.append("xyz.openbmc_project.Configuration.Preserve",
-                                  "isOptional");
-
-            auto isOptionalReply = bus.call(isOptionalCall);
-            std::variant<bool> isOptionalVariant;
-            isOptionalReply.read(isOptionalVariant);
-            bool isOptional = std::get<bool>(isOptionalVariant);
-
-            if (!isOptional)
+    crow::connections::systemBus->async_method_call(
+        [asyncResp, uri](const boost::system::error_code& ec,
+                         const std::vector<std::string>& configList) {
+            if (ec)
             {
-                continue;
+                BMCWEB_LOG_ERROR("Failed to enumerate preserve properties: {}",
+                                 ec);
+                messages::internalError(asyncResp->res);
+                return;
             }
 
-            getpreserveProperties(asyncResp, configObj, uri);
-        }
-        catch (const sdbusplus::exception::SdBusError& e)
-        {
-            messages::internalError(asyncResp->res);
-            return;
-        }
-    }
+            for (const std::string& configObject : configList)
+            {
+                dbus::utility::getAllProperties(
+                    "xyz.openbmc_project.EntityManager", configObject,
+                    "xyz.openbmc_project.Configuration.Preserve",
+                    [asyncResp, uri, configObject](
+                        const boost::system::error_code& ecProps,
+                        const dbus::utility::DBusPropertiesMap& properties) {
+                        // Another object already failed; do not report the
+                        // error again or add data to an error response.
+                        if (asyncResp->res.result() !=
+                            boost::beast::http::status::ok)
+                        {
+                            return;
+                        }
+
+                        if (ecProps)
+                        {
+                            BMCWEB_LOG_ERROR(
+                                "Failed to read preserve properties: {}",
+                                ecProps);
+                            messages::internalError(asyncResp->res);
+                            return;
+                        }
+
+                        const bool* optional = nullptr;
+                        const bool* isEnabled = nullptr;
+                        for (const auto& [name, value] : properties)
+                        {
+                            if (name == "isOptional")
+                            {
+                                optional = std::get_if<bool>(&value);
+                            }
+                            else if (name == "isEnable")
+                            {
+                                isEnabled = std::get_if<bool>(&value);
+                            }
+                        }
+
+                        if (optional == nullptr)
+                        {
+                            BMCWEB_LOG_ERROR(
+                                "Invalid preserve optional flag type");
+                            messages::internalError(asyncResp->res);
+                            return;
+                        }
+
+                        if (!*optional)
+                        {
+                            return;
+                        }
+
+                        if (isEnabled == nullptr)
+                        {
+                            BMCWEB_LOG_ERROR(
+                                "Failed to read preserve property");
+                            messages::internalError(asyncResp->res);
+                            return;
+                        }
+
+                        getpreserveProperties(asyncResp, configObject, uri,
+                                              *isEnabled);
+                    });
+            }
+        },
+        "xyz.openbmc_project.ObjectMapper",
+        "/xyz/openbmc_project/object_mapper",
+        "xyz.openbmc_project.ObjectMapper", "GetSubTreePaths", "/", 0,
+        std::vector<std::string>{"xyz.openbmc_project.Configuration.Preserve"});
 }
 
 inline void handleUpdateServiceGet(
