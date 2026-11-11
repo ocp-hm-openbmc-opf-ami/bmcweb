@@ -1104,11 +1104,6 @@ inline void objectPropertiesToJson(
     {
         fillSensorStatus(propertiesDict, sensorJson, inventoryItem);
     }
-    else
-    {
-        BMCWEB_LOG_ERROR("Redfish cannot map object type for {}", sensorName);
-        return;
-    }
     // Map of dbus interface name, dbus property name and redfish property_name
     SensorPropertyList properties;
 
@@ -1267,10 +1262,16 @@ inline bool objectExcerptToJson(
         boost::urls::format("/redfish/v1/Chassis/{}/Sensors/{}", chassisId,
                             getSensorId(sensorName, sensorType));
 
-    // Fill in sensor excerpt properties
+    // Fill in sensor excerpt properties, keeping only excerpt fields
+    nlohmann::json fullSensor = nlohmann::json::object();
     objectPropertiesToJson(sensorName, sensorType, chassisSubNode,
-                           propertiesDict, sensorJson, nullptr);
+                           propertiesDict, fullSensor, nullptr);
+    if (!fullSensor.contains("Reading"))
+    {
+        return false;
+    }
 
+    sensorJson["Reading"] = std::move(fullSensor["Reading"]);
     return true;
 }
 

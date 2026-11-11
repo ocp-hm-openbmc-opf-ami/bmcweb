@@ -15,7 +15,6 @@
 #include "registries/privilege_registry.hpp"
 #include "sensors.hpp"
 #include "utils/chassis_utils.hpp"
-#include "utils/fan_utils.hpp"
 #include "utils/json_utils.hpp"
 #include "utils/sensor_utils.hpp"
 
@@ -566,10 +565,19 @@ inline void getFanSensorsExcerpt(
 
 inline void afterGetFanSpeedsPercent(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    const std::string& chassisId,
-    const dbus::utility::MapperGetSubTreePathsResponse& fanPaths)
+    const std::string& chassisId, const boost::system::error_code& ec,
+    const sensor_utils::SensorServicePathList& fanSensors)
 {
-    if (fanPaths.empty())
+    if (ec)
+    {
+        if (ec.value() != EBADR)
+        {
+            messages::internalError(asyncResp->res);
+        }
+        return;
+    }
+
+    if (fanSensors.empty())
     {
         return;
     }
@@ -578,22 +586,19 @@ inline void afterGetFanSpeedsPercent(
     asyncResp->res.jsonValue["FanSpeedsPercent"] = nlohmann::json::array();
     asyncResp->res.jsonValue["FanSpeedsPercent@odata.count"] = 0;
 
-    for (const std::string& fanPath : fanPaths)
-    {
-        sdbusplus::message::object_path endpointPath{fanPath};
-
-        fan_utils::getFanSensorObjects(
-            asyncResp, endpointPath,
-            std::bind_front(getFanSensorsExcerpt, asyncResp, chassisId));
-    }
+    getFanSensorsExcerpt(asyncResp, chassisId, fanSensors);
 }
 
 inline void getFanSpeedsPercent(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
     const std::string& validChassisPath, const std::string& chassisId)
 {
-    fan_utils::getFanPaths(
-        asyncResp, validChassisPath,
+    // all_sensors points directly at sensor objects. FanSpeedsPercent needs
+    // percentage readings, which are provided by the fan_pwm subtree.
+    constexpr std::array<std::string_view, 1> interfaces = {
+        "xyz.openbmc_project.Sensor.Value"};
+    sensor_utils::getAllSensorObjects(
+        validChassisPath, "/xyz/openbmc_project/sensors/fan_pwm", interfaces, 0,
         std::bind_front(afterGetFanSpeedsPercent, asyncResp, chassisId));
 }
 
