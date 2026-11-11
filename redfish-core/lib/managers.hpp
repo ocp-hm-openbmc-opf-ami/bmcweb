@@ -162,6 +162,8 @@ inline void createTimeOutTask(
             {
                 taskData->messages.emplace_back(messages::internalError());
                 taskData->state = "Cancelled";
+                taskData->setTerminalError(
+                    boost::beast::http::status::bad_request);
                 return task::completed;
             }
 
@@ -185,6 +187,7 @@ inline void createTimeOutTask(
                         taskData->messages.emplace_back(
                             messages::taskCompletedOK(index));
                         taskData->state = "Completed";
+                        taskData->setTerminalNoContent();
                         taskData->timer.cancel();
                         syslog(LOG_INFO, "BMC Reboot Task Completed\r\n");
                         return task::completed;
@@ -199,6 +202,7 @@ inline void createTimeOutTask(
                                 static_cast<size_t>(std::stoi(index)));
 #endif
                             taskData->state = "Completed";
+                            taskData->setTerminalNoContent();
                             taskData->messages.emplace_back(
                                 messages::taskCompletedOK(index));
                             taskData->timer.cancel();

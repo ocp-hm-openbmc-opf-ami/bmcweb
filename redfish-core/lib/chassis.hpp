@@ -1276,6 +1276,8 @@ inline void createImmediateResetTask(
             {
                 taskData->messages.emplace_back(messages::internalError());
                 taskData->state = "Cancelled";
+                taskData->setTerminalError(
+                    boost::beast::http::status::bad_request);
                 return task::completed;
             }
 
@@ -1326,6 +1328,7 @@ inline void createImmediateResetTask(
                     taskData->messages.emplace_back(
                         messages::taskCompletedOK(index));
                     taskData->state = "Completed";
+                    taskData->setTerminalNoContent();
                     return task::completed;
                 }
                 taskData->extendTimer(std::chrono::minutes(10));
@@ -1444,6 +1447,8 @@ inline void createMaintenanceWindowTask(
                     taskData->state = "Cancelled";
                     taskData->messages.emplace_back(
                         messages::taskCancelled(index));
+                    taskData->setTerminalError(
+                        boost::beast::http::status::bad_request);
                     chassisTaskAlreadyHappened = false;
                     chassisTimerFlag = false;
                     return task::completed;
@@ -1473,6 +1478,7 @@ inline void createMaintenanceWindowTask(
                                 messages::taskCompletedOK(index));
                             chassisTimerFlag = false;
                             taskData->state = "Completed";
+                            taskData->setTerminalNoContent();
                             return task::completed;
                         }
                     }

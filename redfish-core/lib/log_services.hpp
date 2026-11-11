@@ -747,6 +747,9 @@ inline void createDumpTaskCallback(
     const sdbusplus::message::object_path& createdObjPath)
 {
     const std::string dumpId = createdObjPath.filename();
+    const bool isBmcDump = createdObjPath.parent_path().str ==
+                           "/xyz/openbmc_project/dump/bmc/entry";
+    const std::string dumpType = isBmcDump ? "BMC" : "System";
     boost::urls::url dumpEntriesPath =
         getDumpEntriesPathFromCreatedObjPath(createdObjPath);
 
@@ -760,9 +763,9 @@ inline void createDumpTaskCallback(
     dbus::utility::async_method_call(
         asyncResp,
         [asyncResp, payload = std::move(payload), createdObjPath,
-         dumpEntriesPath = std::move(dumpEntriesPath),
-         dumpId](const boost::system::error_code& ec,
-                 const std::string& introspectXml) {
+         dumpEntriesPath = std::move(dumpEntriesPath), dumpId,
+         dumpType](const boost::system::error_code& ec,
+                   const std::string& introspectXml) {
             if (ec)
             {
                 BMCWEB_LOG_ERROR("Introspect call failed with error: {}",
@@ -809,7 +812,7 @@ inline void createDumpTaskCallback(
             }
 
             std::shared_ptr<task::TaskData> task = task::TaskData::createTask(
-                [createdObjPath, dumpEntriesPath, dumpId,
+                [createdObjPath, dumpEntriesPath, dumpId, dumpType,
                  isProgressIntfPresent](
                     const boost::system::error_code& ec2,
                     sdbusplus::message_t& msg,
@@ -821,6 +824,8 @@ inline void createDumpTaskCallback(
                         taskData->messages.emplace_back(
                             messages::internalError());
                         taskData->state = "Cancelled";
+                        taskData->setTerminalError(
+                            boost::beast::http::status::bad_request);
                         return task::completed;
                     }
 
@@ -838,6 +843,8 @@ inline void createDumpTaskCallback(
                             BMCWEB_LOG_ERROR("{}: Error in creating dump",
                                              createdObjPath.str);
                             taskData->state = "Cancelled";
+                            taskData->setTerminalError(
+                                boost::beast::http::status::bad_request);
                             return task::completed;
                         }
 
@@ -857,11 +864,27 @@ inline void createDumpTaskCallback(
                     boost::urls::url url =
                         boost::urls::format("{}/{}", dumpEntriesPath, dumpId);
 
-                    std::string headerLoc = "Location: ";
-                    headerLoc += url.buffer();
-
-                    taskData->payload->httpHeaders.emplace_back(
-                        std::move(headerLoc));
+                    nlohmann::json body;
+                    body["@odata.id"] = url.buffer();
+                    body["@odata.type"] = json_util::odataType("LogEntry");
+                    body["Id"] = dumpId;
+                    body["EntryType"] = "Event";
+                    body["Name"] = dumpType + " Dump Entry";
+                    body["Description"] = dumpType + " Dump Entry";
+                    body["Message"] = "";
+                    body["Severity"] = "OK";
+                    if (dumpType == "BMC")
+                    {
+                        body["DiagnosticDataType"] = "Manager";
+                    }
+                    else
+                    {
+                        body["DiagnosticDataType"] = "OEM";
+                        body["OEMDiagnosticDataType"] = "System";
+                    }
+                    body["AdditionalDataURI"] = boost::urls::format(
+                        "{}/{}/attachment", dumpEntriesPath, dumpId);
+                    taskData->setTerminalCreated(url.buffer(), std::move(body));
 
                     BMCWEB_LOG_DEBUG("{}: Dump creation task completed",
                                      createdObjPath.str);

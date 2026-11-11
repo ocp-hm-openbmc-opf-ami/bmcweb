@@ -6,6 +6,7 @@
 #include "app.hpp"
 #include "async_resp.hpp"
 #include "dbus_singleton.hpp"
+#include "error_message_utils.hpp"
 #include "error_messages.hpp"
 #include "event_service_manager.hpp"
 #include "generated/enums/resource.hpp"
@@ -127,6 +128,15 @@ struct Payload
     nlohmann::json jsonBody;
 };
 
+// Response returned by the first TaskMonitor GET after the task terminates.
+struct TaskTerminalResponse
+{
+    boost::beast::http::status httpStatus;
+    std::optional<std::string> locationHeader;
+    std::optional<nlohmann::json> body;
+    bool isError;
+};
+
 struct TaskData : std::enable_shared_from_this<TaskData>
 {
   private:
@@ -196,6 +206,33 @@ struct TaskData : std::enable_shared_from_this<TaskData>
             std::move(handler), match, lastTask++));
     }
 
+    void setTerminalNoContent()
+    {
+        terminalResponse =
+            TaskTerminalResponse{boost::beast::http::status::no_content,
+                                 std::nullopt, std::nullopt, false};
+    }
+
+    void setTerminalCreated(std::string location, nlohmann::json body)
+    {
+        terminalResponse =
+            TaskTerminalResponse{boost::beast::http::status::created,
+                                 std::move(location), std::move(body), false};
+    }
+
+    void setTerminalOk(nlohmann::json body)
+    {
+        terminalResponse =
+            TaskTerminalResponse{boost::beast::http::status::ok, std::nullopt,
+                                 std::move(body), false};
+    }
+
+    void setTerminalError(boost::beast::http::status errStatus)
+    {
+        terminalResponse =
+            TaskTerminalResponse{errStatus, std::nullopt, std::nullopt, true};
+    }
+
     /**
      * @brief Get the first completed/aborted task or oldest running task to
      * remove
@@ -218,6 +255,12 @@ struct TaskData : std::enable_shared_from_this<TaskData>
         std::string strIdx = std::to_string(index);
         boost::urls::url uri =
             boost::urls::format("/redfish/v1/TaskService/Tasks/{}", strIdx);
+        auto addTerminalError = [this, &res, &strIdx]() {
+            messages::addMessageToErrorJson(
+                res.jsonValue,
+                state == "Cancelled" ? messages::taskCancelled(strIdx)
+                                     : messages::taskAborted(strIdx));
+        };
         if (!endTime)
         {
             res.result(boost::beast::http::status::accepted);
@@ -264,17 +307,39 @@ struct TaskData : std::enable_shared_from_this<TaskData>
         }
         else if (!taskCompleted)
         {
-            res.result(boost::beast::http::status::accepted);
-            res.jsonValue["@odata.id"] = uri;
-            res.jsonValue["@odata.type"] = json_util::odataType("Task");
-            res.jsonValue["Id"] = strIdx;
-            res.jsonValue["TaskState"] = state;
-            if (state == "Completed" || state == "Cancelled" ||
-                state == "Exception")
+            if (terminalResponse)
             {
+                res.result(terminalResponse->httpStatus);
+                if (terminalResponse->locationHeader)
+                {
+                    res.addHeader(boost::beast::http::field::location,
+                                  *terminalResponse->locationHeader);
+                }
+                if (terminalResponse->isError)
+                {
+                    addTerminalError();
+                }
+                else if (terminalResponse->body)
+                {
+                    res.jsonValue = *terminalResponse->body;
+                }
+            }
+            else if (state == "Completed")
+            {
+                res.result(boost::beast::http::status::ok);
+                res.jsonValue["@odata.id"] = uri;
+                res.jsonValue["@odata.type"] = json_util::odataType("Task");
+                res.jsonValue["Id"] = strIdx;
+                res.jsonValue["TaskState"] = state;
                 res.jsonValue["TaskStatus"] = status;
             }
+            else
+            {
+                res.result(boost::beast::http::status::bad_request);
+                addTerminalError();
+            }
             taskCompleted = true;
+            terminalResponse.reset();
         }
     }
 
@@ -497,6 +562,7 @@ struct TaskData : std::enable_shared_from_this<TaskData>
     std::unique_ptr<sdbusplus::bus::match_t> match;
     std::optional<time_t> endTime;
     std::optional<Payload> payload;
+    std::optional<TaskTerminalResponse> terminalResponse;
     bool taskCompleted = false;
     bool taskDeleted = false;
     int percentComplete = 0;
@@ -571,6 +637,21 @@ inline void createMultipleTasks(void)
             {
                 task->endTime =
                     redfish::taskservice::timeStamptoepoch(tasketime);
+            }
+
+            // Initialize the terminal response from persisted state because
+            // restored tasks bypass completion callbacks.
+            if (task->endTime)
+            {
+                if (task->state == "Completed")
+                {
+                    task->setTerminalNoContent();
+                }
+                else
+                {
+                    task->setTerminalError(
+                        boost::beast::http::status::bad_request);
+                }
             }
         }
     }
