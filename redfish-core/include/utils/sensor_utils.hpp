@@ -1147,13 +1147,15 @@ inline void objectPropertiesToJson(
                 if (std::ranges::find(valueNanIsNull, valueName) !=
                     valueNanIsNull.end())
                 {
-                    // Value names with NaN reading should be skipped for a
-                    // subset of valueNames (Example: MaxValue) as specified in
-                    // valueNanIsNull.
                     sensorJson[key] = nullptr;
-                    sensorJson["Status"]["State"] = "Disabled";
-                    sensorJson["Status"].erase("Health");
-                    sensorJson[keyMax] = nullptr;
+                    // Unsupported thresholds do not disable the sensor.
+                    if (valueName == "Value")
+                    {
+                        sensorJson["Status"]["State"] =
+                            resource::State::Disabled;
+                        sensorJson["Status"].erase("Health");
+                        sensorJson[keyMax] = nullptr;
+                    }
                     continue;
                 }
                 else if (std::ranges::find(valueNanIsSkipped, valueName) ==
