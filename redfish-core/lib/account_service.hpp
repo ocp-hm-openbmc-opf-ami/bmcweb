@@ -1651,7 +1651,7 @@ inline void handleServiceAddressPatch(
                          "xyz.openbmc_project.Common.Error.InvalidArgument")))
                 {
                     BMCWEB_LOG_WARNING(
-                        "Error Occurred in updating the service address");
+                        "Error occurred in updating the service address");
                     messages::propertyValueIncorrect(
                         asyncResp->res, "ServiceAddresses",
                         serviceAddressList.front());
@@ -1710,7 +1710,7 @@ inline void handleUserNamePatch(
          totalCount](const boost::system::error_code& ec) {
             if (ec)
             {
-                BMCWEB_LOG_DEBUG("Error occurred in updating the username");
+                BMCWEB_LOG_WARNING("Error occurred in updating the username");
                 messages::internalError(asyncResp->res);
             }
             else
@@ -1725,10 +1725,6 @@ inline void handleUserNamePatch(
             partialPatchResult(successCount, pendingCount, totalCount,
                                asyncResp);
         });
-    // setDbusProperty(asyncResp,
-    //               ldapServerElementName + "/Authentication/Username",
-    //             ldapDbusService, ldapConfigObject, ldapConfigInterface,
-    //           "LDAPBindDN", username);
 }
 
 /**
@@ -1755,7 +1751,7 @@ inline void handlePasswordPatch(
          totalCount](const boost::system::error_code& ec) {
             if (ec)
             {
-                BMCWEB_LOG_DEBUG("Error occurred in updating the password");
+                BMCWEB_LOG_WARNING("Error occurred in updating the password");
                 messages::internalError(asyncResp->res);
             }
             else
@@ -1797,7 +1793,7 @@ inline void handleBaseDNPatch(
                                    const sdbusplus::message_t& msg) {
             if (ec)
             {
-                BMCWEB_LOG_DEBUG("Error Occurred in Updating the base DN");
+                BMCWEB_LOG_WARNING("Error occurred in updating the base DN");
                 const sd_bus_error* dbusError = msg.get_error();
                 if ((dbusError != nullptr) &&
                     (dbusError->name ==
@@ -1865,8 +1861,8 @@ inline void handleUserNameAttrPatch(
          pendingCount, totalCount](const boost::system::error_code& ec) {
             if (ec)
             {
-                BMCWEB_LOG_DEBUG("Error Occurred in Updating the "
-                                 "username attribute");
+                BMCWEB_LOG_WARNING(
+                    "Error occurred in updating the username attribute");
                 messages::internalError(asyncResp->res);
             }
             else
@@ -1909,8 +1905,8 @@ inline void handleGroupNameAttrPatch(
          pendingCount, totalCount](const boost::system::error_code& ec) {
             if (ec)
             {
-                BMCWEB_LOG_DEBUG("Error Occurred in Updating the "
-                                 "groupname attribute");
+                BMCWEB_LOG_WARNING(
+                    "Error occurred in updating the groupname attribute");
                 messages::internalError(asyncResp->res);
             }
             else
@@ -1953,8 +1949,8 @@ inline void handleServiceEnablePatch(
          prevServiceEnabled](const boost::system::error_code& ec) {
             if (ec)
             {
-                BMCWEB_LOG_DEBUG(
-                    "Error Occurred in Updating the service enable");
+                BMCWEB_LOG_WARNING(
+                    "Error occurred in updating the service enable");
                 messages::conflictOnPropertyPatch(asyncResp->res,
                                                   "ServiceEnabled", "true");
             }
