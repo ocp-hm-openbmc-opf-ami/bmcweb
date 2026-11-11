@@ -1375,11 +1375,11 @@ inline void handleManagerPatch(
         req, asyncResp->res, //
               "DateTime", datetime, //
               "Links/ActiveSoftwareImage/@odata.id", activeSoftwareImageOdataId, //
-             /* "Oem/OpenBmc/Fan/FanControllers", fanControllers, //
+              "Oem/OpenBmc/Fan/FanControllers", fanControllers, //
               "Oem/OpenBmc/Fan/FanZones", fanZones, //
               "Oem/OpenBmc/Fan/PidControllers", pidControllers, //
               "Oem/OpenBmc/Fan/Profile", profile, //
-              "Oem/OpenBmc/Fan/StepwiseControllers", stepwiseControllers, // */
+              "Oem/OpenBmc/Fan/StepwiseControllers", stepwiseControllers, //
               "TimeZoneName", timeZoneName, //
               "LocationIndicatorActive", locationIndicatorActive, //
               "ServiceIdentification", serviceIdentification    //
@@ -1409,9 +1409,7 @@ inline void handleManagerPatch(
         manager_utils::setServiceIdentification(asyncResp,
                                                 serviceIdentification.value());
     }
-    // We are not using the controllers and profile. So, commenting the
-    // SubRout call.
-    // RedfishService::getInstance(app).handleSubRoute(req, asyncResp);
+    RedfishService::getInstance(app).handleSubRoute(req, asyncResp);
 }
 
 inline void handleManagerCollectionGet(
