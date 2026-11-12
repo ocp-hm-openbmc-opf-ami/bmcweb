@@ -981,6 +981,7 @@ inline void handleChassisPatch(
 
                 std::optional<bool> locationIndicatorActive;
                 std::optional<std::string> indicatorLed;
+                std::optional<std::string> assetTag;
 
                 if (param.empty())
                 {
@@ -990,7 +991,8 @@ inline void handleChassisPatch(
                 if (!json_util::readJsonPatch(                              //
                         *reqCopy, asyncResp->res,                           //
                         "LocationIndicatorActive", locationIndicatorActive, //
-                        "IndicatorLED", indicatorLed                        //
+                        "IndicatorLED", indicatorLed,                        //                      //                                         //
+                        "AssetTag", assetTag                                //
                         ))
                 {
                     return;
@@ -1000,7 +1002,7 @@ inline void handleChassisPatch(
 
                 // TODO (Gunnar): Remove IndicatorLED after enough time has
                 // passed
-                if (!locationIndicatorActive && !indicatorLed)
+                if (!locationIndicatorActive && !indicatorLed && !assetTag)
                 {
                     return; // delete this when we support more patch properties
                 }
@@ -1016,10 +1018,10 @@ inline void handleChassisPatch(
                 dbus::utility::getSubTree(
                     "/xyz/openbmc_project/inventory", 0, chassisInterfaces,
                     [asyncResp, chassisId, locationIndicatorActive,
-                     indicatorLed](
-                        const boost::system::error_code& ec,
-                        const dbus::utility::MapperGetSubTreeResponse&
-                            subtree) {
+                     indicatorLed,
+                     assetTag](const boost::system::error_code& ec,
+                               const dbus::utility::MapperGetSubTreeResponse&
+                                   subtree) {
                         if (ec)
                         {
                             BMCWEB_LOG_ERROR("DBUS response error {}", ec);
@@ -1093,6 +1095,25 @@ inline void handleChassisPatch(
                                 {
                                     messages::propertyUnknown(asyncResp->res,
                                                               "IndicatorLED");
+                                }
+                            }
+                            if (assetTag)
+                            {
+                                const char* assetTagInterface =
+                                    "xyz.openbmc_project.Inventory.Decorator.AssetTag";
+                                if (std::ranges::find(interfaces3,
+                                                      assetTagInterface) !=
+                                    interfaces3.end())
+                                {
+                                    setDbusProperty(asyncResp, "AssetTag",
+                                                    connectionNames[0].first,
+                                                    path, assetTagInterface,
+                                                    "AssetTag", *assetTag);
+                                }
+                                else
+                                {
+                                    messages::propertyUnknown(asyncResp->res,
+                                                              "AssetTag");
                                 }
                             }
                             return;
