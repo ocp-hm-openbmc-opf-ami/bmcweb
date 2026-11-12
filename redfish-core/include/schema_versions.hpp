@@ -54,6 +54,7 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 382>
         {"AmiBRCMSL8Volume", "v1_0_0"},
         {"AmiBRCMStorage", "v1_0_0"},
         {"AmiBiosTable", "v1_0_0"},
+        {"AmiBiosTableTags", "v1_0_0"},
         {"AmiCaCert", "v1_0_0"},
         {"AmiCertificate", "v1_0_0"},
         {"AmiChassis", "v1_0_0"},
