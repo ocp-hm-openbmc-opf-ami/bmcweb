@@ -98,7 +98,6 @@
 #include "ext/src/psm.hpp"
 #endif
 
-
 #if BMCWEB_AMI_THERMALEQUIPMENT_MACRO
 #include "ext/src/thermal_equipment.hpp"
 #endif
@@ -358,7 +357,6 @@ RedfishService::RedfishService(App& app)
 #ifndef ONETREE_PSM
     requestRoutesSystems(app);
 #endif
-
 
     requestRoutesBiosService(app);
     requestRoutesBiosReset(app);

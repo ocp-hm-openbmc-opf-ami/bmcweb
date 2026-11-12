@@ -991,8 +991,9 @@ inline void handleChassisPatch(
                 if (!json_util::readJsonPatch(                              //
                         *reqCopy, asyncResp->res,                           //
                         "LocationIndicatorActive", locationIndicatorActive, //
-                        "IndicatorLED", indicatorLed,                        //                      //                                         //
-                        "AssetTag", assetTag                                //
+                        "IndicatorLED",
+                        indicatorLed,        //                      // //
+                        "AssetTag", assetTag //
                         ))
                 {
                     return;
