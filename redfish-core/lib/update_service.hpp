@@ -109,6 +109,11 @@ using PropertyValue = std::variant<uint8_t, uint16_t, uint64_t, std::string,
 /* @brief String that indicates the Software Update D-Bus interface */
 constexpr const char* updateInterface = "xyz.openbmc_project.Software.Update";
 
+// Image size limit: 128MB
+static constexpr size_t firmwareImageLimitBytes = 134217728;
+// Upload directory for firmware images
+static const std::string updateServiceImageLocation(BMCWEB_IMAGE_UPLOAD_DIR);
+
 struct MemoryFileDescriptor
 {
     int fd = -1;
@@ -926,7 +931,7 @@ inline void afterUpdateErrorMatcher(
 inline void monitorForSoftwareAvailable(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
     const crow::Request& req, const std::string& url,
-    const std::vector<std::string>& imgUriTargets, int timeoutTimeSeconds = 50)
+    const std::vector<std::string>& imgUriTargets, int timeoutTimeSeconds = 300)
 {
     // Only allow one FW update at a time
     if (fwUpdateInProgress)
@@ -1323,10 +1328,9 @@ inline std::optional<MultiPartUpdate::UpdateParameters> processUpdateParameters(
 
     if (multiRet.targets)
     {
-        if (multiRet.targets->size() > 1)
+        if (multiRet.targets->empty())
         {
-            messages::propertyValueFormatError(asyncResp->res,
-                                               *multiRet.targets, "Targets");
+            messages::propertyMissing(asyncResp->res, "Targets");
             return std::nullopt;
         }
 
@@ -1682,16 +1686,83 @@ inline void processUpdateRequest(
     {
         constexpr std::array<std::string_view, 1> interfaces = {
             "xyz.openbmc_project.Software.Version"};
+        // For multi-component updates: process all targets sequentially
+        auto targetIndex = std::make_shared<size_t>(0);
+        auto totalTargets = targets.size();
+
         dbus::utility::getSubTree(
             "/xyz/openbmc_project/software", 1, interfaces,
-            [asyncResp, payload = std::move(payload), memfd = std::move(memfd),
-             applyTime, targets](const boost::system::error_code& ec,
-                                 const dbus::utility::MapperGetSubTreeResponse&
-                                     subtree) mutable {
-                getSwInfo(asyncResp, std::move(payload), memfd, applyTime,
-                          targets[0], ec, subtree);
+            [asyncResp, payload, memfd = std::move(memfd), applyTime, targets,
+             targetIndex,
+             totalTargets](const boost::system::error_code& ec,
+                           const dbus::utility::MapperGetSubTreeResponse&
+                               subtree) mutable {
+                // Process each target sequentially
+                if (ec)
+                {
+                    BMCWEB_LOG_ERROR("D-Bus GetSubTree error: {}", ec);
+                    messages::internalError(asyncResp->res);
+                    return;
+                }
+
+                if (*targetIndex < totalTargets)
+                {
+                    // Rewind memfd for next target
+                    if (!memfd.rewind())
+                    {
+                        BMCWEB_LOG_ERROR("Failed to rewind memfd for target {}",
+                                         *targetIndex);
+                        messages::internalError(asyncResp->res);
+                        return;
+                    }
+
+                    // Process current target
+                    getSwInfo(asyncResp, std::move(payload), memfd, applyTime,
+                              targets[*targetIndex], ec, subtree);
+                    ++(*targetIndex);
+                }
             });
     }
+}
+
+// Validates preconditions for multipart firmware update
+inline bool preCheckMultipartUpdateServiceReq(
+    const crow::Request& req,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
+{
+    // Check image size limit (128MB)
+    if (req.body().size() > firmwareImageLimitBytes)
+    {
+        BMCWEB_LOG_ERROR("Large image size: {}", req.body().size());
+        messages::payloadTooLarge(asyncResp->res);
+        return false;
+    }
+
+    // Only allow one concurrent FW update at a time
+    if (fwUpdateInProgress)
+    {
+        BMCWEB_LOG_WARNING("Firmware update already in progress.");
+        messages::serviceTemporarilyUnavailable(asyncResp->res, "30");
+        return false;
+    }
+
+    // Check available disk space
+    std::error_code spaceInfoError;
+    const std::filesystem::space_info spaceInfo =
+        std::filesystem::space(updateServiceImageLocation, spaceInfoError);
+    if (!spaceInfoError)
+    {
+        if (spaceInfo.free < req.body().size())
+        {
+            BMCWEB_LOG_ERROR(
+                "Insufficient storage space. Required: {} Available: {}",
+                req.body().size(), spaceInfo.free);
+            messages::insufficientStorage(asyncResp->res);
+            return false;
+        }
+    }
+
+    return true;
 }
 
 inline void updateMultipartContext(
@@ -1735,9 +1806,10 @@ inline void updateMultipartContext(
                 setApplyTime(asyncResp, *multipart->params.applyTime);
 
                 // Setup callback for when new software detected
-                monitorForSoftwareAvailable(asyncResp, req,
-                                            "/redfish/v1/UpdateService",
-                                            httpPushUriTargets);
+                monitorForSoftwareAvailable(
+                    asyncResp, req, "/redfish/v1/UpdateService",
+                    multipart->params.targets.value_or(
+                        std::vector<std::string>{}));
 
                 uploadImageFile(asyncResp->res, multipart->uploadData);
             }
@@ -1888,6 +1960,11 @@ inline void handleUpdateServiceMultipartUpdatePost(
     // Make sure that content type is multipart/form-data
     if (contentType.starts_with("multipart/form-data"))
     {
+        // Validate preconditions before processing multipart data
+        if (!preCheckMultipartUpdateServiceReq(req, asyncResp))
+        {
+            return;
+        }
         MultipartParser parser;
 
         ParserError ec = parser.parse(contentType, req.body());
