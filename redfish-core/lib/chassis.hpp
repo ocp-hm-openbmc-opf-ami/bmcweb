@@ -24,7 +24,10 @@
 #include "utils/collection.hpp"
 #include "utils/dbus_utils.hpp"
 #include "utils/json_utils.hpp"
+#ifdef ONETREE_RTP
 
+#include "ext/include/utils/redfish_rde_util.hpp"
+#endif
 #include <asm-generic/errno.h>
 
 #include <boost/algorithm/string/predicate.hpp>
@@ -320,14 +323,33 @@ inline void handleChassisCollectionGet(
     asyncResp->res.jsonValue["@odata.id"] = "/redfish/v1/Chassis";
     asyncResp->res.jsonValue["Name"] = "Chassis Collection";
     asyncResp->res.jsonValue["Description"] = "The Collection for Chassis";
-
     constexpr std::array<std::string_view, 3> interfaces{
         "xyz.openbmc_project.Inventory.Item.Board",
         "xyz.openbmc_project.Inventory.Item.Chassis",
         "xyz.openbmc_project.Inventory.Item.Blade"};
+#ifdef ONETREE_RTP
+    getRDECollection(
+        asyncResp, "/redfish/v1/Chassis/",
+        [asyncResp, interfaces](const std::vector<std::string>& rdeIds) {
+            auto& members = collection_util::getJsonArray(
+                asyncResp->res.jsonValue, "Members");
+
+            for (const std::string& id : rdeIds)
+            {
+                members.push_back({{"@odata.id", id}});
+            }
+
+            asyncResp->res.jsonValue["Members@odata.count"] = members.size();
+
+            collection_util::getCollectionMembers(
+                asyncResp, boost::urls::url("/redfish/v1/Chassis"), interfaces,
+                "/xyz/openbmc_project/inventory");
+        });
+#else
     collection_util::getCollectionMembers(
         asyncResp, boost::urls::url("/redfish/v1/Chassis"), interfaces,
         "/xyz/openbmc_project/inventory");
+#endif
 }
 
 inline void getChassisContainedBy(
