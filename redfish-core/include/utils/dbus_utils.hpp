@@ -143,4 +143,44 @@ void setDbusPropertyAction(
         });
 }
 
+inline void populateJsonFromProperties(
+    nlohmann::json& target,
+    const dbus::utility::DBusPropertiesMap& propertiesList)
+{
+    for (const auto& [key, value] : propertiesList)
+    {
+        // _odata_id is an internal link hint, not a Redfish property
+        if (key == "_odata_id")
+        {
+            continue;
+        }
+
+        std::visit(
+            [&target, &key](const auto& val) {
+                using T = std::decay_t<decltype(val)>;
+                if constexpr (requires(nlohmann::json& j, const T& v) {
+                                  j = v;
+                              })
+                {
+                    if (key == "State" || key == "Health")
+                    {
+                        target["Status"][key] = val;
+                    }
+                    else
+                    {
+                        target[key] = val;
+                    }
+                }
+            },
+            value);
+    }
+}
+
+inline void populateJsonFromProperties(
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const dbus::utility::DBusPropertiesMap& propertiesList)
+{
+    populateJsonFromProperties(asyncResp->res.jsonValue, propertiesList);
+}
+
 } // namespace redfish
