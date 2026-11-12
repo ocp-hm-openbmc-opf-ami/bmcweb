@@ -19,7 +19,7 @@ namespace redfish
 namespace schema
 {
 
-constexpr std::array<std::pair<std::string_view, std::string_view>, 382>
+constexpr std::array<std::pair<std::string_view, std::string_view>, 383>
     schemaVersions{{
         {"AccelerationFunction", "v1_0_5"},
         {"AccelerationFunctionCollection", ""},
