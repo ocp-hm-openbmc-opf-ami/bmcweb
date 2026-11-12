@@ -642,7 +642,7 @@ const static auto& headEthernetInterface = privilegeSetLogin;
 const static auto& patchEthernetInterface = privilegeSetConfigureComponents;
 const static auto& postEthernetInterface = privilegeSetConfigureComponents;
 const static auto& putEthernetInterface = privilegeSetConfigureManager;
-const static auto& deleteEthernetInterface = privilegeSetConfigureManager;
+const static auto& deleteEthernetInterface = privilegeSetConfigureComponents; //privilegeSetConfigureManager;
 
 // Subordinate override for Manager -> EthernetInterfaceCollection -> EthernetInterface
 const static auto& patchEthernetInterfaceSubOverManagerEthernetInterfaceCollection = privilegeSetConfigureManager;
@@ -661,7 +661,7 @@ const static auto& deleteEthernetInterfaceCollection = privilegeSetConfigureMana
 // SubOverManagerEthernetInterfaceCollection
 const static auto& getSubOverManagerEthernetInterfaceCollection = privilegeSetLogin;
 const static auto& headSubOverManagerEthernetInterfaceCollection = privilegeSetLogin;
-const static auto& patchSubOverManagerEthernetInterfaceCollection = privilegeSetConfigureManager;
+const static auto& patchSubOverManagerEthernetInterfaceCollection = privilegeSetConfigureComponents; //privilegeSetConfigureManager;
 const static auto& postSubOverManagerEthernetInterfaceCollection = privilegeSetConfigureComponents;
 const static auto& putSubOverManagerEthernetInterfaceCollection = privilegeSetConfigureManager;
 const static auto& deleteSubOverManagerEthernetInterfaceCollection = privilegeSetConfigureManager;

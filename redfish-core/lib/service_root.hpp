@@ -178,6 +178,7 @@ inline void handleServiceRootGetImpl(
     protocolFeatures["SelectQuery"] = true;
     protocolFeatures["DeepOperations"]["DeepPOST"] = false;
     protocolFeatures["DeepOperations"]["DeepPATCH"] = false;
+    protocolFeatures["TopSkipQuery"] = true;
 }
 inline void handleServiceRootGet(
     App& app, const crow::Request& req,

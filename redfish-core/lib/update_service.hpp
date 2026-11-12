@@ -222,7 +222,7 @@ inline void activateImage(const std::string& objPath,
                         }
                         BMCWEB_LOG_DEBUG("Image target matched with object {}",
                                          invObjPath);
-#ifdef ONETREE_INTEL_PFR
+#if defined(ONETREE_INTEL_PFR) || defined(ONETREE_META_AMI_PFR)
                         crow::connections::systemBus->async_method_call(
                             [invObjPath, objPath,
                              service](const boost::system::error_code ec2,
@@ -481,7 +481,7 @@ inline bool handleCreateTask(const nlohmann::json& completionResponse,
 
         if (state->ends_with("Staged"))
         {
-#ifdef ONETREE_INTEL_PFR
+#if defined(ONETREE_INTEL_PFR) || defined(ONETREE_META_AMI_PFR)
 
             BMCWEB_LOG_DEBUG("Task state = Complete");
             taskData->messages.emplace_back(messages::taskCompletedOK(index));
@@ -1133,7 +1133,7 @@ inline void uploadImageFile(crow::Response& res, std::string_view body)
 inline bool convertApplyTime(crow::Response& res, const std::string& applyTime,
                              std::string& applyTimeNewVal)
 {
-#ifdef ONETREE_INTEL_PFR
+#if defined(ONETREE_INTEL_PFR) || defined(ONETREE_META_AMI_PFR)
     std::vector<std::string> applyTimeAllowableValues = {"Immediate",
                                                          "OnReset"};
 #else
@@ -2232,7 +2232,7 @@ inline void handleUpdateServiceGet(
                         requestedApplyTime->find_last_of('.') + 1);
             }
 
-#ifdef ONETREE_INTEL_PFR
+#if defined(ONETREE_INTEL_PFR) || defined(ONETREE_META_AMI_PFR)
             asyncResp->res
                 .jsonValue["HttpPushUriOptions"]["HttpPushUriApplyTime"]
                           ["ApplyTime@Redfish.AllowableValues"] = {
