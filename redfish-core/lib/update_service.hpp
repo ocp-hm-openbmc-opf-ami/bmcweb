@@ -1278,6 +1278,137 @@ inline void isValidTarget(const std::string& fwId,
         });
 }
 
+// The updater clears the root HttpPushUriTargets/Busy reservation as soon as
+// the image's version object is created, so a scheduled (maintenance window)
+// update no longer shows as busy. Before reserving targets again, make sure
+// none of them is still held by a pending version object; otherwise the second
+// image would be uploaded and extracted into tmpfs before the updater rejects
+// it. Only overlapping targets are rejected so parallel updates of other
+// targets keep working.
+inline void checkTargetsNotPending(
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::vector<std::string>& targets,
+    std::function<void(bool)>&& callback)
+{
+    if (targets.empty())
+    {
+        callback(true);
+        return;
+    }
+
+    dbus::utility::getManagedObjects(
+        "xyz.openbmc_project.Software.BMC.Updater",
+        sdbusplus::message::object_path("/xyz/openbmc_project/software"),
+        [asyncResp, targets, callback = std::move(callback)](
+            const boost::system::error_code& ec,
+            const dbus::utility::ManagedObjectType& objects) {
+            if (ec)
+            {
+                // Don't block updates if the updater can't be queried; the
+                // updater still rejects duplicate targets on its own.
+                BMCWEB_LOG_WARNING("Pending target check failed: {}", ec);
+                callback(true);
+                return;
+            }
+
+            for (const auto& [objPath, interfaces] : objects)
+            {
+                if (objPath.str == "/xyz/openbmc_project/software")
+                {
+                    continue;
+                }
+
+                const std::vector<std::string>* pendingTargets = nullptr;
+                const std::string* activation = nullptr;
+                for (const auto& [intf, props] : interfaces)
+                {
+                    if (intf ==
+                        "xyz.openbmc_project.Software.FirmwareUpdateTarget")
+                    {
+                        sdbusplus::unpackPropertiesNoThrow(
+                            dbus_utils::UnpackErrorPrinter(), props,
+                            "HttpPushUriTargets", pendingTargets);
+                    }
+                    else if (intf == "xyz.openbmc_project.Software.Activation")
+                    {
+                        sdbusplus::unpackPropertiesNoThrow(
+                            dbus_utils::UnpackErrorPrinter(), props,
+                            "Activation", activation);
+                    }
+                }
+
+                if (pendingTargets == nullptr || pendingTargets->empty() ||
+                    activation == nullptr)
+                {
+                    continue;
+                }
+                if (!activation->ends_with(".Ready") &&
+                    !activation->ends_with(".Activating") &&
+                    !activation->ends_with(".Staged"))
+                {
+                    continue;
+                }
+
+                for (const std::string& target : targets)
+                {
+                    if (std::ranges::find(*pendingTargets, target) !=
+                        pendingTargets->end())
+                    {
+                        BMCWEB_LOG_ERROR(
+                            "Target {} already has a pending update ({}); cancel it before starting a new one",
+                            target, objPath.filename());
+                        messages::resourceInUse(asyncResp->res);
+                        callback(false);
+                        return;
+                    }
+                }
+            }
+            callback(true);
+        });
+}
+
+// isValidTarget() followed by checkTargetsNotPending() for multipart updates.
+inline void isValidTargetNotPending(
+    const std::string& fwId, const std::vector<std::string>& targets,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    std::function<void(bool)> callback)
+{
+    isValidTarget(
+        fwId, asyncResp, [asyncResp, targets, callback](bool valid) mutable {
+            if (!valid)
+            {
+                callback(false);
+                return;
+            }
+            checkTargetsNotPending(asyncResp, targets, std::move(callback));
+        });
+}
+
+// checkTargetsNotPending() followed by the software Version object lookup
+// used to validate HttpPushUriTargets on PATCH.
+inline void getSwInvPathsIfNotPending(
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::vector<std::string>& targets,
+    std::function<void(const boost::system::error_code&,
+                       const std::vector<std::string>&)>
+        callback)
+{
+    checkTargetsNotPending(
+        asyncResp, targets,
+        [callback = std::move(callback)](bool notPending) mutable {
+            if (!notPending)
+            {
+                return;
+            }
+            crow::connections::systemBus->async_method_call(
+                std::move(callback), "xyz.openbmc_project.ObjectMapper",
+                "/xyz/openbmc_project/object_mapper",
+                "xyz.openbmc_project.ObjectMapper", "GetSubTreePaths", "/",
+                static_cast<int32_t>(0),
+                std::array<const char*, 1>{versionIntf});
+        });
+}
+
 inline std::optional<std::string> parseFormPartName(
     const boost::beast::http::fields::const_iterator& contentDisposition)
 {
@@ -1422,8 +1553,8 @@ inline void extractMultipartUpdateParameters(
     // callback safely.
     auto multiRetPtr = std::make_shared<MultiPartUpdate>(std::move(multiRet));
 
-    isValidTarget(
-        fwIdToCheck, asyncResp,
+    isValidTargetNotPending(
+        fwIdToCheck, *multiRetPtr->params.targets, asyncResp,
         [callback, asyncResp, multiRetPtr](bool valid) mutable {
             if (!valid)
             {
@@ -2517,7 +2648,8 @@ inline void handleUpdateServicePatch(
                             return;
                         }
 
-                        crow::connections::systemBus->async_method_call(
+                        getSwInvPathsIfNotPending(
+                            asyncResp, *imgTargets,
                             [asyncResp, uriTargets{*imgTargets},
                              targetBusy{*imgTargetBusy}, uniqueTargets](
                                 const boost::system::error_code ec,
@@ -2607,12 +2739,7 @@ inline void handleUpdateServicePatch(
                                     });
                                 // httpPushUriTargetBusy = targetBusy;
                                 // httpPushUriTargets = uriTargets;
-                            },
-                            "xyz.openbmc_project.ObjectMapper",
-                            "/xyz/openbmc_project/object_mapper",
-                            "xyz.openbmc_project.ObjectMapper",
-                            "GetSubTreePaths", "/", static_cast<int32_t>(0),
-                            std::array<const char*, 1>{versionIntf});
+                            });
                     }
                     else
                     {
