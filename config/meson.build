@@ -55,6 +55,7 @@ string_options = [
     'redfish-system-uri-name',
     'redfish-fabric-uri-name',
     'redfish-eventlog-location',
+    'bmcweb-install-dmtf-schema',
     'vendor-name',
 ]
 
