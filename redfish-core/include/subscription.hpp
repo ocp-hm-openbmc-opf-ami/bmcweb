@@ -39,6 +39,7 @@ struct TestEvent
     std::optional<int64_t> eventGroupId;
     std::optional<std::string> eventId;
     std::optional<std::string> eventTimestamp;
+    std::optional<std::string> eventType;
     std::optional<std::string> message;
     std::optional<std::vector<std::string>> messageArgs;
     std::optional<std::string> messageId;
@@ -132,6 +133,7 @@ class Subscription : public std::enable_shared_from_this<Subscription>
 
   public:
     std::optional<filter_ast::LogicalAnd> filter;
+    std::optional<std::string> eventTypeFilter;
 };
 
 } // namespace redfish
