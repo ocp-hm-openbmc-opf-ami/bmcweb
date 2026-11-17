@@ -4,6 +4,7 @@
 
 #include "filter_expr_parser_ast.hpp"
 #include "filter_expr_printer.hpp"
+#include "generated/enums/event.hpp"
 #include "http_request.hpp"
 #include "logging.hpp"
 #include "registries/privilege_registry.hpp"
@@ -37,25 +38,16 @@ inline void createSubscription(
         return;
     }
 
-    std::string url = (std::string)req.target();
     BMCWEB_LOG_DEBUG("target : {}", req.target());
-    if (url.find("$filter") != std::string::npos)
-    {
-        messages::queryNotSupportedOnResource(asyncResp->res);
-        return;
-    }
 
-    std::optional<filter_ast::LogicalAnd> filter;
     boost::urls::params_base::iterator filterIt =
         req.url().params().find("$filter");
     if (filterIt != req.url().params().end())
     {
         const boost::urls::param& filterParam = *filterIt;
-        filter = parseFilter(filterParam.value);
-        if (!filter)
+        if (!parseFilter(filterParam.value))
         {
-            // conn.close(std::format("Bad $filter param: {}",
-            // filterParam.value));
+            messages::invalidQueryFilter(asyncResp->res);
             return;
         }
     }
@@ -90,16 +82,36 @@ inline void createSubscription(
     std::vector<std::string> msgIds;
     std::vector<std::string> regPrefixes;
     std::vector<std::string> mrdsArray;
+    std::vector<std::string> eventTypes;
 
     if (!queryFilters.empty())
     {
         // Reading from query params.
         bool status = readSSEQueryParams(queryFilters, evtFormatType, msgIds,
-                                         regPrefixes, mrdsArray);
+                                         regPrefixes, mrdsArray, eventTypes);
         if (!status)
         {
             messages::invalidQueryFilter(asyncResp->res);
             return;
+        }
+
+        if (!eventTypes.empty())
+        {
+            if (eventTypes.size() != 1 || !evtFormatType.empty() ||
+                !msgIds.empty() || !regPrefixes.empty() || !mrdsArray.empty())
+            {
+                messages::invalidQueryFilter(asyncResp->res);
+                return;
+            }
+
+            event::EventType parsedEventType = event::EventType::Invalid;
+            nlohmann::json(eventTypes.front()).get_to(parsedEventType);
+            if (parsedEventType == event::EventType::Invalid)
+            {
+                messages::propertyValueNotInList(
+                    asyncResp->res, eventTypes.front(), "EventType");
+                return;
+            }
         }
 
         // RegsitryPrefix and messageIds are mutuly exclusive as per redfish
@@ -211,6 +223,10 @@ inline void createSubscription(
     subValue->userSub->registryMsgIds = msgIds;
     subValue->userSub->registryPrefixes = regPrefixes;
     subValue->userSub->metricReportDefinitions = mrdsArray;
+    if (!eventTypes.empty())
+    {
+        subValue->eventTypeFilter = std::move(eventTypes.front());
+    }
 
     std::string id;
     manager.addSSESubscription(subValue, lastEventId, id);

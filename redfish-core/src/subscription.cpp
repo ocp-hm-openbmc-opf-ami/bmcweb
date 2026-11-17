@@ -224,6 +224,23 @@ bool Subscription::sendEventToSubscriber(uint64_t eventId, std::string&& msg)
 
     if (sseConn != nullptr)
     {
+        if (eventTypeFilter)
+        {
+            nlohmann::json eventMessage =
+                nlohmann::json::parse(msg, nullptr, false);
+            if (eventMessage.is_discarded())
+            {
+                BMCWEB_LOG_ERROR(
+                    "Unable to parse event JSON while applying SSE filter");
+                return true;
+            }
+            if (!filterEventRecordsByType(eventMessage, *eventTypeFilter))
+            {
+                return true;
+            }
+            msg = eventMessage.dump(2, ' ', true,
+                                    nlohmann::json::error_handler_t::replace);
+        }
         sseConn->sendSseEvent(std::to_string(eventId), msg);
     }
     return true;

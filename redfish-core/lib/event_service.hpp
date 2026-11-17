@@ -9,6 +9,7 @@
 #include "error_messages.hpp"
 #include "event_service_manager.hpp"
 #include "event_service_store.hpp"
+#include "generated/enums/event.hpp"
 #include "generated/enums/event_destination.hpp"
 #include "http/utility.hpp"
 #include "http_request.hpp"
@@ -1272,6 +1273,7 @@ void getEventServiceInfo(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
 
     nlohmann::json::object_t supportedSSEFilters;
     supportedSSEFilters["EventFormatType"] = true;
+    supportedSSEFilters["EventType"] = true;
     supportedSSEFilters["MessageId"] = true;
     supportedSSEFilters["MetricReportDefinition"] = true;
     supportedSSEFilters["RegistryPrefix"] = true;
@@ -1576,6 +1578,10 @@ inline void handleSubmitTestEventActionGet(
     EventId["DataType"] = "String";
     EventId["Name"] = "EventId";
     EventId["Required"] = false;
+    nlohmann::json::object_t EventType;
+    EventType["DataType"] = "String";
+    EventType["Name"] = "EventType";
+    EventType["Required"] = false;
     nlohmann::json::object_t EventTimestamp;
     EventTimestamp["DataType"] = "String";
     EventTimestamp["Name"] = "EventTimestamp";
@@ -1603,6 +1609,7 @@ inline void handleSubmitTestEventActionGet(
     nlohmann::json::array_t parameters;
     parameters.push_back(std::move(MessageId));
     parameters.push_back(std::move(EventId));
+    parameters.push_back(std::move(EventType));
     parameters.push_back(std::move(EventTimestamp));
     parameters.push_back(std::move(MessageArgs));
     parameters.push_back(std::move(OriginOfCondition));
@@ -1642,6 +1649,7 @@ inline void requestRoutesSubmitTestEvent(App& app)
                         req, asyncResp->res,
                         "EventGroupId", testEvent.eventGroupId,
                         "EventId", testEvent.eventId,
+                        "EventType", testEvent.eventType,
                         "EventTimestamp", testEvent.eventTimestamp,
                         "Message", testEvent.message,
                         "MessageArgs", testEvent.messageArgs,
@@ -1651,6 +1659,19 @@ inline void requestRoutesSubmitTestEvent(App& app)
                         "Severity", testEvent.severity))
                 {
                     return;
+                }
+                if (testEvent.eventType)
+                {
+                    event::EventType parsedEventType =
+                        event::EventType::Invalid;
+                    nlohmann::json(*testEvent.eventType)
+                        .get_to(parsedEventType);
+                    if (parsedEventType == event::EventType::Invalid)
+                    {
+                        messages::propertyValueNotInList(
+                            asyncResp->res, *testEvent.eventType, "EventType");
+                        return;
+                    }
                 }
                 if (testEvent.messageId.has_value())
                 {

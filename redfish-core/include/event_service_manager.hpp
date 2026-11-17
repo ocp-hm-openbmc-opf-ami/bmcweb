@@ -75,7 +75,8 @@ inline bool readSSEQueryParams(
     std::string sseFilter, std::string& formatType,
     std::vector<std::string>& messageIds,
     std::vector<std::string>& registryPrefixes,
-    std::vector<std::string>& metricReportDefinitions)
+    std::vector<std::string>& metricReportDefinitions,
+    std::vector<std::string>& eventTypes)
 {
     auto remove = std::ranges::remove_if(sseFilter, isFilterQuerySpecialChar);
     sseFilter.erase(std::ranges::begin(remove), sseFilter.end());
@@ -137,6 +138,10 @@ inline bool readSSEQueryParams(
         else if (key == "MetricReportDefinition")
         {
             metricReportDefinitions.push_back(value);
+        }
+        else if (key == "EventType")
+        {
+            eventTypes.push_back(value);
         }
         else
         {
@@ -814,9 +819,7 @@ class EventServiceManager
 
         // MemberId is 0 : since we are sending one event record.
         logEntryJson["MemberId"] = "0";
-        //  Adding EventType property as "Other" since it is deprecated but a
-        //  required property
-        logEntryJson["EventType"] = "Other";
+        logEntryJson["EventType"] = testEvent.eventType.value_or("Other");
         logEntryJson["Context"] = "Test_Event_Subcription";
 
         nlohmann::json::object_t msg;
