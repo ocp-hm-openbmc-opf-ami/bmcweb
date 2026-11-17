@@ -45,6 +45,17 @@ std::vector<std::pair<std::string, std::vector<std::string>>> OemActionMappings 
 std::vector<std::pair<std::string,
     std::vector<std::pair<std::string,
     std::vector<std::string>>>>> OEMentities = {                                                
+                                                {"AmiCertificateEnrollment", {
+                                                    {"GET", {"Login"}},
+                                                    {"HEAD", {"Login"}},
+                                                    {"PATCH", {"ConfigureManager"}},
+                                                    {"POST", {"ConfigureManager"}},
+                                                }},
+                                                {"AmiMemoryResilienceTechnology", {
+                                                    {"GET", {"Login"}},
+                                                    {"HEAD", {"Login"}},
+                                                    {"POST", {"ConfigureComponents"}},
+                                                }},
                                                 {"InventoryCRC", {
                                                     {"GET", {"Login"}},
                                                     {"PATCH", {"ConfigureComponents"}},
@@ -395,6 +406,10 @@ std::vector<std::pair<std::string,
                                                 {"PUT", {"ConfigureManager"}},
                                                 {"DELETE", {"ConfigureManager"}},
                                                 {"POST", {"ConfigureManager"}},
+                                            }},
+                                            {"CertificateEnrollmentCollection", {
+                                                {"GET", {"Login"}},
+                                                {"HEAD", {"Login"}},
                                             }},
                                             {"CertificateLocations", {
                                                 {"GET", {"ConfigureManager"}},
