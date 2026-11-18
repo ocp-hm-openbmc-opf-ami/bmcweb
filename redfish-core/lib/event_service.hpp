@@ -124,7 +124,6 @@ struct SmtpPatchParams
     std::optional<std::string> host;
     std::optional<std::string> password;
     std::optional<uint16_t> port;
-    std::optional<std::vector<std::string>> recipient;
     std::optional<std::string> sender;
     std::optional<bool> tlsenable;
     std::optional<std::string> username;
@@ -135,9 +134,9 @@ struct SmtpPatchParams
     {
         return authentication.has_value() || enable.has_value() ||
                host.has_value() || password.has_value() || port.has_value() ||
-               recipient.has_value() || sender.has_value() ||
-               tlsenable.has_value() || username.has_value() ||
-               oauth.has_value() || accessToken.has_value();
+               sender.has_value() || tlsenable.has_value() ||
+               username.has_value() || oauth.has_value() ||
+               accessToken.has_value();
     }
 };
 
@@ -264,7 +263,6 @@ inline void getSmtpConfig(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
             const std::string* host = nullptr;
             const std::string* password = nullptr;
             const uint16_t* port = nullptr;
-            const std::vector<std::string>* recipient = nullptr;
             const std::string* sender = nullptr;
             bool TLSEnable = true;
             const std::string* username = nullptr;
@@ -274,9 +272,9 @@ inline void getSmtpConfig(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
             const bool success = sdbusplus::unpackPropertiesNoThrow(
                 dbus_utils::UnpackErrorPrinter(), propertiesList,
                 "Authentication", authentication, "Enable", enable, "Host",
-                host, "Password", password, "Port", port, "Recipient",
-                recipient, "Sender", sender, "TLSEnable", TLSEnable, "UserName",
-                username, "Oauth", oauth, "accesstoken", accessToken);
+                host, "Password", password, "Port", port, "Sender", sender,
+                "TLSEnable", TLSEnable, "UserName", username, "Oauth", oauth,
+                "accesstoken", accessToken);
 
             if (!success)
             {
@@ -314,11 +312,6 @@ inline void getSmtpConfig(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                 asyncResp->res
                     .jsonValue["Oem"]["Ami"]["SMTP"][configuration]["Port"] =
                     *port;
-            }
-            if (recipient != nullptr)
-            {
-                asyncResp->res.jsonValue["Oem"]["Ami"]["SMTP"][configuration]
-                                        ["Recipient"] = *recipient;
             }
             if (sender != nullptr)
             {
@@ -1022,20 +1015,6 @@ inline void handleSmtpPatch(SmtpPatchParams&& input,
         }
     }
 
-    if (input.recipient)
-    {
-        if (input.recipient->size() > 4)
-        {
-            anyFailure = true;
-            messages::arraySizeTooLong(asyncResp->res, "Recipient", 4);
-        }
-        else
-        {
-            setSMTPProperty(asyncResp, interface, "Recipient",
-                            *input.recipient);
-        }
-    }
-
     if (input.authentication)
     {
         if (*input.authentication)
@@ -1445,8 +1424,6 @@ inline void requestRoutesEventService(App& app)
                         primarySmtpConfig.password,
                         "Oem/Ami/SMTP/PrimaryConfiguration/Port",
                         primarySmtpConfig.port,
-                        "Oem/Ami/SMTP/PrimaryConfiguration/Recipient",
-                        primarySmtpConfig.recipient,
                         "Oem/Ami/SMTP/PrimaryConfiguration/Sender",
                         primarySmtpConfig.sender,
                         "Oem/Ami/SMTP/PrimaryConfiguration/TLSEnable",
@@ -1467,8 +1444,6 @@ inline void requestRoutesEventService(App& app)
                         secondarySmtpConfig.password,
                         "Oem/Ami/SMTP/SecondaryConfiguration/Port",
                         secondarySmtpConfig.port,
-                        "Oem/Ami/SMTP/SecondaryConfiguration/Recipient",
-                        secondarySmtpConfig.recipient,
                         "Oem/Ami/SMTP/SecondaryConfiguration/Sender",
                         secondarySmtpConfig.sender,
                         "Oem/Ami/SMTP/SecondaryConfiguration/TLSEnable",
