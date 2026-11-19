@@ -900,6 +900,7 @@ inline void createDumpTaskCallback(
             task->startTimer(std::chrono::minutes(6));
             task->payload.emplace(payload);
             task->populateResp(asyncResp->res);
+            task->state = "Running";
         },
         "xyz.openbmc_project.Dump.Manager", createdObjPath,
         "org.freedesktop.DBus.Introspectable", "Introspect");
