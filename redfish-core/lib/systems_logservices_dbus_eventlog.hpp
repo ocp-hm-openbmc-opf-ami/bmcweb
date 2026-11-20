@@ -275,9 +275,7 @@ inline void requestRoutesSystemsDBusEventLog(App& app)
 
     BMCWEB_ROUTE(
         app, "/redfish/v1/Systems/<str>/LogServices/EventLog/Entries/<str>/")
-        .privileges(
-            redfish::privileges::
-                deleteLogEntrySubOverComputerSystemLogServiceCollectionLogServiceLogEntryCollection)
+        .privileges(redfish::privileges::deleteLogEntry)
         .methods(boost::beast::http::verb::delete_)(std::bind_front(
             handleSystemsDBusEventLogEntryDelete, std::ref(app)));
 
