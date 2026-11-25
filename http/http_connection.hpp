@@ -740,6 +740,17 @@ class Connection :
             return true;
         }
 
+        // GET/HEAD/DELETE bodies are discarded as they arrive (see
+        // HttpBody::reader::put()), so a bogus/large Content-Length can't
+        // cause memory growth; skip the check so the request isn't rejected.
+        boost::beast::http::verb method = parser->get().method();
+        if (method == boost::beast::http::verb::get ||
+            method == boost::beast::http::verb::head ||
+            method == boost::beast::http::verb::delete_)
+        {
+            return true;
+        }
+
         uint64_t maxAllowedContentLength = getContentLengthLimit(
             parser->get().method(), parser->get().target(),
             parser->get()["LocalMediaType"]);
@@ -819,6 +830,31 @@ class Connection :
                 ip, res, method, value.target(), value.base(), mtlsSession);
         }
 
+        boost::beast::http::verb method = value.method();
+        std::string_view target = value.target();
+
+        // Must run before the "Expect: 100-continue" handling below: once
+        // we respond "100 continue" the client immediately starts streaming
+        // the body and doRead() is re-entered directly from afterDoWrite(),
+        // bypassing the rest of this function, so the discard flag has to
+        // already be set by that point.
+        if (method == boost::beast::http::verb::get ||
+            method == boost::beast::http::verb::head ||
+            method == boost::beast::http::verb::delete_)
+        {
+            // Body::reader::put() re-checks this flag live on every call,
+            // so setting it here (before doRead() below ever reads a byte)
+            // is in time, even though the reader object itself may already
+            // exist by this point.
+            parse.get().body().setDiscardBody(true);
+            parse.body_limit(boost::none);
+        }
+        else
+        {
+            parse.body_limit(
+                getContentLengthLimit(method, target, value["LocalMediaType"]));
+        }
+
         std::string_view expect = value[boost::beast::http::field::expect];
         if (bmcweb::asciiIEquals(expect, "100-continue"))
         {
@@ -831,12 +867,6 @@ class Connection :
         {
             return;
         }
-
-        boost::beast::http::verb method = value.method();
-        std::string_view target = value.target();
-
-        parse.body_limit(
-            getContentLengthLimit(method, target, value["LocalMediaType"]));
 
         if (isLocalMediaUploadPath(target) &&
             method == boost::beast::http::verb::post)

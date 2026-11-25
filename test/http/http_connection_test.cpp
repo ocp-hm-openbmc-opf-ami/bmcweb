@@ -105,4 +105,193 @@ TEST(http_connection, RequestPropogates)
     EXPECT_TRUE(clock.wascalled);
 }
 
+// Records the method and body the routing layer actually received, so tests
+// can prove whether a request body was buffered or discarded.
+struct CapturingHandler
+{
+    static void handleUpgrade(
+        const std::shared_ptr<Request>& /*req*/,
+        const std::shared_ptr<bmcweb::AsyncResp>& /*asyncResp*/,
+        boost::beast::test::stream&& /*adaptor*/)
+    {
+        EXPECT_FALSE(true);
+    }
+
+    void handle(const std::shared_ptr<Request>& req,
+                const std::shared_ptr<bmcweb::AsyncResp>& /*asyncResp*/)
+    {
+        capturedMethod = req->method();
+        capturedBody = std::string(req->body());
+        called = true;
+    }
+    bool called = false;
+    boost::beast::http::verb capturedMethod = boost::beast::http::verb::unknown;
+    std::string capturedBody;
+};
+
+std::shared_ptr<crow::Connection<boost::beast::test::stream, CapturingHandler>>
+    makeCapturingConnection(boost::asio::io_context& io,
+                            boost::beast::test::stream&& stream,
+                            CapturingHandler& handler,
+                            std::function<std::string()>& date)
+{
+    boost::asio::steady_timer timer(io);
+    return std::make_shared<
+        crow::Connection<boost::beast::test::stream, CapturingHandler>>(
+        &handler, std::move(timer), date, std::move(stream));
+}
+
+TEST(http_connection, GetRequestWithLargeBodyIsDiscardedNotBuffered)
+{
+    boost::asio::io_context io;
+    ClockFake clock;
+    boost::beast::test::stream stream(io);
+    boost::beast::test::stream out(io);
+    stream.connect(out);
+
+    std::string largeBody(64UL * 1024UL, 'A');
+    std::string request =
+        "GET / HTTP/1.1\r\n"
+        "Host: openbmc_project.xyz\r\n"
+        "Connection: close\r\n"
+        "Content-Length: " +
+        std::to_string(largeBody.size()) + "\r\n\r\n" + largeBody;
+    out.write_some(boost::asio::buffer(request));
+
+    CapturingHandler handler;
+    std::function<std::string()> date(
+        std::bind_front(&ClockFake::getDateStr, &clock));
+    auto conn = makeCapturingConnection(io, std::move(stream), handler, date);
+    conn->start();
+    io.run_for(std::chrono::seconds(1000));
+
+    EXPECT_TRUE(handler.called);
+    EXPECT_EQ(handler.capturedMethod, boost::beast::http::verb::get);
+    // Body must never reach the handler - it was discarded, not buffered.
+    EXPECT_TRUE(handler.capturedBody.empty());
+    EXPECT_NE(out.str().find("200 OK"), std::string::npos);
+}
+
+TEST(http_connection, HeadRequestWithBodyIsDiscardedNotBuffered)
+{
+    boost::asio::io_context io;
+    ClockFake clock;
+    boost::beast::test::stream stream(io);
+    boost::beast::test::stream out(io);
+    stream.connect(out);
+
+    std::string body(4096, 'B');
+    std::string request =
+        "HEAD / HTTP/1.1\r\n"
+        "Host: openbmc_project.xyz\r\n"
+        "Connection: close\r\n"
+        "Content-Length: " +
+        std::to_string(body.size()) + "\r\n\r\n" + body;
+    out.write_some(boost::asio::buffer(request));
+
+    CapturingHandler handler;
+    std::function<std::string()> date(
+        std::bind_front(&ClockFake::getDateStr, &clock));
+    auto conn = makeCapturingConnection(io, std::move(stream), handler, date);
+    conn->start();
+    io.run_for(std::chrono::seconds(1000));
+
+    EXPECT_TRUE(handler.called);
+    EXPECT_EQ(handler.capturedMethod, boost::beast::http::verb::head);
+    EXPECT_TRUE(handler.capturedBody.empty());
+}
+
+TEST(http_connection, DeleteRequestWithLargeBodyIsDiscardedNotBuffered)
+{
+    boost::asio::io_context io;
+    ClockFake clock;
+    boost::beast::test::stream stream(io);
+    boost::beast::test::stream out(io);
+    stream.connect(out);
+
+    std::string largeBody(64UL * 1024UL, 'D');
+    std::string request =
+        "DELETE / HTTP/1.1\r\n"
+        "Host: openbmc_project.xyz\r\n"
+        "Connection: close\r\n"
+        "Content-Length: " +
+        std::to_string(largeBody.size()) + "\r\n\r\n" + largeBody;
+    out.write_some(boost::asio::buffer(request));
+
+    CapturingHandler handler;
+    std::function<std::string()> date(
+        std::bind_front(&ClockFake::getDateStr, &clock));
+    auto conn = makeCapturingConnection(io, std::move(stream), handler, date);
+    conn->start();
+    io.run_for(std::chrono::seconds(1000));
+
+    EXPECT_TRUE(handler.called);
+    EXPECT_EQ(handler.capturedMethod, boost::beast::http::verb::delete_);
+    // Body must never reach the handler - it was discarded, not buffered.
+    EXPECT_TRUE(handler.capturedBody.empty());
+    EXPECT_NE(out.str().find("200 OK"), std::string::npos);
+}
+
+TEST(http_connection, PostRequestBodyIsStillBufferedNormally)
+{
+    boost::asio::io_context io;
+    ClockFake clock;
+    boost::beast::test::stream stream(io);
+    boost::beast::test::stream out(io);
+    stream.connect(out);
+
+    std::string body = "hello-world";
+    std::string request =
+        "POST / HTTP/1.1\r\n"
+        "Host: openbmc_project.xyz\r\n"
+        "Connection: close\r\n"
+        "Content-Length: " +
+        std::to_string(body.size()) + "\r\n\r\n" + body;
+    out.write_some(boost::asio::buffer(request));
+
+    CapturingHandler handler;
+    std::function<std::string()> date(
+        std::bind_front(&ClockFake::getDateStr, &clock));
+    auto conn = makeCapturingConnection(io, std::move(stream), handler, date);
+    conn->start();
+    io.run_for(std::chrono::seconds(1000));
+
+    EXPECT_TRUE(handler.called);
+    EXPECT_EQ(handler.capturedMethod, boost::beast::http::verb::post);
+    // Non-GET/HEAD methods must be unaffected by the discard logic.
+    EXPECT_EQ(handler.capturedBody, body);
+}
+
+TEST(http_connection, GetRequestWithExpectContinueStillDiscardsBody)
+{
+    boost::asio::io_context io;
+    ClockFake clock;
+    boost::beast::test::stream stream(io);
+    boost::beast::test::stream out(io);
+    stream.connect(out);
+
+    std::string body(8192, 'C');
+    std::string request =
+        "GET / HTTP/1.1\r\n"
+        "Host: openbmc_project.xyz\r\n"
+        "Connection: close\r\n"
+        "Expect: 100-continue\r\n"
+        "Content-Length: " +
+        std::to_string(body.size()) + "\r\n\r\n" + body;
+    out.write_some(boost::asio::buffer(request));
+
+    CapturingHandler handler;
+    std::function<std::string()> date(
+        std::bind_front(&ClockFake::getDateStr, &clock));
+    auto conn = makeCapturingConnection(io, std::move(stream), handler, date);
+    conn->start();
+    io.run_for(std::chrono::seconds(1000));
+
+    EXPECT_TRUE(handler.called);
+    EXPECT_TRUE(handler.capturedBody.empty());
+    std::string outStr = out.str();
+    EXPECT_NE(outStr.find("100 Continue"), std::string::npos);
+    EXPECT_NE(outStr.find("200 OK"), std::string::npos);
+}
+
 } // namespace crow
