@@ -820,7 +820,20 @@ inline void fillEventLogLogEntryFromDbusLogEntry(
     {
         objectToFillOut["Resolution"] = *entry.Resolution;
     }
-    objectToFillOut["EntryType"] = logType;
+
+    if (logType == "EventLog")
+    {
+        objectToFillOut["EntryType"] = "Event";
+    }
+    else if (logType == "Raid" || logType == "Pldm")
+    {
+        objectToFillOut["EntryType"] = "OEM";
+        objectToFillOut["OemRecordFormat"] = logType;
+    }
+    else
+    {
+        objectToFillOut["EntryType"] = logType;
+    }
     std::string severity = translateSeverityDbusToRedfish(entry.Severity);
     if ((!severity.empty()) && (severity != "NotApplicable"))
     {

@@ -2767,6 +2767,8 @@ inline void parseInterfaceData(
         jsonResponse["DHCPv6"]["UseDomainName"] = ethData.domainv6Enabled;
         jsonResponse["StatelessAddressAutoConfig"]["IPv6AutoConfigEnabled"] =
             ethData.ipv6AcceptRa;
+        jsonResponse["HostName"] = nullptr;
+        jsonResponse["FQDN"] = nullptr;
 
         if (!ethData.hostName.empty())
         {
