@@ -1254,9 +1254,10 @@ inline void validateParams(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                 return;
             }
         }
-
-        if (actionParams.transferProtocolType == "NFS" &&
-            !validateImageUrl(*actionParams.imageUrl))
+        // Applies to all protocols: enforces "<scheme>://<host>:/<path>"
+        // format, reserved IPv4/IPv6 address rejection and allowed path
+        // characters.
+        if (!validateImageUrl(*actionParams.imageUrl))
         {
             messages::actionParameterValueFormatError(
                 asyncResp->res, *actionParams.imageUrl, "Image", "InsertMedia");
