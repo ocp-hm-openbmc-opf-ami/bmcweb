@@ -551,13 +551,6 @@ inline void handleDecoratorAssetProperties(
                             chassisId);
 #endif
 
-// Power
-#ifdef ONETREE_AMD_CHALUPA
-    {
-        asyncResp->res.jsonValue["Power"]["@odata.id"] =
-            boost::urls::format("/redfish/v1/Chassis/{}/Power", chassisId);
-    }
-#endif
 #ifndef ONETREE_RM
     // FRU Device
     asyncResp->res.jsonValue["Oem"]["Ami"]["FRU"]["@odata.id"] =
@@ -761,6 +754,10 @@ inline void handleChassisGetSubTree(
             boost::urls::format("/redfish/v1/Chassis/{}", chassisId);
         asyncResp->res.jsonValue["Name"] = "Chassis Collection";
         asyncResp->res.jsonValue["Description"] = "The Collection of Chassis";
+        asyncResp->res.jsonValue["LocationIndicatorActive"] = nullptr;
+        asyncResp->res.jsonValue["Manufacturer"] = nullptr;
+        asyncResp->res.jsonValue["SerialNumber"] = nullptr;
+        asyncResp->res.jsonValue["Model"] = nullptr;
 #ifdef ONETREE_RM
         // Skip Actions for Rack chassis
         if (chassisId != "Rack")
@@ -991,9 +988,8 @@ inline void handleChassisPatch(
                 if (!json_util::readJsonPatch(                              //
                         *reqCopy, asyncResp->res,                           //
                         "LocationIndicatorActive", locationIndicatorActive, //
-                        "IndicatorLED",
-                        indicatorLed,        //                      // //
-                        "AssetTag", assetTag //
+                        "IndicatorLED", indicatorLed,                       //
+                        "AssetTag", assetTag                                //
                         ))
                 {
                     return;

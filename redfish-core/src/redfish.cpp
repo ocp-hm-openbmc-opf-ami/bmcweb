@@ -236,11 +236,6 @@ RedfishService::RedfishService(App& app)
         requestRoutesPower(app);
     }
 #endif
-#ifdef ONETREE_AMD_CHALUPA
-    {
-        requestRoutesPower(app);
-    }
-#endif
     if constexpr (BMCWEB_REDFISH_NEW_POWERSUBSYSTEM_THERMALSUBSYSTEM)
     {
         requestRoutesEnvironmentMetrics(app);
