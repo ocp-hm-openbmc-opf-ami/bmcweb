@@ -2102,8 +2102,6 @@ inline void handleAuthMethodsPatch(
         authMethodsConfig);
     // Save configuration immediately
     persistent_data::getConfig().writeData();
-
-    messages::success(asyncResp->res);
 }
 
 /**
@@ -2137,9 +2135,10 @@ struct LdapPatchParams
     }
 };
 
-inline void handleLDAPPatch(LdapPatchParams&& input,
-                            const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-                            const std::string& serverType)
+inline void handleLDAPPatchImpl(
+    LdapPatchParams&& input,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& serverType)
 {
     std::string dbusObjectPath;
     if (serverType == "ActiveDirectory")
@@ -2331,6 +2330,36 @@ inline void handleLDAPPatch(LdapPatchParams&& input,
                                pendingCount, totalCount);
         }
     });
+}
+
+// Only one of LDAP/ActiveDirectory can be enabled at a time, reject the PATCH
+// with 400 before anything is written if the other one is already enabled.
+inline void handleLDAPPatch(LdapPatchParams&& input,
+                            const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+                            const std::string& serverType)
+{
+    if (!input.serviceEnabled.value_or(false))
+    {
+        handleLDAPPatchImpl(std::move(input), asyncResp, serverType);
+        return;
+    }
+
+    const std::string otherType =
+        serverType == "LDAP" ? "ActiveDirectory" : "LDAP";
+
+    getLDAPConfigData(
+        otherType, [asyncResp, input = std::move(input),
+                    serverType](bool success, const LDAPConfigData& otherConf,
+                                const std::string& otherServerType) mutable {
+            if (success && otherConf.serviceEnabled)
+            {
+                messages::propertyValueConflict(
+                    asyncResp->res, serverType + "/ServiceEnabled",
+                    otherServerType + "/ServiceEnabled");
+                return;
+            }
+            handleLDAPPatchImpl(std::move(input), asyncResp, serverType);
+        });
 }
 
 struct UserUpdateParams
