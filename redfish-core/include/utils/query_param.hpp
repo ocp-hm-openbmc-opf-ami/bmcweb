@@ -868,6 +868,7 @@ class MultiAsyncResp : public std::enable_shared_from_this<MultiAsyncResp>
         const std::shared_ptr<std::vector<std::string>>& params,
         const crow::Response& resIn)
     {
+        asyncResp->res.fields() = resIn.fields();
         asyncResp->res.jsonValue = resIn.jsonValue;
         auto multi = std::make_shared<MultiAsyncResp>(asyncResp);
         for (OemBaseRule* fragment : *fragments)
