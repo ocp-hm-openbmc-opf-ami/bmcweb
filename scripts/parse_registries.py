@@ -386,7 +386,6 @@ def make_error_function(
             args_out = ", ".join([f"arg{x + 1}" for x in range(len(argtypes))])
 
             addMessageToJson = {
-                "PropertyDuplicate": 1,
                 "ResourceAlreadyExists": 2,
                 "CreateFailedMissingReqProperties": 1,
                 "PropertyValueFormatError": 2,

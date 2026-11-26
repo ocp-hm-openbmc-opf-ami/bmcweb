@@ -219,7 +219,7 @@ nlohmann::json::object_t propertyDuplicate(std::string_view arg1)
 void propertyDuplicate(crow::Response& res, std::string_view arg1)
 {
     res.result(boost::beast::http::status::bad_request);
-    addMessageToJson(res.jsonValue, propertyDuplicate(arg1), arg1);
+    addMessageToErrorJson(res.jsonValue, propertyDuplicate(arg1));
 }
 
 /**
