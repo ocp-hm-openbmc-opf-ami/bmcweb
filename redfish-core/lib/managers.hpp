@@ -1581,6 +1581,7 @@ inline void handleManagerSerialInterfaceGet(
     const bool dualHost = system_utils::isDualHostEnabled();
 
     auto setCommonSerialInterfaceFields = [asyncResp, serialName]() {
+        asyncResp->res.clearHeader(boost::beast::http::field::allow);
         asyncResp->res.addHeader("Allow", "GET, PATCH");
         asyncResp->res.jsonValue["@odata.id"] =
             boost::urls::format("/redfish/v1/Managers/{}/SerialInterfaces/{}",
