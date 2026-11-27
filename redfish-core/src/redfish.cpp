@@ -226,7 +226,9 @@ RedfishService::RedfishService(App& app)
     requestRoutesRoles(app);
     requestRoutesRoleCollection(app);
     requestRoutesServiceRoot(app);
+#if (!defined(ONETREE_RM)) && (!defined(ONETREE_PSM))
     requestRoutesNetworkProtocol(app);
+#endif
     requestRoutesSession(app);
     requestEthernetInterfacesRoutes(app);
 #if (!defined(ONETREE_RM))
