@@ -5108,74 +5108,111 @@ inline void handleAccountDelete(
         return;
     }
 
-    sdbusplus::message::object_path path(
-        "/xyz/openbmc_project/snmp/UserManager");
+    std::string sessionUser;
+    if (req.session != nullptr)
+    {
+        sessionUser = req.session->username;
+    }
 
-    dbus::utility::getManagedObjects(
-        "xyz.openbmc_project.Snmp.Conf", path,
-        [asyncResp, username, userPath,
-         userSNMPPath](const boost::system::error_code& ec,
-                       const dbus::utility::ManagedObjectType& resp) {
-            bool hasSNMPuserPath = false;
+    auto proceedDelete = [asyncResp, username, userPath, userSNMPPath]() {
+        sdbusplus::message::object_path path(
+            "/xyz/openbmc_project/snmp/UserManager");
 
-            if (!ec)
-            {
-                for (const auto& objectPath : resp)
+        dbus::utility::getManagedObjects(
+            "xyz.openbmc_project.Snmp.Conf", path,
+            [asyncResp, username, userPath,
+             userSNMPPath](const boost::system::error_code& ec,
+                           const dbus::utility::ManagedObjectType& resp) {
+                bool hasSNMPuserPath = false;
+
+                if (!ec)
                 {
-                    if (objectPath.first ==
-                        "/xyz/openbmc_project/snmp/UserManager/" + username)
+                    for (const auto& objectPath : resp)
                     {
-                        hasSNMPuserPath = true;
-                        break;
+                        if (objectPath.first ==
+                            "/xyz/openbmc_project/snmp/UserManager/" + username)
+                        {
+                            hasSNMPuserPath = true;
+                            break;
+                        }
                     }
                 }
-            }
 
-            auto deleteUserManagerAccount = [asyncResp, username, userPath]() {
-                dbus::utility::async_method_call(
-                    asyncResp,
-                    [asyncResp, username](const boost::system::error_code& ec) {
-                        if (ec)
-                        {
-                            messages::resourceNotFound(
-                                asyncResp->res, "ManagerAccount", username);
-                            return;
-                        }
+                auto deleteUserManagerAccount = [asyncResp, username,
+                                                 userPath]() {
+                    dbus::utility::async_method_call(
+                        asyncResp,
+                        [asyncResp,
+                         username](const boost::system::error_code& ec) {
+                            if (ec)
+                            {
+                                messages::resourceNotFound(
+                                    asyncResp->res, "ManagerAccount", username);
+                                return;
+                            }
 
-                        messages::accountRemoved(asyncResp->res);
-                        std::string eventLogMessageId =
-                            "ResourceRemoved:/redfish/v1/AccountService/Accounts/" +
-                            username;
-                        EventServiceManager::getInstance()
-                            .resourceCreationDeletion(eventLogMessageId);
-                    },
-                    "xyz.openbmc_project.User.Manager", userPath,
-                    "xyz.openbmc_project.Object.Delete", "Delete");
-            };
+                            messages::accountRemoved(asyncResp->res);
+                            std::string eventLogMessageId =
+                                "ResourceRemoved:/redfish/v1/AccountService/Accounts/" +
+                                username;
+                            EventServiceManager::getInstance()
+                                .resourceCreationDeletion(eventLogMessageId);
+                        },
+                        "xyz.openbmc_project.User.Manager", userPath,
+                        "xyz.openbmc_project.Object.Delete", "Delete");
+                };
 
-            if (hasSNMPuserPath)
+                if (hasSNMPuserPath)
+                {
+                    dbus::utility::async_method_call(
+                        asyncResp,
+                        [asyncResp, username, deleteUserManagerAccount](
+                            const boost::system::error_code& ec) {
+                            if (ec)
+                            {
+                                messages::resourceNotFound(
+                                    asyncResp->res, "ManagerAccount", username);
+                                return;
+                            }
+
+                            deleteUserManagerAccount();
+                        },
+                        "xyz.openbmc_project.Snmp.Conf", userSNMPPath,
+                        "xyz.openbmc_project.Object.Delete", "Delete");
+                }
+                else
+                {
+                    // No SNMP user, proceed directly
+                    deleteUserManagerAccount();
+                }
+            });
+    };
+
+    // A HostInterfaces account can only be deleted by the same user.
+    dbus::utility::getProperty<std::vector<std::string>>(
+        "xyz.openbmc_project.User.Manager", userPath,
+        "xyz.openbmc_project.User.Attributes", "UserGroups",
+        [asyncResp, username, sessionUser,
+         proceedDelete](const boost::system::error_code& ec,
+                        const std::vector<std::string>& userGroups) {
+            if (ec)
             {
-                dbus::utility::async_method_call(
-                    asyncResp,
-                    [asyncResp, username, deleteUserManagerAccount](
-                        const boost::system::error_code& ec) {
-                        if (ec)
-                        {
-                            messages::resourceNotFound(
-                                asyncResp->res, "ManagerAccount", username);
-                            return;
-                        }
-
-                        deleteUserManagerAccount();
-                    },
-                    "xyz.openbmc_project.Snmp.Conf", userSNMPPath,
-                    "xyz.openbmc_project.Object.Delete", "Delete");
+                BMCWEB_LOG_DEBUG("D-Bus response error {}", ec);
+                messages::resourceNotFound(asyncResp->res, "ManagerAccount",
+                                           username);
+                return;
             }
-            else
+            if (std::ranges::find(userGroups, "redfish-hostiface") !=
+                    userGroups.end() &&
+                sessionUser != username)
             {
-                // No SNMP user, proceed directly
-                deleteUserManagerAccount();
+                BMCWEB_LOG_ERROR(
+                    "User {} not allowed to delete HostInterfaces account {}",
+                    sessionUser, username);
+                messages::resourceCannotBeDeleted(asyncResp->res);
+                return;
             }
+            proceedDelete();
         });
 }
 
