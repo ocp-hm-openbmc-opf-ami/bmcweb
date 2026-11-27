@@ -69,37 +69,46 @@ std::vector<std::pair<std::string,
                                                 }},
                                                 {"NodeManager", {
                                                     {"GET", {"Login"}},
+                                                    {"HEAD", {"Login"}},
                                                     {"POST", {"ConfigureManager"}},
                                                 }},
                                                 {"NmTriggerCollection", {
                                                     {"GET", {"Login"}},
+                                                    {"HEAD", {"Login"}},
                                                 }},
                                                 {"NmTrigger", {
                                                     {"GET", {"Login"}},
+                                                    {"HEAD", {"Login"}},
                                                 }},
                                                 {"NmDomainCollection", {
                                                     {"GET", {"Login"}},
+                                                    {"HEAD", {"Login"}},
                                                 }},
                                                 {"NmDomain", {
                                                     {"GET", {"Login"}},
+                                                    {"HEAD", {"Login"}},
                                                     {"PATCH", {"ConfigureManager"}},
                                                     {"POST", {"ConfigureManager"}},
                                                 }},
                                                 {"NmPolicyCollection", {
                                                     {"GET", {"Login"}},
+                                                    {"HEAD", {"Login"}},
                                                     {"POST", {"ConfigureManager"}},
                                                 }},
                                                 {"NmPolicy", {
                                                     {"GET", {"Login"}},
+                                                    {"HEAD", {"Login"}},
                                                     {"PATCH", {"ConfigureManager"}},
                                                     {"DELETE", {"ConfigureManager"}},
                                                     {"POST", {"ConfigureManager"}},
                                                 }},
                                                 {"NmThrottlingStatus", {
                                                     {"GET", {"Login"}},
+                                                    {"HEAD", {"Login"}},
                                                 }},
                                                 {"ThresholdSensorCollection", {
                                                     {"GET", {"Login"}},
+                                                    {"HEAD", {"Login"}},
                                                 }},
                                                 {"SensorHistory", {
                                                     {"GET", {"Login"}},
@@ -107,9 +116,11 @@ std::vector<std::pair<std::string,
                                                 }},
                                                 {"CupsSensorCollection", {
                                                     {"GET", {"Login"}},
+                                                    {"HEAD", {"Login"}},
                                                 }},
                                                 {"CupsService", {
                                                     {"GET", {"Login"}},
+                                                    {"HEAD", {"Login"}},
                                                     {"PATCH", {"ConfigureComponents"}},
                                                 }},
                                                 {"PefService", {

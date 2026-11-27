@@ -242,7 +242,7 @@ inline void postFru(
                 }
                 else
                 {
-                    asyncResp->res.addHeader("Allow", "GET");
+                    asyncResp->res.addHeader("Allow", "GET, HEAD");
                     messages::operationNotAllowed(asyncResp->res);
                     return;
                 }
@@ -260,7 +260,7 @@ inline void handleFruCollectionOperationNotAllowed(
         return;
     }
     asyncResp->res.clearHeader(boost::beast::http::field::allow);
-    asyncResp->res.addHeader("Allow", "GET");
+    asyncResp->res.addHeader("Allow", "GET, HEAD");
     messages::operationNotAllowed(asyncResp->res);
 }
 
@@ -270,7 +270,7 @@ inline void handleFruCollectionGet(
     const std::string& chassisId)
 {
     asyncResp->res.clearHeader(boost::beast::http::field::allow);
-    asyncResp->res.addHeader("Allow", "GET");
+    asyncResp->res.addHeader("Allow", "GET, HEAD");
 
     if (!redfish::setUpRedfishRoute(app, req, asyncResp))
     {
@@ -299,7 +299,7 @@ inline void handleFruGet(App& app, const crow::Request& req,
     {
         return;
     }
-    asyncResp->res.addHeader("Allow", "GET");
+    asyncResp->res.addHeader("Allow", "GET, HEAD");
 
     dbus::utility::getSubTreePaths(
         "/xyz/openbmc_project/inventory", 0, chassisInterfaces,

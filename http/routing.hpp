@@ -550,6 +550,11 @@ class Router
             }
             HttpVerb thisVerb = static_cast<HttpVerb>(perMethodIndex);
             findRoute.allowHeader += httpVerbToString(thisVerb);
+
+            if (thisVerb == HttpVerb::Get)
+            {
+                findRoute.allowHeader += ", HEAD";
+            }
         }
 
         std::optional<HttpVerb> verb = httpVerbFromBoost(req.method());

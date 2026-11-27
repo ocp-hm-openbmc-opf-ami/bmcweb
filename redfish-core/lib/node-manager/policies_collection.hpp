@@ -134,19 +134,20 @@ inline void getAttributes(const std::shared_ptr<bmcweb::AsyncResp>& response,
             if (isPolicyReadOnly(properties))
             {
                 response->res.clearHeader(boost::beast::http::field::allow);
-                response->res.addHeader("Allow", "GET");
+                response->res.addHeader("Allow", "GET, HEAD");
             }
             else
             {
                 if (isNumber(*policyName))
                 {
                     response->res.clearHeader(boost::beast::http::field::allow);
-                    response->res.addHeader("Allow", "GET,PATCH,DELETE");
+                    response->res.addHeader("Allow",
+                                            "GET, HEAD, PATCH, DELETE");
                 }
                 else
                 {
                     response->res.clearHeader(boost::beast::http::field::allow);
-                    response->res.addHeader("Allow", "GET,PATCH");
+                    response->res.addHeader("Allow", "GET, HEAD, PATCH");
                 }
             }
             response->res.jsonValue["@odata.id"] =
@@ -635,7 +636,8 @@ inline void requestRoutesNodeManagerPolicies(App& app)
                                                        "Policies", policyName);
                             return;
                         }
-                        asyncResp->res.addHeader("Allow", "GET, PATCH, DELETE");
+                        asyncResp->res.addHeader("Allow",
+                                                 "GET, HEAD, PATCH, DELETE");
                         messages::operationNotAllowed(asyncResp->res);
                         return;
                     },
@@ -687,7 +689,8 @@ inline void requestRoutesNodeManagerPolicies(App& app)
                                 asyncResp->res.clearHeader(
                                     boost::beast::http::field::allow);
                                 asyncResp->res.addHeader(
-                                    boost::beast::http::field::allow, "GET");
+                                    boost::beast::http::field::allow,
+                                    "GET, HEAD");
                                 messages::resourceCannotBeDeleted(
                                     asyncResp->res);
                                 return;
@@ -733,7 +736,8 @@ inline void requestRoutesNodeManagerPolicies(App& app)
                                 asyncResp->res.clearHeader(
                                     boost::beast::http::field::allow);
                                 asyncResp->res.addHeader(
-                                    boost::beast::http::field::allow, "GET");
+                                    boost::beast::http::field::allow,
+                                    "GET, HEAD");
                                 messages::operationNotAllowed(asyncResp->res);
                                 return;
                             }

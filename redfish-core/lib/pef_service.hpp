@@ -2147,7 +2147,7 @@ inline void requestRoutesPefService(App& app)
                    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                    const std::string& entryId) {
                 asyncResp->res.clearHeader(boost::beast::http::field::allow);
-                asyncResp->res.addHeader("Allow", "GET, PATCH, DELETE");
+                asyncResp->res.addHeader("Allow", "GET, HEAD, PATCH, DELETE");
 
                 if (!redfish::setUpRedfishRoute(app, req, asyncResp))
                 {
@@ -2163,7 +2163,7 @@ inline void requestRoutesPefService(App& app)
                    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                    const std::string& entryId) {
                 asyncResp->res.clearHeader(boost::beast::http::field::allow);
-                asyncResp->res.addHeader("Allow", "GET, PATCH, DELETE");
+                asyncResp->res.addHeader("Allow", "GET, HEAD, PATCH, DELETE");
                 handleEventFilterTableEntryPatch(asyncResp, req, entryId);
             });
 
@@ -2174,7 +2174,7 @@ inline void requestRoutesPefService(App& app)
                    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                    const std::string& entryId) {
                 asyncResp->res.clearHeader(boost::beast::http::field::allow);
-                asyncResp->res.addHeader("Allow", "GET, PATCH, DELETE");
+                asyncResp->res.addHeader("Allow", "GET, HEAD, PATCH, DELETE");
 
                 if (!redfish::setUpRedfishRoute(app, req, asyncResp))
                 {
@@ -2203,7 +2203,7 @@ inline void requestRoutesPefService(App& app)
                    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                    const std::string& entryId) {
                 asyncResp->res.clearHeader(boost::beast::http::field::allow);
-                asyncResp->res.addHeader("Allow", "GET, PATCH, DELETE");
+                asyncResp->res.addHeader("Allow", "GET, HEAD, PATCH, DELETE");
 
                 if (!redfish::setUpRedfishRoute(app, req, asyncResp))
                 {
@@ -2219,7 +2219,7 @@ inline void requestRoutesPefService(App& app)
                    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                    const std::string& entryId) {
                 asyncResp->res.clearHeader(boost::beast::http::field::allow);
-                asyncResp->res.addHeader("Allow", "GET, PATCH, DELETE");
+                asyncResp->res.addHeader("Allow", "GET, HEAD, PATCH, DELETE");
 
                 if (!redfish::setUpRedfishRoute(app, req, asyncResp))
                 {
@@ -2236,7 +2236,7 @@ inline void requestRoutesPefService(App& app)
                    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                    const std::string& entryId) {
                 asyncResp->res.clearHeader(boost::beast::http::field::allow);
-                asyncResp->res.addHeader("Allow", "GET, PATCH, DELETE");
+                asyncResp->res.addHeader("Allow", "GET, HEAD, PATCH, DELETE");
 
                 if (!redfish::setUpRedfishRoute(app, req, asyncResp))
                 {
