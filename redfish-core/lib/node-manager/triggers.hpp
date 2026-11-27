@@ -95,7 +95,7 @@ static void PostTriggerData(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                                            triggerName);
                 return;
             }
-            asyncResp->res.addHeader("Allow", "GET");
+            asyncResp->res.addHeader("Allow", "GET, HEAD");
             messages::operationNotAllowed(asyncResp->res);
             return;
         },
@@ -148,7 +148,7 @@ inline void requestRoutesNodeManagerTriggers(App& app)
                 return;
             }
             asyncResp->res.clearHeader(boost::beast::http::field::allow);
-            asyncResp->res.addHeader("Allow", "GET");
+            asyncResp->res.addHeader("Allow", "GET, HEAD");
 
             auto triggerDbusPath =
                 "/xyz/openbmc_project/NodeManager/Trigger/" + triggerName;

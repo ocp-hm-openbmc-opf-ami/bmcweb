@@ -512,7 +512,7 @@ inline void requestRoutesNodeManagerDomains([[maybe_unused]] App& app)
                     return;
                 }
                 asyncResp->res.clearHeader(boost::beast::http::field::allow);
-                asyncResp->res.addHeader("Allow", "GET, PATCH");
+                asyncResp->res.addHeader("Allow", "GET, HEAD, PATCH");
                 getDomainObjectPath(
                     req, asyncResp, domainName,
                     [asyncResp,
@@ -566,7 +566,8 @@ inline void requestRoutesNodeManagerDomains([[maybe_unused]] App& app)
                         }
                         else
                         {
-                            asyncResp->res.addHeader("Allow", "GET, PATCH");
+                            asyncResp->res.addHeader("Allow",
+                                                     "GET, HEAD, PATCH");
                             messages::operationNotAllowed(asyncResp->res);
                             return;
                         }
@@ -585,7 +586,7 @@ inline void requestRoutesNodeManagerDomains([[maybe_unused]] App& app)
                const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                const std::string& domainName) {
                 asyncResp->res.clearHeader(boost::beast::http::field::allow);
-                asyncResp->res.addHeader("Allow", "GET, PATCH");
+                asyncResp->res.addHeader("Allow", "GET, HEAD, PATCH");
                 auto reqCopy = std::make_shared<crow::Request>(req.copy());
 
                 getDomainObjectPath(
