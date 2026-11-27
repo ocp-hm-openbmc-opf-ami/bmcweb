@@ -96,6 +96,8 @@ inline void asyncPopulatePid(
             zones["@odata.id"] = boost::urls::format(
                 "/redfish/v1/Managers/{}#/Oem/OpenBmc/Fan/FanZones",
                 BMCWEB_REDFISH_MANAGER_URI_NAME);
+            zones["@odata.type"] =
+                json_util::odataType("OpenBMCManager", "FanZones");
             configRoot["@odata.id"] =
                 boost::urls::format("/redfish/v1/Managers/{}#/Oem/OpenBmc/Fan",
                                     BMCWEB_REDFISH_MANAGER_URI_NAME);
@@ -235,6 +237,8 @@ inline void asyncPopulatePid(
                             ("/Oem/OpenBmc/Fan/FanZones"_json_pointer / name)
                                 .to_string());
                         zone["@odata.id"] = std::move(url);
+                        zone["@odata.type"] =
+                            json_util::odataType("OpenBMCManager", "FanZone");
                         config = &zone;
                     }
 
