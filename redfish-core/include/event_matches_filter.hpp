@@ -1,13 +1,13 @@
 #pragma once
 
-#include "generated/enums/log_entry.hpp"
+#include "event_service_store.hpp"
 #include "logging.hpp"
-#include "persistent_data.hpp"
 #include "str_utility.hpp"
 
 #include <nlohmann/json.hpp>
 
-#include <ranges>
+#include <algorithm>
+#include <format>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -132,6 +132,45 @@ inline bool eventMatchesFilter(const persistent_data::UserSubscription& userSub,
         {
             return false;
         }
+    }
+    return true;
+}
+
+inline bool filterEventRecordsByType(nlohmann::json& eventMessage,
+                                     std::string_view eventType)
+{
+    auto eventsIt = eventMessage.find("Events");
+    if (eventsIt == eventMessage.end() || !eventsIt->is_array())
+    {
+        return false;
+    }
+
+    nlohmann::json::array_t* events =
+        eventsIt->get_ptr<nlohmann::json::array_t*>();
+    if (events == nullptr)
+    {
+        return false;
+    }
+
+    std::erase_if(*events, [eventType](const nlohmann::json& eventRecord) {
+        auto eventTypeIt = eventRecord.find("EventType");
+        if (eventTypeIt == eventRecord.end())
+        {
+            return true;
+        }
+        const std::string* value = eventTypeIt->get_ptr<const std::string*>();
+        return value == nullptr || std::string_view(*value) != eventType;
+    });
+
+    if (events->empty())
+    {
+        return false;
+    }
+
+    auto countIt = eventMessage.find("Events@odata.count");
+    if (countIt != eventMessage.end())
+    {
+        *countIt = events->size();
     }
     return true;
 }

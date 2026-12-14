@@ -4,7 +4,6 @@
 #pragma once
 
 #include "error_messages.hpp"
-#include "http_connection.hpp"
 #include "http_request.hpp"
 #include "http_response.hpp"
 #include "human_sort.hpp"
@@ -314,12 +313,12 @@ bool unpackValue(nlohmann::json& jsonValue, std::string_view key,
             jsonValue.get_ptr<nlohmann::json::array_t*>();
         if (arr == nullptr)
         {
-            messages::propertyValueTypeError(res, res.jsonValue, key);
+            messages::propertyValueTypeError(res, jsonValue, key);
             return false;
         }
         if (jsonValue.size() != value.size())
         {
-            messages::propertyValueTypeError(res, res.jsonValue, key);
+            messages::propertyValueTypeError(res, jsonValue, key);
             return false;
         }
         size_t index = 0;
@@ -442,6 +441,13 @@ bool unpackValue(nlohmann::json& jsonValue, std::string_view key, Type& value)
 
     return ret;
 }
+
+//  boost::hash_combine
+inline std::size_t combine(std::size_t seed, std::size_t h) noexcept
+{
+    seed ^= h + 0x9e3779b9 + (seed << 6U) + (seed >> 2U);
+    return seed;
+}
 } // namespace details
 
 // clang-format off
@@ -531,9 +537,6 @@ struct PerUnpack
     bool complete = false;
 };
 
-inline bool readJsonHelper(nlohmann::json& jsonRequest, crow::Response& res,
-                           std::span<PerUnpack> toUnpack);
-
 inline bool readJsonHelperObject(nlohmann::json::object_t& obj,
                                  crow::Response& res,
                                  std::span<PerUnpack> toUnpack)
@@ -564,9 +567,9 @@ inline bool readJsonHelperObject(nlohmann::json::object_t& obj,
             {
                 // Include the slash in the key so we can compare later
                 key = unpackSpec.key.substr(0, keysplitIndex + 1);
-                nlohmann::json j;
-                result = details::unpackValue<nlohmann::json>(item.second, key,
-                                                              res, j) &&
+                nlohmann::json::object_t j;
+                result = details::unpackValue<nlohmann::json::object_t>(
+                             item.second, key, res, j) &&
                          result;
                 // In nested key after the first iteration the result will give
                 // false
@@ -587,7 +590,7 @@ inline bool readJsonHelperObject(nlohmann::json::object_t& obj,
                     p.complete = true;
                 }
 
-                result = readJsonHelper(j, res, nextLevel) && result;
+                result = readJsonHelperObject(j, res, nextLevel) && result;
                 break;
             }
 
@@ -608,7 +611,7 @@ inline bool readJsonHelperObject(nlohmann::json::object_t& obj,
 
         if (unpackIndex == toUnpack.size())
         {
-            messages::propertyUnknown(res, item.first);
+            messages::propertyNotApplicable(res, item.first);
             result = false;
         }
     }
@@ -633,20 +636,6 @@ inline bool readJsonHelperObject(nlohmann::json::object_t& obj,
         }
     }
     return result;
-}
-
-inline bool readJsonHelper(nlohmann::json& jsonRequest, crow::Response& res,
-                           std::span<PerUnpack> toUnpack)
-{
-    nlohmann::json::object_t* obj =
-        jsonRequest.get_ptr<nlohmann::json::object_t*>();
-    if (obj == nullptr)
-    {
-        BMCWEB_LOG_DEBUG("Json value is not an object");
-        messages::unrecognizedRequestBody(res);
-        return false;
-    }
-    return readJsonHelperObject(*obj, res, toUnpack);
 }
 
 inline void packVariant(std::span<PerUnpack> /*toPack*/) {}
@@ -779,6 +768,21 @@ bool readJsonPatch(const crow::Request& req, crow::Response& res,
 
     return readJsonObject(*jsonRequest, res, key,
                           std::forward<UnpackTypes&&>(in)...);
+}
+
+inline std::optional<nlohmann::json::json_pointer>
+    createJsonPointerFromFragment(std::string_view input)
+{
+    auto hashPos = input.find('#');
+    if (hashPos == std::string_view::npos || hashPos + 1 >= input.size())
+    {
+        BMCWEB_LOG_ERROR(
+            "createJsonPointerFromFragment() No fragment found after #");
+        return std::nullopt;
+    }
+
+    std::string_view fragment = input.substr(hashPos + 1);
+    return nlohmann::json::json_pointer(std::string(fragment));
 }
 
 template <typename... UnpackTypes>
@@ -1005,6 +1009,33 @@ inline std::string odataType(std::string_view schema, std::string_view entity,
                            entity2);
     }
     return std::format("#{}.{}.{}", schema, entity, entity2);
+}
+// Hashes a json value, recursively omitting every member with key
+// `keyToIgnore`
+inline size_t hashJsonWithoutKey(const nlohmann::json& jsonValue,
+                                 std::string_view keyToIgnore)
+{
+    const nlohmann::json::object_t* obj =
+        jsonValue.get_ptr<const nlohmann::json::object_t*>();
+    if (obj == nullptr)
+    {
+        // Object has no keys to remove so just return hash
+        return std::hash<nlohmann::json>{}(jsonValue);
+    }
+
+    const size_t type = static_cast<std::size_t>(jsonValue.type());
+    size_t seed = details::combine(type, jsonValue.size());
+    for (const auto& element : *obj)
+    {
+        const size_t h = std::hash<std::string>{}(element.first);
+        seed = details::combine(seed, h);
+        if (element.first != keyToIgnore)
+        {
+            seed = details::combine(
+                seed, std::hash<nlohmann::json>{}(element.second));
+        }
+    }
+    return seed;
 }
 
 } // namespace json_util

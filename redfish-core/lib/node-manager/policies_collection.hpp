@@ -134,19 +134,20 @@ inline void getAttributes(const std::shared_ptr<bmcweb::AsyncResp>& response,
             if (isPolicyReadOnly(properties))
             {
                 response->res.clearHeader(boost::beast::http::field::allow);
-                response->res.addHeader("Allow", "GET");
+                response->res.addHeader("Allow", "GET, HEAD");
             }
             else
             {
                 if (isNumber(*policyName))
                 {
                     response->res.clearHeader(boost::beast::http::field::allow);
-                    response->res.addHeader("Allow", "GET,PATCH,DELETE");
+                    response->res.addHeader("Allow",
+                                            "GET, HEAD, PATCH, DELETE");
                 }
                 else
                 {
                     response->res.clearHeader(boost::beast::http::field::allow);
-                    response->res.addHeader("Allow", "GET,PATCH");
+                    response->res.addHeader("Allow", "GET, HEAD, PATCH");
                 }
             }
             response->res.jsonValue["@odata.id"] =
@@ -457,13 +458,13 @@ inline void updatePolicyParamsWithJsonValues(
     }
 }
 
-void getPolicyObjectPath(const crow::Request& req,
+void getPolicyObjectPath(const crow::Request& /*req*/,
                          const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                          const std::string& policyName,
                          std::function<void(const std::string&)> handler)
 {
     crow::connections::systemBus->async_method_call(
-        [req, asyncResp, policyName,
+        [asyncResp, policyName,
          handler](const boost::system::error_code ec,
                   const std::vector<std::string>& objects) {
             if (ec)
@@ -635,7 +636,8 @@ inline void requestRoutesNodeManagerPolicies(App& app)
                                                        "Policies", policyName);
                             return;
                         }
-                        asyncResp->res.addHeader("Allow", "GET, PATCH, DELETE");
+                        asyncResp->res.addHeader("Allow",
+                                                 "GET, HEAD, PATCH, DELETE");
                         messages::operationNotAllowed(asyncResp->res);
                         return;
                     },
@@ -660,12 +662,11 @@ inline void requestRoutesNodeManagerPolicies(App& app)
             }
             getPolicyObjectPath(
                 req, asyncResp, policyName,
-                [req, asyncResp,
-                 policyName](const std::string& policyObjectPath) {
+                [asyncResp, policyName](const std::string& policyObjectPath) {
                     dbus::utility::getAllProperties(
                         kNodeManagerService, policyObjectPath,
                         kPolicyAttributesInterface,
-                        [req, asyncResp, policyObjectPath, policyName](
+                        [asyncResp, policyObjectPath, policyName](
                             boost::system::error_code ec,
                             const std::vector<std::pair<
                                 std::string, dbus::utility::DbusVariantType>>&
@@ -687,7 +688,8 @@ inline void requestRoutesNodeManagerPolicies(App& app)
                                 asyncResp->res.clearHeader(
                                     boost::beast::http::field::allow);
                                 asyncResp->res.addHeader(
-                                    boost::beast::http::field::allow, "GET");
+                                    boost::beast::http::field::allow,
+                                    "GET, HEAD");
                                 messages::resourceCannotBeDeleted(
                                     asyncResp->res);
                                 return;
@@ -705,14 +707,15 @@ inline void requestRoutesNodeManagerPolicies(App& app)
                 patch)([](const crow::Request& req,
                           const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                           const std::string& policyName) {
+            auto reqCopy = std::make_shared<crow::Request>(req.copy());
             getPolicyObjectPath(
                 req, asyncResp, policyName,
-                [req, asyncResp,
+                [reqCopy, asyncResp,
                  policyName](const std::string& policyObjectPath) {
                     dbus::utility::getAllProperties(
                         kNodeManagerService, policyObjectPath,
                         kPolicyAttributesInterface,
-                        [req, asyncResp, policyObjectPath, policyName](
+                        [reqCopy, asyncResp, policyObjectPath, policyName](
                             boost::system::error_code ec,
                             const std::vector<std::pair<
                                 std::string, dbus::utility::DbusVariantType>>&
@@ -733,7 +736,8 @@ inline void requestRoutesNodeManagerPolicies(App& app)
                                 asyncResp->res.clearHeader(
                                     boost::beast::http::field::allow);
                                 asyncResp->res.addHeader(
-                                    boost::beast::http::field::allow, "GET");
+                                    boost::beast::http::field::allow,
+                                    "GET, HEAD");
                                 messages::operationNotAllowed(asyncResp->res);
                                 return;
                             }
@@ -749,8 +753,8 @@ inline void requestRoutesNodeManagerPolicies(App& app)
                                 return;
                             }
 
-                            updatePolicyParamsWithJsonValues(req, asyncResp,
-                                                             policyParams);
+                            updatePolicyParamsWithJsonValues(
+                                *reqCopy, asyncResp, policyParams);
 
                             if (asyncResp->res.result() !=
                                 boost::beast::http::status::ok)
@@ -762,7 +766,8 @@ inline void requestRoutesNodeManagerPolicies(App& app)
                             }
 
                             crow::connections::systemBus->async_method_call(
-                                [asyncResp, req, policyObjectPath, policyName](
+                                [reqCopy, asyncResp, policyObjectPath,
+                                 policyName](
                                     const boost::system::error_code ec2) {
                                     if (ec2)
                                     {
@@ -770,7 +775,7 @@ inline void requestRoutesNodeManagerPolicies(App& app)
                                             "Update method has failed for policy: {}",
                                             policyObjectPath);
                                         nmDbus::dbusErrorToBmcwebMessage(
-                                            asyncResp, req, ec2,
+                                            asyncResp, *reqCopy, ec2,
                                             policyObjectPath);
                                         return;
                                     }
@@ -793,14 +798,15 @@ inline void requestRoutesNodeManagerPolicies(App& app)
                 post)([](const crow::Request& req,
                          const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                          const std::string& policyName) {
+            auto reqCopy = std::make_shared<crow::Request>(req.copy());
             getPolicyObjectPath(
                 req, asyncResp, policyName,
-                [req, asyncResp,
+                [reqCopy, asyncResp,
                  policyName](const std::string& policyObjectPath) {
                     dbus::utility::getAllProperties(
                         kNodeManagerService, policyObjectPath,
                         kPolicyAttributesInterface,
-                        [req, asyncResp, policyObjectPath, policyName](
+                        [reqCopy, asyncResp, policyObjectPath, policyName](
                             boost::system::error_code ec,
                             const std::vector<std::pair<
                                 std::string, dbus::utility::DbusVariantType>>&
@@ -822,9 +828,9 @@ inline void requestRoutesNodeManagerPolicies(App& app)
                                 messages::operationNotAllowed(asyncResp->res);
                                 return;
                             }
-                            changeDbusObjectState(req, asyncResp, policyName,
-                                                  "NmPolicy.ChangeState",
-                                                  policyObjectPath);
+                            changeDbusObjectState(
+                                *reqCopy, asyncResp, policyName,
+                                "NmPolicy.ChangeState", policyObjectPath);
                         });
                 });
         });
@@ -839,7 +845,7 @@ inline void requestRoutesNodeManagerPolicies(App& app)
                const std::string& policyName) {
                 getPolicyObjectPath(
                     req, asyncResp, policyName,
-                    [req, asyncResp,
+                    [asyncResp,
                      policyName](const std::string& policyObjectPath) {
                         BMCWEB_LOG_DEBUG(
                             "Proceeding Policy.ResetStatistics on policy: {}",
@@ -916,7 +922,7 @@ inline void requestRoutesNodeManagerPolicies(App& app)
             }
 
             crow::connections::systemBus->async_method_call(
-                [req, asyncResp, id, state](
+                [req = req.copy(), asyncResp, id, state](
                     const boost::system::error_code& ec,
                     const sdbusplus::message::object_path& policyObjectPath) {
                     if (ec)

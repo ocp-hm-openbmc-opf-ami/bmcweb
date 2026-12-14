@@ -41,8 +41,8 @@ TEST(DbusUtils, AfterActionPropertySetSuccess)
 
     boost::system::error_code ec;
     sdbusplus::message_t msg;
-    afterSetPropertyAction(asyncResp, "MyRedfishProperty",
-                           nlohmann::json("MyRedfishValue"), ec, msg);
+    afterSetPropertyAction(asyncResp, "MyRedfishProperty", "MyRedfishValue", ec,
+                           msg);
 
     EXPECT_EQ(asyncResp->res.result(), boost::beast::http::status::no_content);
     EXPECT_TRUE(asyncResp->res.jsonValue.empty());
@@ -72,12 +72,12 @@ TEST(DbusUtils, AfterPropertySetInternalError)
                         "@odata.type": "#Message.v1_3_0.Message",
                         "Message": "The request failed due to an internal service error.  The service is still operational.",
                         "MessageArgs": [],
-                        "MessageId": "Base.1.19.InternalError",
+                        "MessageId": "Base.1.24.InternalError",
                         "MessageSeverity": "Critical",
                         "Resolution": "Resubmit the request.  If the problem persists, consider resetting the service."
                         }
                     ],
-                    "code": "Base.1.19.InternalError",
+                    "code": "Base.1.24.InternalError",
                     "message": "The request failed due to an internal service error.  The service is still operational."
                     }
                 })"_json);

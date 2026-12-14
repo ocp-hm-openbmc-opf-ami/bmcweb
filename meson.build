@@ -57,6 +57,7 @@ if (get_option('optimization') == '0')
 endif
 
 # Include Directories
+<<<<<<< HEAD
 
 incdir = include_directories(
     'include',
@@ -73,9 +74,19 @@ if (get_option('tests').allowed())
     summary('unittest', 'NA', section: 'Features')
     add_project_arguments('-Wno-unused-variable', language: 'cpp')
 endif
+=======
+incdir = [
+    include_directories(
+        'include',
+        'redfish-core/include',
+        'redfish-core/lib',
+        'http',
+    ),
+]
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
 
 # Add compiler arguments
-
+boost_flags = ['-Wno-pedantic']
 if (cxx.get_id() == 'clang')
     if (cxx.version().version_compare('<17.0'))
         error('This project requires clang-17 or higher')
@@ -83,25 +94,40 @@ if (cxx.get_id() == 'clang')
     add_project_arguments(
         '-Weverything',
         '-Wformat=2',
-        '-Wno-c++98-compat-pedantic',
-        '-Wno-c++98-compat',
+        # https://github.com/llvm/llvm-project/issues/101614
+        '-fno-builtin-std-forward_like',
         '-Wno-c++20-extensions',
-        '-Wno-documentation-unknown-command',
+        '-Wno-c++26-extensions',
+        '-Wno-c++98-compat',
+        '-Wno-c++98-compat-pedantic',
+        '-Wno-covered-switch-default',
+        '-Wno-disabled-macro-expansion',
         '-Wno-documentation',
+        '-Wno-documentation-unknown-command',
         '-Wno-exit-time-destructors',
         '-Wno-global-constructors',
         '-Wno-newline-eof',
         '-Wno-padded',
-        '-Wno-used-but-marked-unused',
-        '-Wno-weak-vtables',
+        '-Wno-shadow',
         '-Wno-switch-enum',
-        '-Wno-unused-macros',
-        '-Wno-covered-switch-default',
-        '-Wno-disabled-macro-expansion',
         '-Wno-unneeded-internal-declaration',
         '-Wno-unsafe-buffer-usage-in-container',
+        '-Wno-unsafe-buffer-usage-in-libc-call',
+        '-Wno-unused-macros',
+        '-Wno-used-but-marked-unused',
+        '-Wno-weak-vtables',
         language: 'cpp',
     )
+    if (cxx.version().version_compare('>=21.0'))
+        # TODO(Ed) These warnings look valid and need cleaned up.
+        add_project_arguments(
+            '-Wno-unique-object-duplication',
+            '-Wno-nrvo',
+            language: 'cpp',
+        )
+    endif
+
+    boost_flags += ['-Wno-strict-prototypes', '-Wno-unused-but-set-variable']
 endif
 add_project_arguments('-Wno-error=deprecated-declarations', language: 'cpp')
 
@@ -135,13 +161,11 @@ if (get_option('buildtype') != 'plain')
         # dynamic symbol table entries
 
         add_project_arguments(
-            cxx.get_supported_arguments(
-                [
-                    '-fno-fat-lto-objects',
-                    '-fvisibility=hidden',
-                    '-fvisibility-inlines-hidden',
-                ],
-            ),
+            [
+                '-fno-fat-lto-objects',
+                '-fvisibility=hidden',
+                '-fvisibility-inlines-hidden',
+            ],
             language: 'cpp',
         )
 
@@ -162,48 +186,49 @@ security_flags = [
 ]
 
 ## Add security flags for builds of type 'release','debugoptimized' and 'minsize'
-
-if not (get_option('buildtype') == 'plain'
-or get_option('buildtype').startswith('debug')
-)
-    add_project_arguments(
-        cxx.get_supported_arguments([security_flags]),
-        language: 'cpp',
-    )
+plain = get_option('buildtype') == 'plain'
+debug = get_option('buildtype').startswith('debug')
+if not (plain or debug)
+    add_project_arguments(security_flags, language: 'cpp')
 endif
 
 # Boost dependency configuration
 
 add_project_arguments(
-    cxx.get_supported_arguments(
-        [
-            '-DBOOST_ALL_NO_LIB',
-            '-DBOOST_ALLOW_DEPRECATED_HEADERS',
-            '-DBOOST_ASIO_DISABLE_THREADS',
-            '-DBOOST_ASIO_NO_DEPRECATED',
-            '-DBOOST_ASIO_SEPARATE_COMPILATION',
-            '-DBOOST_BEAST_SEPARATE_COMPILATION',
-            '-DBOOST_DLL_USE_STD_FS',
-            '-DBOOST_URL_DYN_LINK',
-            '-DBOOST_EXCEPTION_DISABLE',
-            '-DBOOST_NO_EXCEPTIONS',
-            '-DBOOST_URL_NO_SOURCE_LOCATION',
-            '-DBOOST_SPIRIT_X3_NO_RTTI',
-            '-DJSON_NOEXCEPTION',
-            '-DOPENSSL_NO_FILENAMES',
-            '-DSDBUSPLUS_DISABLE_BOOST_COROUTINES',
-        ],
-    ),
+    [
+        '-DBOOST_ALL_NO_LIB',
+        '-DBOOST_ALLOW_DEPRECATED_HEADERS',
+        '-DBOOST_ASIO_DISABLE_THREADS',
+        '-DBOOST_ASIO_NO_DEPRECATED',
+        '-DBOOST_ASIO_SEPARATE_COMPILATION',
+        '-DBOOST_BEAST_SEPARATE_COMPILATION',
+        '-DBOOST_DLL_USE_STD_FS',
+        '-DBOOST_URL_DYN_LINK',
+        '-DBOOST_EXCEPTION_DISABLE',
+        '-DBOOST_NO_EXCEPTIONS',
+        '-DBOOST_URL_NO_SOURCE_LOCATION',
+        '-DBOOST_SPIRIT_X3_NO_RTTI',
+        '-DJSON_NOEXCEPTION',
+        '-DJSON_NO_IO',
+        '-DJSON_USE_IMPLICIT_CONVERSIONS=0',
+        '-DOPENSSL_NO_FILENAMES',
+        '-DSDBUSPLUS_DISABLE_BOOST_COROUTINES',
+    ],
     language: 'cpp',
 )
 
 # Find the dependency modules, if not found use meson wrap to get them
 # automatically during the configure step
-bmcweb_dependencies = []
-bmcweb_cli_dependencies = []
+bmcweb_dependencies = [
+    cxx.find_library('pam'),
+    cxx.find_library('atomic'),
+]
 
+<<<<<<< HEAD
 pam = cxx.find_library('pam', required: true)
 atomic = cxx.find_library('atomic', required: true)
+=======
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
 if (get_option('tests').enabled())
     add_project_arguments('-Wno-error=unused-parameter', language: 'cpp')
     add_project_arguments('-Wno-error=sign-conversion', language: 'cpp')
@@ -218,6 +243,7 @@ if (get_option('tests').enabled())
     meson.override_dependency('sdbusplus', sdbusplus)
     phosphor_dbus_interfaces_dep = subproject(
         'phosphor-dbus-interfaces',
+<<<<<<< HEAD
         required: true,
         default_options: [
             'warning_level=0',
@@ -249,26 +275,65 @@ openssl = dependency('openssl', required: false, version: '>=3.0.0')
 if not openssl.found() or get_option('b_sanitize') != 'none'
     openssl_proj = subproject(
         'openssl',
+=======
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
         required: true,
-        default_options: ['warning_level=0', 'werror=false'],
+        default_options: [
+            'warning_level=0',
+            'werror=false',
+            'cpp_rtti=true',
+        ],
+    ).get_variable('phosphor_dbus_interfaces_dep')
+    phosphor_logging_dep = subproject(
+        'phosphor-logging',
+    ).get_variable('phosphor_logging_dep')
+    snmp_proj = subproject(
+        'phosphor-snmp',
+        required: true,
+        default_options: [
+            'warning_level=0',
+            'werror=false',
+            'tests=disabled',
+            'cpp_rtti=true',
+        ],
     )
-    openssl = openssl_proj.get_variable('openssl_dep')
-    openssl = openssl.as_system('system')
+    snmp = snmp_proj.get_variable('phosphor_snmp_dep')
+    snmp = snmp.as_system('system')
+else
+    snmp = cxx.find_library('snmp')
 endif
-bmcweb_dependencies += [openssl]
+bmcweb_dependencies += snmp
 
-nghttp2 = dependency('libnghttp2', version: '>=1.52.0', required: false)
+openssl = dependency(
+    'openssl',
+    version: '>=3.0.0',
+    include_type: 'system',
+    default_options: ['warning_level=0', 'werror=false'],
+)
+bmcweb_dependencies += openssl
+
+zstd = dependency('libzstd', required: get_option('http-zstd').allowed())
+if zstd.found()
+    add_project_arguments('-DHAVE_ZSTD', language: 'cpp')
+    bmcweb_dependencies += zstd
+endif
+
+nghttp2 = dependency('libnghttp2', version: '>=1.63.0', required: false)
 if not nghttp2.found()
     cmake = import('cmake')
     opt_var = cmake.subproject_options()
     opt_var.add_cmake_defines(
-        {'ENABLE_LIB_ONLY': true, 'ENABLE_STATIC_LIB': true},
+        {
+            'ENABLE_LIB_ONLY': true,
+            'BUILD_STATIC_LIBS': true,
+        },
     )
     nghttp2_ex = cmake.subproject('nghttp2', options: opt_var)
-    nghttp2 = nghttp2_ex.dependency('nghttp2')
+    nghttp2 = nghttp2_ex.dependency('nghttp2_static')
 endif
 bmcweb_dependencies += nghttp2
 
+<<<<<<< HEAD
 
 if not (get_option('tests').enabled())
   sdbusplus = dependency('sdbusplus', required: false, include_type: 'system')
@@ -279,16 +344,20 @@ if not (get_option('tests').enabled())
   endif
 endif 
 
-bmcweb_dependencies += sdbusplus
-bmcweb_cli_dependencies += sdbusplus
-
-cli11 = dependency('CLI11', required : false, include_type: 'system')
-if not cli11.found()
-  cli11_proj = subproject('cli11', required: true)
-  cli11 = cli11_proj.get_variable('CLI11_dep')
-  cli11 = cli11.as_system('system')
+=======
+if not get_option('tests').enabled()
+    sdbusplus = dependency('sdbusplus', required: false, include_type: 'system')
+    if not sdbusplus.found()
+        sdbusplus_proj = subproject('sdbusplus', required: true)
+        sdbusplus = sdbusplus_proj.get_variable('sdbusplus_dep')
+        sdbusplus = sdbusplus.as_system('system')
+    endif
 endif
-bmcweb_cli_dependencies += cli11
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
+bmcweb_dependencies += sdbusplus
+
+cli11 = dependency('CLI11', include_type: 'system')
+bmcweb_dependencies += cli11
 
 tinyxml = dependency(
     'tinyxml2',
@@ -296,11 +365,6 @@ tinyxml = dependency(
     version: '>=9.0.0',
     default_options: ['tests=false'],
 )
-if not tinyxml.found()
-    tinyxml_proj = subproject('tinyxml2', required: true)
-    tinyxml = tinyxml_proj.get_variable('tinyxml_dep')
-    tinyxml = tinyxml.as_system('system')
-endif
 bmcweb_dependencies += tinyxml
 
 systemd = dependency('systemd')
@@ -322,12 +386,14 @@ bmcweb_dependencies += nlohmann_json_dep
 
 boost = dependency(
     'boost',
-    modules: ['url'],
-    version: '>=1.84.0',
+    modules: ['url', 'process'],
+    version: '>=1.88.0',
+    static: true,
     required: false,
     include_type: 'system',
 )
 
+<<<<<<< HEAD
 # Boost version is 1.86 or higher to include the 'process' module
 if boost.version().version_compare('>=1.86.0')
     boost = dependency(
@@ -339,9 +405,10 @@ if boost.version().version_compare('>=1.86.0')
     )
 endif
 
+=======
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
 if boost.found() and not get_option('tests').enabled()
     bmcweb_dependencies += [boost]
-    bmcweb_cli_dependencies += [boost]
 else
     cmake = import('cmake')
     opt = cmake.subproject_options()
@@ -359,10 +426,10 @@ else
     ]
     opt.add_cmake_defines(
         {
-# 1.86.0 fails this.  Hopefully fixed in 1.86.1
-            'CMAKE_CXX_FLAGS': '-Wno-unused-parameter',
+            'CMAKE_CXX_FLAGS': '-Wno-pedantic',
             'BOOST_INCLUDE_LIBRARIES': ';'.join(boost_libs),
             'BUILD_SHARED_LIBS': 'OFF',
+            'BOOST_PROCESS_USE_STD_FS': 'ON',
         },
     )
 
@@ -370,14 +437,12 @@ else
      foreach boost_lib : boost_libs
         boost_lib_instance = boost.dependency('boost_' + boost_lib).as_system()
         bmcweb_dependencies += [boost_lib_instance]
-        bmcweb_cli_dependencies += [boost_lib_instance]
     endforeach
 endif
 
-systemd_system_unit_dir = systemd.get_variable('systemdsystemunitdir')
+systemd_system_unit_dir = systemd.get_variable('systemd_system_unit_dir')
 
-bindir = get_option('prefix') + '/' +get_option('bindir')
-libexec = get_option('prefix') + '/' + get_option('libexecdir')
+bindir = get_option('prefix') + '/' + get_option('bindir')
 
 summary(
     {
@@ -394,26 +459,34 @@ subdir('redfish-core')
 # Config subdirectory
 subdir('config')
 bmcweb_dependencies += conf_h_dep
-bmcweb_cli_dependencies += conf_h_dep
+
+test_sources = []
+subdir('features')
 
 # Source files
 fs = import('fs')
 
 srcfiles_bmcweb = files(
     'http/mutual_tls.cpp',
+    'http/routing/sserule.cpp',
+    'http/routing/websocketrule.cpp',
+    'http/zstd_compressor.cpp',
+    'http/zstd_decompressor.cpp',
     'redfish-core/src/dbus_log_watcher.cpp',
-    'redfish-core/src/error_messages.cpp',
     'redfish-core/src/error_message_utils.cpp',
+    'redfish-core/src/error_messages.cpp',
     'redfish-core/src/event_log.cpp',
     'redfish-core/src/filesystem_log_watcher.cpp',
     'redfish-core/src/filter_expr_executor.cpp',
     'redfish-core/src/filter_expr_printer.cpp',
     'redfish-core/src/heartbeat_messages.cpp',
+    'redfish-core/src/journal_read_state.cpp',
     'redfish-core/src/redfish.cpp',
     'redfish-core/src/registries.cpp',
     'redfish-core/src/resource_messages.cpp',
     'redfish-core/src/subscription.cpp',
     'redfish-core/src/task_messages.cpp',
+    'redfish-core/src/update_messages.cpp',
     'redfish-core/src/utils/dbus_utils.cpp',
     'redfish-core/src/utils/json_utils.cpp',
     'redfish-core/src/utils/time_utils.cpp',
@@ -421,9 +494,11 @@ srcfiles_bmcweb = files(
     'src/boost_asio_ssl.cpp',
     'src/boost_beast.cpp',
     'src/dbus_singleton.cpp',
+    'src/dbus_utility.cpp',
     'src/json_html_serializer.cpp',
     'src/ossl_random.cpp',
     'src/ssl_key_handler.cpp',
+    'src/webserver_cli.cpp',
     'src/webserver_run.cpp',
 )
 
@@ -437,6 +512,10 @@ if grep_prog.found()
         'ONETREE_ACD': ['ext/lib/acd/acd_errors.cpp'],
         'ONETREE_RM': ['ext/src/rm.cpp'],
         'ONETREE_PSM': ['ext/src/psm.cpp'],
+<<<<<<< HEAD
+=======
+        'ONETREE_FABRIC': ['ext/src/fabrics.cpp'],
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
         'ONETREE_NVIDIASIPACK': ['ext/cper/src/cper.cpp', 'ext/src/reset.cpp', 'ext/src/erot_dump.cpp', 'ext/src/auxreset.cpp', 'ext/src/dot.cpp', 'ext/src/spdm.cpp', 'ext/src/sbmr.cpp', 'ext/src/nvidia_header.cpp'],
         'ONETREE_GPGPU': ['ext/src/gpgpu.cpp'],
         'ONETREE_ARM_SBMR': ['ext/src/arm_redfish.cpp'],
@@ -471,28 +550,19 @@ bmcweblib = static_library(
     dependencies: bmcweb_dependencies,
 )
 
-# Generate the bmcwebd daemon
+# Generate the bmcweb daemon
 executable(
-  'bmcwebd',
-  srcfiles_bmcweb + ['src/webserver_main.cpp'],
-  include_directories : incdir,
-  dependencies: bmcweb_dependencies,
-  link_with: bmcweblib,
-  link_args: '-Wl,--gc-sections',
-  install: true,
-  install_dir:libexec,
-  export_dynamic: true,
-)
-# Generate the bmcweb CLI application
-executable(
-  'bmcweb',
-  ['src/webserver_cli.cpp','src/boost_asio.cpp'],
-  include_directories : incdir_cli,
-  dependencies: bmcweb_cli_dependencies,
-  install: true,
-  install_dir:bindir
+    'bmcweb',
+    'src/webserver_main.cpp',
+    include_directories: incdir,
+    dependencies: bmcweb_dependencies,
+    link_with: bmcweblib,
+    link_args: '-Wl,--gc-sections',
+    install: true,
+    install_dir: bindir,
 )
 
+<<<<<<< HEAD
 srcfiles_unittest = files(
     'test/http/crow_getroutes_test.cpp',
     'test/http/http2_connection_test.cpp',
@@ -643,3 +713,6 @@ if (get_option('tests').allowed())
         protocol: 'gtest',
     )
 endif
+=======
+subdir('test')
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8

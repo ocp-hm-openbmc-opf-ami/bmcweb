@@ -110,6 +110,7 @@ enum class SFPType{
     MiniSASHD,
     QSFPDD,
     OSFP,
+    CDFP,
 };
 
 enum class MediumType{
@@ -166,6 +167,7 @@ enum class ConnectedDeviceType{
     Type2,
     Type3SLD,
     Type3MLD,
+    PBRComponent,
 };
 
 enum class HostDeviceType{
@@ -173,6 +175,48 @@ enum class HostDeviceType{
     None,
     System,
     Manager,
+};
+
+enum class TransceiverManagementInterfaceType{
+    Invalid,
+    SFP,
+    CMIS,
+};
+
+enum class UALinkGeneration{
+    Invalid,
+    UALink128G,
+    UALink200G,
+};
+
+enum class PCIeReferenceClockMode{
+    Invalid,
+    CommonClock,
+    SeparateClock,
+};
+
+enum class PoEPowerMode{
+    Invalid,
+    PSE,
+    PD,
+    None,
+};
+
+enum class PoEStandard{
+    Invalid,
+    IEEE8023af,
+    IEEE8023at,
+    IEEE8023bt,
+};
+
+enum class PoEDetectionStatus{
+    Invalid,
+    Disabled,
+    Searching,
+    DeliveringPower,
+    Fault,
+    Test,
+    OtherFault,
 };
 
 NLOHMANN_JSON_SERIALIZE_ENUM(PortType, {
@@ -278,6 +322,7 @@ NLOHMANN_JSON_SERIALIZE_ENUM(SFPType, {
     {SFPType::MiniSASHD, "MiniSASHD"},
     {SFPType::QSFPDD, "QSFPDD"},
     {SFPType::OSFP, "OSFP"},
+    {SFPType::CDFP, "CDFP"},
 });
 
 NLOHMANN_JSON_SERIALIZE_ENUM(MediumType, {
@@ -334,6 +379,7 @@ NLOHMANN_JSON_SERIALIZE_ENUM(ConnectedDeviceType, {
     {ConnectedDeviceType::Type2, "Type2"},
     {ConnectedDeviceType::Type3SLD, "Type3SLD"},
     {ConnectedDeviceType::Type3MLD, "Type3MLD"},
+    {ConnectedDeviceType::PBRComponent, "PBRComponent"},
 });
 
 NLOHMANN_JSON_SERIALIZE_ENUM(HostDeviceType, {
@@ -343,5 +389,47 @@ NLOHMANN_JSON_SERIALIZE_ENUM(HostDeviceType, {
     {HostDeviceType::Manager, "Manager"},
 });
 
-}
+NLOHMANN_JSON_SERIALIZE_ENUM(TransceiverManagementInterfaceType, {
+    {TransceiverManagementInterfaceType::Invalid, "Invalid"},
+    {TransceiverManagementInterfaceType::SFP, "SFP"},
+    {TransceiverManagementInterfaceType::CMIS, "CMIS"},
+});
+
+NLOHMANN_JSON_SERIALIZE_ENUM(UALinkGeneration, {
+    {UALinkGeneration::Invalid, "Invalid"},
+    {UALinkGeneration::UALink128G, "UALink128G"},
+    {UALinkGeneration::UALink200G, "UALink200G"},
+});
+
+NLOHMANN_JSON_SERIALIZE_ENUM(PCIeReferenceClockMode, {
+    {PCIeReferenceClockMode::Invalid, "Invalid"},
+    {PCIeReferenceClockMode::CommonClock, "CommonClock"},
+    {PCIeReferenceClockMode::SeparateClock, "SeparateClock"},
+});
+
+NLOHMANN_JSON_SERIALIZE_ENUM(PoEPowerMode, {
+    {PoEPowerMode::Invalid, "Invalid"},
+    {PoEPowerMode::PSE, "PSE"},
+    {PoEPowerMode::PD, "PD"},
+    {PoEPowerMode::None, "None"},
+});
+
+NLOHMANN_JSON_SERIALIZE_ENUM(PoEStandard, {
+    {PoEStandard::Invalid, "Invalid"},
+    {PoEStandard::IEEE8023af, "IEEE8023af"},
+    {PoEStandard::IEEE8023at, "IEEE8023at"},
+    {PoEStandard::IEEE8023bt, "IEEE8023bt"},
+});
+
+NLOHMANN_JSON_SERIALIZE_ENUM(PoEDetectionStatus, {
+    {PoEDetectionStatus::Invalid, "Invalid"},
+    {PoEDetectionStatus::Disabled, "Disabled"},
+    {PoEDetectionStatus::Searching, "Searching"},
+    {PoEDetectionStatus::DeliveringPower, "DeliveringPower"},
+    {PoEDetectionStatus::Fault, "Fault"},
+    {PoEDetectionStatus::Test, "Test"},
+    {PoEDetectionStatus::OtherFault, "OtherFault"},
+});
+
 // clang-format on
+} // namespace port

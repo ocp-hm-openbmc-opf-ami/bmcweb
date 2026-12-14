@@ -17,13 +17,15 @@
 
 // clang-format off
 
-namespace redfish::registries::base
+namespace redfish::registries
 {
-const Header header = {
-    "Copyright 2014-2024 DMTF. All rights reserved.",
-    "#MessageRegistry.v1_6_2.MessageRegistry",
+struct Base
+{
+static constexpr Header header = {
+    "Copyright 2014-2026 DMTF. All rights reserved.",
+    "#MessageRegistry.v1_9_0.MessageRegistry",
     1,
-    19,
+    24,
     0,
     "Base Message Registry",
     "en",
@@ -31,10 +33,11 @@ const Header header = {
     "Base",
     "DMTF",
 };
-constexpr const char* url =
-    "https://redfish.dmtf.org/registries/Base.1.19.0.json";
 
-constexpr std::array registry =
+static constexpr const char* url =
+    "https://redfish.dmtf.org/registries/Base.1.24.0.json";
+
+static constexpr std::array registry =
 {
     MessageEntry{
         "AccessDenied",
@@ -47,6 +50,26 @@ constexpr std::array registry =
                 "string",
             },
             "Attempt to ensure that the URI is correct and that the service has the appropriate credentials.",
+        }},
+    MessageEntry{
+        "AccessForbidden",
+        {
+            "Indicates that the request contained valid credentials, but the user does not have the necessary privileges to perform the requested operation.",
+            "Forbidden.",
+            "Critical",
+            0,
+            {},
+            "Resubmit the request with credentials that contain the necessary privileges to perform the requested operation.",
+        }},
+    MessageEntry{
+        "AccessUnauthorized",
+        {
+            "Indicates that the request did not contain valid credentials.",
+            "Unauthorized.",
+            "Critical",
+            0,
+            {},
+            "Resubmit the request with valid credentials.",
         }},
     MessageEntry{
         "AccountForSessionNoLongerExists",
@@ -92,7 +115,7 @@ constexpr std::array registry =
         "ActionDeprecated",
         {
             "Indicates the action is deprecated.",
-            "The action %1 is deprecated.",
+            "The action '%1' is deprecated.",
             "Warning",
             1,
             {
@@ -104,7 +127,7 @@ constexpr std::array registry =
         "ActionNotSupported",
         {
             "Indicates that the action supplied with the `POST` operation is not supported by the resource.",
-            "The action %1 is not supported by the resource.",
+            "The action '%1' is not supported by the resource.",
             "Critical",
             1,
             {
@@ -116,7 +139,7 @@ constexpr std::array registry =
         "ActionParameterDuplicate",
         {
             "Indicates that the action was supplied with a duplicated action parameter in the request body.",
-            "The action %1 was submitted with more than one value for the parameter %2.",
+            "The action '%1' was submitted with more than one value for the parameter '%2'.",
             "Warning",
             2,
             {
@@ -129,7 +152,7 @@ constexpr std::array registry =
         "ActionParameterMissing",
         {
             "Indicates that the action requested was missing an action parameter that is required to process the action.",
-            "The action %1 requires the parameter %2 to be present in the request body.",
+            "The action '%1' requires the parameter '%2' to be present in the request body.",
             "Critical",
             2,
             {
@@ -142,7 +165,7 @@ constexpr std::array registry =
         "ActionParameterNotSupported",
         {
             "Indicates that the parameter supplied for the action is not supported on the resource.",
-            "The parameter %1 for the action %2 is not supported on the target resource.",
+            "The parameter '%1' for the action '%2' is not supported on the target resource.",
             "Warning",
             2,
             {
@@ -155,7 +178,7 @@ constexpr std::array registry =
         "ActionParameterUnknown",
         {
             "Indicates that an action was submitted but an action parameter supplied did not match any of the known parameters.",
-            "The action %1 was submitted with the invalid parameter %2.",
+            "The action '%1' was submitted with the invalid parameter '%2'.",
             "Warning",
             2,
             {
@@ -175,13 +198,13 @@ constexpr std::array registry =
                 "string",
                 "string",
             },
-            "None",
+            "None.",
         }},
     MessageEntry{
         "ActionParameterValueError",
         {
             "Indicates that a parameter was given an invalid value.",
-            "The value for the parameter %1 in the action %2 is invalid.",
+            "The value for the parameter '%1' in the action '%2' is invalid.",
             "Warning",
             2,
             {
@@ -194,7 +217,7 @@ constexpr std::array registry =
         "ActionParameterValueFormatError",
         {
             "Indicates that a parameter was given the correct value type but the format of the value is not supported.",
-            "The value '%1' for the parameter %2 in the action %3 is not a format that the parameter can accept.",
+            "The value '%1' for the parameter '%2' in the action '%3' is not a format that the parameter can accept.",
             "Warning",
             3,
             {
@@ -208,7 +231,7 @@ constexpr std::array registry =
         "ActionParameterValueNotInList",
         {
             "Indicates that a parameter was given the correct value type but the value of that parameter was not supported.  The value is not in an enumeration.",
-            "The value '%1' for the parameter %2 in the action %3 is not in the list of acceptable values.",
+            "The value '%1' for the parameter '%2' in the action '%3' is not in the list of acceptable values.",
             "Warning",
             3,
             {
@@ -222,7 +245,7 @@ constexpr std::array registry =
         "ActionParameterValueOutOfRange",
         {
             "Indicates that a parameter was given the correct value type but the value of that parameter is outside the supported range.",
-            "The value '%1' for the parameter %2 in the action %3 is not in the supported range of acceptable values.",
+            "The value '%1' for the parameter '%2' in the action '%3' is not in the supported range of acceptable values.",
             "Warning",
             3,
             {
@@ -236,7 +259,7 @@ constexpr std::array registry =
         "ActionParameterValueTypeError",
         {
             "Indicates that a parameter was given the wrong value type, such as when a number is supplied for a parameter that requires a string.",
-            "The value '%1' for the parameter %2 in the action %3 is not a type that the parameter can accept.",
+            "The value '%1' for the parameter '%2' in the action '%3' is not a type that the parameter can accept.",
             "Warning",
             3,
             {
@@ -247,10 +270,23 @@ constexpr std::array registry =
             "Correct the value for the parameter in the request body and resubmit the request if the operation failed.",
         }},
     MessageEntry{
+        "AliasValueReassigned",
+        {
+            "Indicates that an alias value was reassigned from another resource.",
+            "The alias '%1' was reassigned from the resource at %2.",
+            "OK",
+            2,
+            {
+                "string",
+                "string",
+            },
+            "None.",
+        }},
+    MessageEntry{
         "ArraySizeTooLong",
         {
             "Indicates that the size of the array exceeded the maximum number of elements.",
-            "The array provided for property %1 exceeds the size limit %2.",
+            "The array provided for property '%1' exceeds the size limit %2.",
             "Warning",
             2,
             {
@@ -263,7 +299,7 @@ constexpr std::array registry =
         "ArraySizeTooShort",
         {
             "Indicates that the size of the array is less than the minimum number of elements.",
-            "The array provided for property %1 is under the minimum size limit %2.",
+            "The array provided for property '%1' is under the minimum size limit %2.",
             "Warning",
             2,
             {
@@ -326,13 +362,13 @@ constexpr std::array registry =
             {
                 "string",
             },
-             "Ensure that the URI contains a valid and reachable node name, protocol information, and other URI components.",
+            "Ensure that the URI contains a valid and reachable node name, protocol information, and other URI components.",
         }},
     MessageEntry{
         "CreateFailedMissingReqProperties",
         {
             "Indicates that a create operation was attempted on a resource but that properties that are required for the create operation were missing from the request.",
-            "The create operation failed because the required property %1 was missing from the request.",
+            "The create operation failed because the required property '%1' was missing from the request.",
             "Critical",
             1,
             {
@@ -389,6 +425,18 @@ constexpr std::array registry =
             0,
             {},
             "Reduce the number of other subscriptions before trying to establish the event subscription or increase the limit of simultaneous subscriptions, if supported.",
+        }},
+    MessageEntry{
+        "FailoverInProgress",
+        {
+            "Indicates that a redundancy failover is in progress.",
+            "A failover is already in progress on redundancy member '%1'.",
+            "Warning",
+            1,
+            {
+                "string",
+            },
+            "Wait for the failover to complete before retrying the operation.",
         }},
     MessageEntry{
         "GeneralError",
@@ -503,10 +551,22 @@ constexpr std::array registry =
             "Either the object is malformed or the URI is not correct.  Correct the condition and resubmit the request if it failed.",
         }},
     MessageEntry{
+        "InvalidScheme",
+        {
+            "The scheme of the URI of a property or action parameter provided in the request body is not supported.  For example, if `tftp` is provided for the scheme, but TFTP is not supported.",
+            "The URI '%1' contains a scheme that is not supported.",
+            "Warning",
+            1,
+            {
+                "string",
+            },
+            "Resubmit the request with an appropriate scheme for the URI.",
+        }},
+    MessageEntry{
         "InvalidURI",
         {
             "Indicates that the operation encountered a URI that does not correspond to a valid resource.",
-            "The URI %1 was not found.",
+            "The URI '%1' was not found.",
             "Critical",
             1,
             {
@@ -518,7 +578,7 @@ constexpr std::array registry =
         "LicenseRequired",
         {
             "Indicates that a license is required to perform the requested operation.",
-            "A license is required for this operation: %1.",
+            "A license is required for this operation: '%1'.",
             "Critical",
             1,
             {
@@ -580,7 +640,7 @@ constexpr std::array registry =
         "NoOperation",
         {
             "Indicates that the requested operation will not perform any changes on the service.",
-            "The request body submitted contain no data to act upon and no changes to the resource took place.",
+            "The request body submitted contains no data to act upon and no changes to the resource took place.",
             "Warning",
             0,
             {},
@@ -600,7 +660,7 @@ constexpr std::array registry =
         "OneTimePasscodeSent",
         {
             "Indicates that a required one-time passcode was sent to the user.  The code should be provided as the Token property in the request to create a session.",
-            "A one-time passcode was sent to: %1.  Supply the passcode as the `Token` property in the request to create a session.",
+            "A one-time passcode was sent to: '%1'.  Supply the passcode as the `Token` property in the request to create a session.",
             "OK",
             1,
             {
@@ -651,6 +711,36 @@ constexpr std::array registry =
             "Change the password for this account using a PATCH to the Password property at the URI provided.",
         }},
     MessageEntry{
+        "PasswordComplexityNotMet",
+        {
+            "Indicates that the password for the account provided does not meet the password complexity requirements of the service.  The password for the account was not changed.",
+            "The password provided for this account does not meet the password complexity requirements of the service.",
+            "Critical",
+            0,
+            {},
+            "Resubmit the request with a password that meets the password complexity requirements as specified by the `PasswordGuidanceMessage` property in the `AccountService` resource.",
+        }},
+    MessageEntry{
+        "PasswordIncorrectLength",
+        {
+            "Indicates that the password for the account provided does not meet the password length requirements of the service.  The password for the account was not changed.",
+            "The password provided for this account does not meet the password length requirements of the service.",
+            "Critical",
+            0,
+            {},
+            "Resubmit the request with a password that meets the password length requirements as specified by the `MinPasswordLength` and `MaxPasswordLength` properties in the `AccountService` resource.",
+        }},
+    MessageEntry{
+        "PasswordReuseTooRecent",
+        {
+            "Indicates that the password for the account provided does not meet the password reuse requirements of the service.  The password for the account was not changed.",
+            "The password provided for this account does not meet the password reuse requirements of the service.",
+            "Critical",
+            0,
+            {},
+            "Resubmit the request with a password that meets the password reuse requirements specified by the `EnforcePasswordHistoryCount` property in the `AccountService` resource.",
+        }},
+    MessageEntry{
         "PayloadTooLarge",
         {
             "Indicates that the supplied payload is too large to be accepted by the service.",
@@ -684,7 +774,7 @@ constexpr std::array registry =
         "PropertyDeprecated",
         {
             "Indicates the property is deprecated.",
-            "The deprecated property %1 was included in the request body.",
+            "The deprecated property '%1' was included in the request body.",
             "Warning",
             1,
             {
@@ -696,7 +786,7 @@ constexpr std::array registry =
         "PropertyDuplicate",
         {
             "Indicates that a duplicate property was included in the request body.",
-            "The property %1 was duplicated in the request.",
+            "The property '%1' was duplicated in the request.",
             "Warning",
             1,
             {
@@ -708,7 +798,7 @@ constexpr std::array registry =
         "PropertyMissing",
         {
             "Indicates that a required property was not supplied as part of the request.",
-            "The property %1 is a required property and must be included in the request.",
+            "The property '%1' is a required property and must be included in the request.",
             "Warning",
             1,
             {
@@ -727,10 +817,22 @@ constexpr std::array registry =
             "None.",
         }},
     MessageEntry{
+        "PropertyNotApplicable",
+        {
+            "Indicates that an unknown property was included in the request body or a read-only property was included in the request body.",
+            "The property '%1' is not supported for modification operations for the resource.",
+            "Warning",
+            1,
+            {
+                "string",
+            },
+            "Remove the property that is not applicable from the request body and resubmit the request if the operation failed.",
+        }},
+    MessageEntry{
         "PropertyNotUpdated",
         {
             "Indicates that a property was not updated due to an internal service error, but the service is still functional.",
-            "The property %1 was not updated due to an internal service error.  The service is still operational.",
+            "The property '%1' was not updated due to an internal service error.  The service is still operational.",
             "Critical",
             1,
             {
@@ -742,7 +844,7 @@ constexpr std::array registry =
         "PropertyNotWritable",
         {
             "Indicates that a property was given a value in the request body, but the property is a read-only property.",
-            "The property %1 is a read-only property and cannot be assigned a value.",
+            "The property '%1' is a read-only property and cannot be assigned a value.",
             "Warning",
             1,
             {
@@ -754,7 +856,7 @@ constexpr std::array registry =
         "PropertyUnknown",
         {
             "Indicates that an unknown property was included in the request body.",
-            "The property %1 is not in the list of valid properties for the resource.",
+            "The property '%1' is not in the list of valid properties for the resource.",
             "Warning",
             1,
             {
@@ -779,7 +881,7 @@ constexpr std::array registry =
         "PropertyValueDeprecated",
         {
             "Indicates that a property was given a deprecated value.",
-            "The value '%1' for the property %2 is deprecated.",
+            "The value '%1' for the property '%2' is deprecated.",
             "Warning",
             2,
             {
@@ -792,7 +894,7 @@ constexpr std::array registry =
         "PropertyValueError",
         {
             "Indicates that a property was given an invalid value.",
-            "The value provided for the property %1 is not valid.",
+            "The value provided for the property '%1' is not valid.",
             "Warning",
             1,
             {
@@ -803,7 +905,7 @@ constexpr std::array registry =
     MessageEntry{
         "PropertyValueExternalConflict",
         {
-            "Indicates that the requested write of a property value could not be completed due to the current state or configuration of the resource.  This can include configuration conflicts with other resources or parameters that are not exposed by this interface.",
+            "Indicates that the requested write of a property value could not be completed due to conflicts with other configurations in the service managed with non-Redfish interfaces.",
             "The property '%1' with the requested value of '%2' could not be written because the value is not available due to a configuration conflict.",
             "Warning",
             2,
@@ -817,7 +919,7 @@ constexpr std::array registry =
         "PropertyValueFormatError",
         {
             "Indicates that a property was given the correct value type but the format of the value is not supported.",
-            "The value '%1' for the property %2 is not a format that the property can accept.",
+            "The value '%1' for the property '%2' is not a format that the property can accept.",
             "Warning",
             2,
             {
@@ -829,8 +931,8 @@ constexpr std::array registry =
     MessageEntry{
         "PropertyValueIncorrect",
         {
-            "Indicates that the requested write of a property value could not be completed because of an incorrect value of the property.  Examples include values that do not match a regular expression requirement or passwords that do not match the implementation constraints.",
-            "The property '%1' with the requested value of '%2' could not be written because the value does not meet the constraints of the implementation.",
+            "Indicates that the requested write of a property value could not be completed because of an incorrect value of the property.  Examples include values that do not match a regular expression requirement, passwords that do not match the implementation constraints, or specifying an invalid URI in a reference property.",
+            "The property '%1' with the requested value of '%2' could not be written because the value is not acceptable for the property.",
             "Warning",
             2,
             {
@@ -843,7 +945,7 @@ constexpr std::array registry =
         "PropertyValueModified",
         {
             "Indicates that a property was given the correct value type but the value of that property was modified.  Examples are truncated or rounded values.",
-            "The property %1 was assigned the value '%2' due to modification by the service.",
+            "The property '%1' was assigned the value '%2' due to modification by the service.",
             "Warning",
             2,
             {
@@ -856,7 +958,7 @@ constexpr std::array registry =
         "PropertyValueNotInList",
         {
             "Indicates that a property was given the correct value type but the value of that property was not supported.  The value is not in an enumeration.",
-            "The value '%1' for the property %2 is not in the list of acceptable values.",
+            "The value '%1' for the property '%2' is not in the list of acceptable values.",
             "Warning",
             2,
             {
@@ -869,7 +971,7 @@ constexpr std::array registry =
         "PropertyValueOutOfRange",
         {
             "Indicates that a property was given the correct value type but the value of that property is outside the supported range.",
-            "The value '%1' for the property %2 is not in the supported range of acceptable values.",
+            "The value '%1' for the property '%2' is not in the supported range of acceptable values.",
             "Warning",
             2,
             {
@@ -896,7 +998,7 @@ constexpr std::array registry =
         "PropertyValueTypeError",
         {
             "Indicates that a property was given the wrong value type, such as when a number is supplied for a property that requires a string.",
-            "The value '%1' for the property %2 is not a type that the property can accept.",
+            "The value '%1' for the property '%2' is not a type that the property can accept.",
             "Warning",
             2,
             {
@@ -908,7 +1010,7 @@ constexpr std::array registry =
     MessageEntry{
         "QueryCombinationInvalid",
         {
-             "Indicates the request contains multiple query parameters and that two or more of them cannot be used together.",
+            "Indicates the request contains multiple query parameters and that two or more of them cannot be used together.",
             "Two or more query parameters in the request cannot be used together.",
             "Warning",
             0,
@@ -949,7 +1051,7 @@ constexpr std::array registry =
         "QueryParameterOutOfRange",
         {
             "Indicates that a query parameter was provided that is out of range for the given resource.  This can happen with values that are too low or that exceed what is possible for the supplied resource, such as when a page is requested that is beyond the last page.",
-            "The value '%1' for the query parameter %2 is out of range %3.",
+            "The value '%1' for the query parameter '%2' is out of range %3.",
             "Warning",
             3,
             {
@@ -975,7 +1077,7 @@ constexpr std::array registry =
         "QueryParameterValueError",
         {
             "Indicates that a query parameter was given an invalid value.",
-            "The value for the parameter %1 is invalid.",
+            "The value for the parameter '%1' is invalid.",
             "Warning",
             1,
             {
@@ -987,7 +1089,7 @@ constexpr std::array registry =
         "QueryParameterValueFormatError",
         {
             "Indicates that a query parameter was given the correct value type but the format of the value is not supported.",
-            "The value '%1' for the parameter %2 is not a format that the parameter can accept.",
+            "The value '%1' for the query parameter '%2' is not a format that the parameter can accept.",
             "Warning",
             2,
             {
@@ -1000,7 +1102,7 @@ constexpr std::array registry =
         "QueryParameterValueTypeError",
         {
             "Indicates that a query parameter was given the wrong value type, such as when a number is supplied for a query parameter that requires a string.",
-            "The value '%1' for the query parameter %2 is not a type that the parameter can accept.",
+            "The value '%1' for the query parameter '%2' is not a type that the parameter can accept.",
             "Warning",
             2,
             {
@@ -1008,6 +1110,19 @@ constexpr std::array registry =
                 "string",
             },
             "Correct the value for the query parameter in the request and resubmit the request if the operation failed.",
+        }},
+    MessageEntry{
+        "RedundancyDisabledWrongState",
+        {
+            "Indicates that a resource or device is not in the required state for redundancy.",
+            "Redundancy member '%1' detected that '%2' is not in the required state for redundancy.",
+            "Warning",
+            2,
+            {
+                "string",
+                "string",
+            },
+            "Ensure the resource or device is in the required state for redundancy and retry the operation.",
         }},
     MessageEntry{
         "ResetRecommended",
@@ -1039,7 +1154,7 @@ constexpr std::array registry =
         "ResourceAlreadyExists",
         {
             "Indicates that a resource change or creation was attempted but that the operation cannot proceed because the resource already exists.",
-            "The requested resource of type %1 with the property %2 with the value '%3' already exists.",
+            "The requested resource of type '%1' with the property '%2' with the value '%3' already exists.",
             "Critical",
             3,
             {
@@ -1156,7 +1271,7 @@ constexpr std::array registry =
         "ResourceNotFound",
         {
             "Indicates that the operation expected a resource identifier that corresponds to an existing resource but one was not found.",
-            "The requested resource of type %1 named '%2' was not found.",
+            "The requested resource of type '%1' named '%2' was not found.",
             "Critical",
             2,
             {
@@ -1169,7 +1284,7 @@ constexpr std::array registry =
         "ResourceTypeIncompatible",
         {
             "Indicates that the resource type of the operation does not match that of the operation destination.  Examples of this are a `POST` to a resource collection using the wrong resource type, an update where the `@odata.type` properties do not match, or a case of major version incompatibility.",
-            "The @odata.type of the request body %1 is incompatible with the @odata.type of the resource, which is %2.",
+            "The @odata.type of the request body '%1' is incompatible with the @odata.type of the resource, which is '%2'.",
             "Critical",
             2,
             {
@@ -1206,7 +1321,7 @@ constexpr std::array registry =
         "ServiceDisabled",
         {
             "Indicates that the operation failed because the service, such as the account service, is disabled and cannot accept requests.",
-            "The operation failed because the service at %1 is disabled and cannot accept requests.",
+            "The operation failed because the service at '%1' is disabled and cannot accept requests.",
             "Warning",
             1,
             {
@@ -1267,6 +1382,18 @@ constexpr std::array registry =
             "None.",
         }},
     MessageEntry{
+        "SoftwareRequired",
+        {
+            "Indicates that a requested operation cannot be performed because required software is not present.",
+            "The operation requires software '%1' to be present.",
+            "Warning",
+            1,
+            {
+                "string",
+            },
+            "Ensure that the required software is installed and retry the request.",
+        }},
+    MessageEntry{
         "SourceDoesNotSupportProtocol",
         {
             "Indicates that while attempting to access, connect to, or transfer a resource, file, or image from another location that the other end of the connection did not support the protocol.",
@@ -1307,7 +1434,7 @@ constexpr std::array registry =
     MessageEntry{
         "StringValueTooShort",
         {
-            "Indicates that a string value passed to the given resource was shorter than the minimum required length.  An example is when an implementation has imposed a greater minimum length than that required by the specification.",
+            "Indicates that a string value passed to the given resource was shorter than the minimum required length.  An example is when an implementation has imposed a greater minimum length than that required by the specification.  This message also applies to cases of empty strings where the minimum string length is 1.",
             "The string '%1' was under the minimum required length %2.",
             "Warning",
             2,
@@ -1359,6 +1486,7 @@ constexpr std::array registry =
             {},
             "Correct the request body and resubmit the request if it failed.",
         }},
+
     MessageEntry{
 	    "InvalidIP",
 	    {
@@ -1450,125 +1578,141 @@ constexpr std::array registry =
 enum class Index
 {
     accessDenied = 0,
-    accountForSessionNoLongerExists = 1,
-    accountModified = 2,
-    accountNotModified = 3,
-    accountRemoved = 4,
-    actionDeprecated = 5,
-    actionNotSupported = 6,
-    actionParameterDuplicate = 7,
-    actionParameterMissing = 8,
-    actionParameterNotSupported = 9,
-    actionParameterUnknown = 10,
-    actionParameterValueConflict = 11,
-    actionParameterValueError = 12,
-    actionParameterValueFormatError = 13,
-    actionParameterValueNotInList = 14,
-    actionParameterValueOutOfRange = 15,
-    actionParameterValueTypeError = 16,
-    arraySizeTooLong = 17,
-    arraySizeTooShort = 18,
-    authenticationTokenRequired = 19,
-    chassisPowerStateOffRequired = 20,
-    chassisPowerStateOnRequired = 21,
-    conditionInRelatedResource = 22,
-    couldNotEstablishConnection = 23,
-    createFailedMissingReqProperties = 24,
-    createLimitReachedForResource = 25,
-    created = 26,
-    emptyJSON = 27,
-    eventBufferExceeded = 28,
-    eventSubscriptionLimitExceeded = 29,
-    generalError = 30,
-    generateSecretKeyRequired = 31,
-    headerInvalid = 32,
-    headerMissing = 33,
-    insufficientPrivilege = 34,
-    insufficientStorage = 35,
-    internalError = 36,
-    invalidIndex = 37,
-    invalidJSON = 38,
-    invalidObject = 39,
-    invalidURI = 40,
-    licenseRequired = 41,
-    malformedJSON = 42,
-    maximumErrorsExceeded = 43,
-    missingOrMalformedPart = 44,
-    networkNameResolutionNotConfigured = 45,
-    networkNameResolutionNotSupported = 46,
-    noOperation = 47,
-    noValidSession = 48,
-    oneTimePasscodeSent = 49,
-    operationFailed = 50,
-    operationNotAllowed = 51,
-    operationTimeout = 52,
-    passwordChangeRequired = 53,
-    payloadTooLarge = 54,
-    preconditionFailed = 55,
-    preconditionRequired = 56,
-    propertyDeprecated = 57,
-    propertyDuplicate = 58,
-    propertyMissing = 59,
-    propertyModified = 60,
-    propertyNotUpdated = 61,
-    propertyNotWritable = 62,
-    propertyUnknown = 63,
-    propertyValueConflict = 64,
-    propertyValueDeprecated = 65,
-    propertyValueError = 66,
-    propertyValueExternalConflict = 67,
-    propertyValueFormatError = 68,
-    propertyValueIncorrect = 69,
-    propertyValueModified = 70,
-    propertyValueNotInList = 71,
-    propertyValueOutOfRange = 72,
-    propertyValueResourceConflict = 73,
-    propertyValueTypeError = 74,
-    queryCombinationInvalid = 75,
-    queryNotSupported = 76,
-    queryNotSupportedOnOperation = 77,
-    queryNotSupportedOnResource = 78,
-    queryParameterOutOfRange = 79,
-    queryParameterUnsupported = 80,
-    queryParameterValueError = 81,
-    queryParameterValueFormatError = 82,
-    queryParameterValueTypeError = 83,
-    resetRecommended = 84,
-    resetRequired = 85,
-    resourceAlreadyExists = 86,
-    resourceAtUriInUnknownFormat = 87,
-    resourceAtUriUnauthorized = 88,
-    resourceCannotBeDeleted = 89,
-    resourceCreationConflict = 90,
-    resourceDeprecated = 91,
-    resourceExhaustion = 92,
-    resourceInStandby = 93,
-    resourceInUse = 94,
-    resourceMissingAtURI = 95,
-    resourceNotFound = 96,
-    resourceTypeIncompatible = 97,
-    restrictedPrivilege = 98,
-    restrictedRole = 99,
-    serviceDisabled = 100,
-    serviceInUnknownState = 101,
-    serviceShuttingDown = 102,
-    serviceTemporarilyUnavailable = 103,
-    sessionLimitExceeded = 104,
-    sessionTerminated = 105,
-    sourceDoesNotSupportProtocol = 106,
-    strictAccountTypes = 107,
-    stringValueTooLong = 108,
-    stringValueTooShort = 109,
-    subscriptionTerminated = 110,
-    success = 111,
-    undeterminedFault = 112,
-    unrecognizedRequestBody = 113,
-    invalidip=114,
-    propertyValueEmpty=115,
-    passwordResetFailed=116,
-    differentIpSeries=117,
-    interfaceDisabled=118,
-    factoryDefaultResetActionConflict = 119,
-    PropertyValueError=120,
+    accessForbidden = 1,
+    accessUnauthorized = 2,
+    accountForSessionNoLongerExists = 3,
+    accountModified = 4,
+    accountNotModified = 5,
+    accountRemoved = 6,
+    actionDeprecated = 7,
+    actionNotSupported = 8,
+    actionParameterDuplicate = 9,
+    actionParameterMissing = 10,
+    actionParameterNotSupported = 11,
+    actionParameterUnknown = 12,
+    actionParameterValueConflict = 13,
+    actionParameterValueError = 14,
+    actionParameterValueFormatError = 15,
+    actionParameterValueNotInList = 16,
+    actionParameterValueOutOfRange = 17,
+    actionParameterValueTypeError = 18,
+    aliasValueReassigned = 19,
+    arraySizeTooLong = 20,
+    arraySizeTooShort = 21,
+    authenticationTokenRequired = 22,
+    chassisPowerStateOffRequired = 23,
+    chassisPowerStateOnRequired = 24,
+    conditionInRelatedResource = 25,
+    couldNotEstablishConnection = 26,
+    createFailedMissingReqProperties = 27,
+    createLimitReachedForResource = 28,
+    created = 29,
+    emptyJSON = 30,
+    eventBufferExceeded = 31,
+    eventSubscriptionLimitExceeded = 32,
+    failoverInProgress = 33,
+    generalError = 34,
+    generateSecretKeyRequired = 35,
+    headerInvalid = 36,
+    headerMissing = 37,
+    insufficientPrivilege = 38,
+    insufficientStorage = 39,
+    internalError = 40,
+    invalidIndex = 41,
+    invalidJSON = 42,
+    invalidObject = 43,
+    invalidScheme = 44,
+    invalidURI = 45,
+    licenseRequired = 46,
+    malformedJSON = 47,
+    maximumErrorsExceeded = 48,
+    missingOrMalformedPart = 49,
+    networkNameResolutionNotConfigured = 50,
+    networkNameResolutionNotSupported = 51,
+    noOperation = 52,
+    noValidSession = 53,
+    oneTimePasscodeSent = 54,
+    operationFailed = 55,
+    operationNotAllowed = 56,
+    operationTimeout = 57,
+    passwordChangeRequired = 58,
+    passwordComplexityNotMet = 59,
+    passwordIncorrectLength = 60,
+    passwordReuseTooRecent = 61,
+    payloadTooLarge = 62,
+    preconditionFailed = 63,
+    preconditionRequired = 64,
+    propertyDeprecated = 65,
+    propertyDuplicate = 66,
+    propertyMissing = 67,
+    propertyModified = 68,
+    propertyNotApplicable = 69,
+    propertyNotUpdated = 70,
+    propertyNotWritable = 71,
+    propertyUnknown = 72,
+    propertyValueConflict = 73,
+    propertyValueDeprecated = 74,
+    propertyValueError = 75,
+    propertyValueExternalConflict = 76,
+    propertyValueFormatError = 77,
+    propertyValueIncorrect = 78,
+    propertyValueModified = 79,
+    propertyValueNotInList = 80,
+    propertyValueOutOfRange = 81,
+    propertyValueResourceConflict = 82,
+    propertyValueTypeError = 83,
+    queryCombinationInvalid = 84,
+    queryNotSupported = 85,
+    queryNotSupportedOnOperation = 86,
+    queryNotSupportedOnResource = 87,
+    queryParameterOutOfRange = 88,
+    queryParameterUnsupported = 89,
+    queryParameterValueError = 90,
+    queryParameterValueFormatError = 91,
+    queryParameterValueTypeError = 92,
+    redundancyDisabledWrongState = 93,
+    resetRecommended = 94,
+    resetRequired = 95,
+    resourceAlreadyExists = 96,
+    resourceAtUriInUnknownFormat = 97,
+    resourceAtUriUnauthorized = 98,
+    resourceCannotBeDeleted = 99,
+    resourceCreationConflict = 100,
+    resourceDeprecated = 101,
+    resourceExhaustion = 102,
+    resourceInStandby = 103,
+    resourceInUse = 104,
+    resourceMissingAtURI = 105,
+    resourceNotFound = 106,
+    resourceTypeIncompatible = 107,
+    restrictedPrivilege = 108,
+    restrictedRole = 109,
+    serviceDisabled = 110,
+    serviceInUnknownState = 111,
+    serviceShuttingDown = 112,
+    serviceTemporarilyUnavailable = 113,
+    sessionLimitExceeded = 114,
+    sessionTerminated = 115,
+    softwareRequired = 116,
+    sourceDoesNotSupportProtocol = 117,
+    strictAccountTypes = 118,
+    stringValueTooLong = 119,
+    stringValueTooShort = 120,
+    subscriptionTerminated = 121,
+    success = 122,
+    undeterminedFault = 123,
+    unrecognizedRequestBody = 124,
+    invalidip = 125,
+    propertyValueEmpty = 126,
+    passwordResetFailed = 127,
+    differentIpSeries = 128,
+    interfaceDisabled = 129,
+    factoryDefaultResetActionConflict = 130,
+    PropertyValueError = 131,
 };
-} // namespace redfish::registries::base
+}; // struct base
+
+[[gnu::constructor]] inline void registerBase()
+{ registerRegistry<Base>(); }
+
+} // namespace redfish::registries

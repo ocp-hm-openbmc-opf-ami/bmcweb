@@ -3,24 +3,44 @@
 // SPDX-FileCopyrightText: Copyright 2018 Intel Corporation
 #pragma once
 
+#include "bmcweb_config.h"
+
 #include "app.hpp"
+#include "async_resp.hpp"
 #include "dbus_utility.hpp"
 #include "error_messages.hpp"
 #include "generated/enums/resource.hpp"
+#include "http_request.hpp"
+#include "identity.hpp"
+#include "logging.hpp"
+#include "privileges.hpp"
 #include "query.hpp"
 #include "redfish_util.hpp"
 #include "registries/privilege_registry.hpp"
+#include "utils/dbus_utils.hpp"
 #include "utils/json_utils.hpp"
 #include "utils/stl_utils.hpp"
 
+#include <unistd.h>
+
+#include <boost/beast/http/field.hpp>
+#include <boost/beast/http/status.hpp>
+#include <boost/beast/http/verb.hpp>
 #include <boost/system/error_code.hpp>
 #include <boost/url/format.hpp>
 #include <sdbusplus/asio/property.hpp>
+#include <sdbusplus/message/native_types.hpp>
 #include <utils/service_utils.hpp>
 
 #include <array>
+#include <cstddef>
+#include <functional>
+#include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
+#include <tuple>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -28,7 +48,6 @@ namespace redfish
 {
 
 void getNTPProtocolEnabled(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp);
-std::string getHostName();
 
 static constexpr const char* serviceManagerService =
     "xyz.openbmc_project.Control.Service.Manager";
@@ -988,6 +1007,12 @@ inline void handleProtocolRunning(
             {
                 if (entry.first.starts_with(netBasePath))
                 {
+                    if (entry.second.empty())
+                    {
+                        BMCWEB_LOG_ERROR(
+                            "Protocol handler: Mapper returned entry with no service");
+                        continue;
+                    }
                     setDbusProperty(
                         asyncResp, "IPMI/ProtocolEnabled",
                         entry.second.begin()->first, entry.first,
@@ -1037,6 +1062,13 @@ inline void handleProtocolEnabled(
             {
                 if (entry.first.starts_with(netBasePath))
                 {
+                    if (entry.second.empty())
+                    {
+                        BMCWEB_LOG_ERROR(
+                            "Protocol handler: Mapper returned entry with no service");
+                        continue;
+                    }
+
                     if (protocolEnabled)
                     {
                         BMCWEB_LOG_DEBUG("wait for get properties");
@@ -1050,17 +1082,6 @@ inline void handleProtocolEnabled(
                 }
             }
         });
-}
-inline std::string getHostName()
-{
-    std::string hostName;
-
-    std::array<char, HOST_NAME_MAX + 1> hostNameCStr{};
-    if (gethostname(hostNameCStr.data(), hostNameCStr.size()) == 0)
-    {
-        hostName = hostNameCStr.data();
-    }
-    return hostName;
 }
 
 inline void getNTPProtocolEnabled(
@@ -1218,6 +1239,274 @@ inline void patchSnmpCommunityString(
                     validationFailed = true;
                     continue;
                 }
+<<<<<<< HEAD
+
+                // Validate OEM entry fields
+                if (oemData.is_object() && !oemData.empty())
+                {
+                    if (!validateSnmpFields(asyncResp, oemData, i,
+                                            {"CommunityString", "AllowedMiBs"},
+                                            "Oem/Ami/SNMP/CommunityStrings/"))
+                    {
+                        validationFailed = true;
+                        continue;
+                    }
+                }
+
+                std::string commStr =
+                    snmpData["CommunityString"].get<std::string>();
+                std::string accessMode =
+                    snmpData["AccessMode"].get<std::string>();
+
+                // Validate empty string values
+                if (commStr.empty())
+                {
+                    messages::propertyValueError(
+                        asyncResp->res,
+                        "SNMP/CommunityStrings/" + std::to_string(i) +
+                            "/CommunityString");
+                    validationFailed = true;
+                    continue;
+                }
+                if (accessMode.empty())
+                {
+                    messages::propertyValueError(
+                        asyncResp->res, "SNMP/CommunityStrings/" +
+                                            std::to_string(i) + "/AccessMode");
+                    validationFailed = true;
+                    continue;
+                }
+
+                // Validate community string name
+                if (isReservedCommunityString(commStr))
+                {
+                    messages::propertyValueError(
+                        asyncResp->res,
+                        "SNMP/CommunityStrings/" + std::to_string(i) +
+                            "/CommunityString");
+                    validationFailed = true;
+                    continue;
+                }
+
+                // Check for duplicates in input
+                auto dupIt = std::find(seenCommStrs.begin(), seenCommStrs.end(),
+                                       commStr);
+                if (dupIt != seenCommStrs.end())
+                {
+                    size_t dupIdx = static_cast<size_t>(
+                        std::distance(seenCommStrs.begin(), dupIt));
+                    messages::propertyValueConflict(
+                        asyncResp->res,
+                        "SNMP/CommunityStrings/" + std::to_string(i) +
+                            "/CommunityString",
+                        "SNMP/CommunityStrings/" + std::to_string(dupIdx) +
+                            "/CommunityString");
+                    validationFailed = true;
+                    continue;
+                }
+                seenCommStrs.push_back(commStr);
+
+                // Validate AccessMode
+                std::string dbusPermission =
+                    (accessMode == "Full")
+                        ? "rwcommunity"
+                        : ((accessMode == "Limited") ? "rocommunity" : "");
+                if (dbusPermission.empty())
+                {
+                    messages::propertyValueNotInList(
+                        asyncResp->res, accessMode,
+                        "SNMP/CommunityStrings/" + std::to_string(i) +
+                            "/AccessMode");
+                    validationFailed = true;
+                    continue;
+                }
+
+                // Validate OEM AllowedMiBs
+                std::string allowedMiBs;
+                if (oemData.is_object() && !oemData.empty())
+                {
+                    std::string oemCommStr =
+                        oemData["CommunityString"].get<std::string>();
+
+                    if (oemCommStr.empty())
+                    {
+                        messages::propertyValueError(
+                            asyncResp->res,
+                            "Oem/Ami/SNMP/CommunityStrings/" +
+                                std::to_string(i) + "/CommunityString");
+                        validationFailed = true;
+                        continue;
+                    }
+
+                    // OEM CommunityString must match SNMP CommunityString
+                    if (isReservedCommunityString(oemCommStr))
+                    {
+                        messages::propertyValueError(
+                            asyncResp->res,
+                            "Oem/Ami/SNMP/CommunityStrings/" +
+                                std::to_string(i) + "/CommunityString");
+                        validationFailed = true;
+                        continue;
+                    }
+
+                    // OEM CommunityString must be present in SNMP array
+                    if (std::find(allSnmpCommStrs.begin(),
+                                  allSnmpCommStrs.end(), oemCommStr) ==
+                        allSnmpCommStrs.end())
+                    {
+                        messages::propertyValueIncorrect(
+                            asyncResp->res,
+                            "Oem/Ami/SNMP/CommunityStrings/" +
+                                std::to_string(i) + "/CommunityString",
+                            oemCommStr);
+                        validationFailed = true;
+                        continue;
+                    }
+
+                    allowedMiBs = oemData["AllowedMiBs"].get<std::string>();
+                    if (allowedMiBs.empty())
+                    {
+                        messages::propertyValueError(
+                            asyncResp->res,
+                            "Oem/Ami/SNMP/CommunityStrings/" +
+                                std::to_string(i) + "/AllowedMiBs");
+                        validationFailed = true;
+                        continue;
+                    }
+                    if (!isValidAllowedMiBs(allowedMiBs))
+                    {
+                        messages::propertyValueNotInList(
+                            asyncResp->res, allowedMiBs,
+                            "Oem/Ami/SNMP/CommunityStrings/" +
+                                std::to_string(i) + "/AllowedMiBs");
+                        validationFailed = true;
+                        continue;
+                    }
+                }
+
+                // Determine action: update existing or create new
+                const SnmpCommunityString* existing =
+                    findDbusEntry(dbusEntries, commStr);
+                if (existing != nullptr)
+                {
+                    bool needsUpdate = false;
+                    SnmpCommunityString update;
+                    update.objectPath = existing->objectPath;
+
+                    if (existing->AccessMode != dbusPermission)
+                    {
+                        update.AccessMode = dbusPermission;
+                        needsUpdate = true;
+                    }
+                    if (!allowedMiBs.empty() &&
+                        existing->AllowedMiBs != allowedMiBs)
+                    {
+                        update.AllowedMiBs = allowedMiBs;
+                        needsUpdate = true;
+                    }
+                    if (needsUpdate)
+                    {
+                        toUpdate.emplace_back(std::move(update));
+                    }
+                }
+                else
+                {
+                    SnmpCommunityString newEntry;
+                    newEntry.CommunityString = commStr;
+                    newEntry.AccessMode = dbusPermission;
+                    newEntry.AllowedMiBs =
+                        allowedMiBs.empty() ? "all" : allowedMiBs;
+                    toCreate.emplace_back(std::move(newEntry));
+                }
+            }
+
+            if (validationFailed)
+            {
+                return;
+            }
+
+            // Find D-Bus entries not in the input (to be removed)
+            for (const auto& dbusEntry : dbusEntries)
+            {
+                if (std::find(seenCommStrs.begin(), seenCommStrs.end(),
+                              dbusEntry.CommunityString) ==
+                        seenCommStrs.end() &&
+                    std::find(toDelete.begin(), toDelete.end(),
+                              dbusEntry.objectPath) == toDelete.end())
+                {
+                    toDelete.push_back(dbusEntry.objectPath);
+                }
+            }
+
+            // Phase 2: Execute D-Bus operations
+
+            // Delete entries
+            for (const auto& objPathStr : toDelete)
+            {
+                deleteDbusCommStr(asyncResp, objPathStr);
+            }
+
+            // Create new entries
+            for (const auto& entry : toCreate)
+            {
+                crow::connections::systemBus->async_method_call(
+                    [asyncResp](const boost::system::error_code& ec2) {
+                        if (ec2)
+                        {
+                            BMCWEB_LOG_ERROR(
+                                "Failed to create community string: {}", ec2);
+                            messages::internalError(asyncResp->res);
+                        }
+                    },
+                    snmpConfService,
+                    "/xyz/openbmc_project/snmp/CommunityStrManager",
+                    "xyz.openbmc_project.Snmp.CommunityStrManager.Create",
+                    "Client", entry.CommunityString, entry.AccessMode,
+                    entry.AllowedMiBs);
+            }
+
+            // Update properties on existing entries
+            for (const auto& entry : toUpdate)
+            {
+                if (!entry.AccessMode.empty())
+                {
+                    sdbusplus::asio::setProperty(
+                        *crow::connections::systemBus, snmpConfService,
+                        entry.objectPath, snmpCommunityStrManagerIface,
+                        "ReadWritePermission", entry.AccessMode,
+                        [asyncResp](const boost::system::error_code& ec2) {
+                            if (ec2)
+                            {
+                                BMCWEB_LOG_ERROR(
+                                    "Failed to update ReadWritePermission: {}",
+                                    ec2);
+                                messages::internalError(asyncResp->res);
+                            }
+                        });
+                }
+                if (!entry.AllowedMiBs.empty())
+                {
+                    sdbusplus::asio::setProperty(
+                        *crow::connections::systemBus, snmpConfService,
+                        entry.objectPath, snmpCommunityStrManagerIface,
+                        "CommunityProfile", entry.AllowedMiBs,
+                        [asyncResp](const boost::system::error_code& ec2) {
+                            if (ec2)
+                            {
+                                BMCWEB_LOG_ERROR(
+                                    "Failed to update CommunityProfile: {}",
+                                    ec2);
+                                messages::internalError(asyncResp->res);
+                            }
+                        });
+                }
+            }
+
+            asyncResp->res.result(boost::beast::http::status::no_content);
+        });
+}
+=======
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
 
                 // Validate OEM entry fields
                 if (oemData.is_object() && !oemData.empty())
@@ -1484,19 +1773,6 @@ inline void patchSnmpCommunityString(
         });
 }
 
-inline void handleBmcNetworkProtocolHead(
-    crow::App& app, const crow::Request& req,
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
-{
-    if (!redfish::setUpRedfishRoute(app, req, asyncResp))
-    {
-        return;
-    }
-    asyncResp->res.addHeader(
-        boost::beast::http::field::link,
-        "</redfish/v1/JsonSchemas/ManagerNetworkProtocol/ManagerNetworkProtocol.json>; rel=describedby");
-}
-
 inline void setSnmpUtilsProperty(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
     const std::string& propertyName, bool value)
@@ -1531,13 +1807,11 @@ inline void handleManagersNetworkProtocolPatch(
         return;
     }
 
-    std::optional<std::string> newHostName;
     std::optional<nlohmann::json> ntp;
     std::optional<nlohmann::json> ipmi;
     std::optional<nlohmann::json> bmcweb;
     std::optional<nlohmann::json> ssh;
     std::optional<nlohmann::json> snmp;
-    std::optional<std::string> vId;
     std::optional<bool> bmcwebMasked;
     std::optional<bool> bmcwebRunning;
     std::optional<bool> ipmbMasked;
@@ -1560,6 +1834,7 @@ inline void handleManagersNetworkProtocolPatch(
         communityStrings;
 
     if (!json_util::readJsonPatch(
+<<<<<<< HEAD
             req, asyncResp->res, "HostName", newHostName, "NTP", ntp, "IPMI",
             ipmi, "HTTPS", bmcweb, "SSH", ssh, "SNMP", snmp, "Id", vId,
             "Oem/Ami/HTTPS/Masked", bmcwebMasked, "Oem/Ami/HTTPS/Running",
@@ -1570,24 +1845,22 @@ inline void handleManagersNetworkProtocolPatch(
             "Oem/Ami/SSH/Running", sshRunning, "Oem/Ami/SNMP/CommunityStrings",
             oemCommunityStrings, "Oem/Ami/SNMP/SNMPTrapStatus",
             oemSnmpTrapStatus))
+=======
+            req, asyncResp->res, "NTP", ntp, "IPMI", ipmi, "HTTPS", bmcweb,
+            "SSH", ssh, "SNMP", snmp, "Oem/Ami/HTTPS/Masked", bmcwebMasked,
+            "Oem/Ami/HTTPS/Running", bmcwebRunning,
+            "Oem/Ami/IPMB/ProtocolEnabled", ipmbEnabled, "Oem/Ami/IPMB/Masked",
+            ipmbMasked, "Oem/Ami/IPMB/Running", ipmbRunning,
+            "Oem/Ami/IPMI/Running", ipmiRunning, "Oem/Ami/IPMI/Masked",
+            ipmiMasked, "Oem/Ami/SSH/Masked", sshMasked, "Oem/Ami/SSH/Running",
+            sshRunning, "Oem/Ami/SNMP/CommunityStrings", oemCommunityStrings,
+            "Oem/Ami/SNMP/SNMPTrapStatus", oemSnmpTrapStatus))
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
     {
-        return;
-    }
-
-    if (vId)
-    {
-        messages::propertyNotWritable(asyncResp->res, "Id");
-        asyncResp->res.result(boost::beast::http::status::bad_request);
         return;
     }
 
     // clang-format on
-
-    if (newHostName)
-    {
-        messages::propertyNotWritable(asyncResp->res, "HostName");
-        return;
-    }
 
     if (ntp)
     {

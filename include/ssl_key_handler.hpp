@@ -2,9 +2,13 @@
 // SPDX-FileCopyrightText: Copyright OpenBMC Authors
 #pragma once
 
+#include <openssl/crypto.h>
+
 #include <boost/asio/ssl/context.hpp>
 #include <boost/system/error_code.hpp>
+#include <sdbusplus/bus.hpp>
 
+#include <memory>
 #include <optional>
 #include <string>
 
@@ -28,6 +32,10 @@ int addExt(X509* cert, int nid, const char* value);
 
 std::string generateSslCertificate(const std::string& cn);
 
+X509* constructX509(const std::string& cn, EVP_PKEY* pPrivKey);
+
+EVP_PKEY* createEcKey();
+
 void writeCertificateToFile(const std::string& filepath,
                             const std::string& certificate);
 
@@ -36,5 +44,10 @@ std::shared_ptr<boost::asio::ssl::context> getSslServerContext();
 
 std::optional<boost::asio::ssl::context> getSSLClientContext(
     VerifyCertificate verifyCertificate);
+
+X509* createRootCACertificate(EVP_PKEY* caPrivateKey);
+void signCertificate(X509* certificate, EVP_PKEY* caPrivateKey,
+                     X509* caCertificate, const std::string& filepath);
+void generateDynamicSslCertificate(const std::string& filepath);
 
 } // namespace ensuressl

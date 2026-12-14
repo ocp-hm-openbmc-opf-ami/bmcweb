@@ -43,8 +43,9 @@ inline void requestRoutesNodeManagerThrottlingStatus(App& app)
             }
             BMCWEB_LOG_DEBUG("Get Throttling Status");
             crow::connections::systemBus->async_method_call(
-                [asyncResp, req](const boost::system::error_code& ec,
-                                 const std::string& throttlingEvents) {
+                [asyncResp,
+                 req = req.copy()](const boost::system::error_code& ec,
+                                   const std::string& throttlingEvents) {
                     if (ec)
                     {
                         BMCWEB_LOG_ERROR("respHandler DBus error: {}",
@@ -82,7 +83,7 @@ inline void requestRoutesNodeManagerThrottlingStatus(App& app)
                         {
                             entry["StartTimestamp"] =
                                 redfish::time_utils::getDateTimeUintMs(
-                                    entry["Start"]);
+                                    entry["Start"].get<uint64_t>());
 
                             if (entry["Reason"].empty() ||
                                 entry["Reason"] == "")
@@ -124,8 +125,10 @@ inline void requestRoutesNodeManagerThrottlingStatus(App& app)
                         if (entry.contains("Stop"))
                         {
                             auto duration =
-                                std::chrono::milliseconds{entry["Stop"]} -
-                                std::chrono::milliseconds{entry["Start"]};
+                                std::chrono::milliseconds{
+                                    entry["Stop"].get<int64_t>()} -
+                                std::chrono::milliseconds{
+                                    entry["Start"].get<int64_t>()};
                             entry["Duration"] =
                                 time_utils::toDurationString(duration);
                             entry["InProgress"] = false;
@@ -133,12 +136,12 @@ inline void requestRoutesNodeManagerThrottlingStatus(App& app)
                         }
                         else
                         {
-                            auto duration =
-                                std::chrono::duration_cast<
-                                    std::chrono::milliseconds>(
-                                    std::chrono::system_clock::now()
-                                        .time_since_epoch()) -
-                                std::chrono::milliseconds{entry["Start"]};
+                            auto duration = std::chrono::duration_cast<
+                                                std::chrono::milliseconds>(
+                                                std::chrono::system_clock::now()
+                                                    .time_since_epoch()) -
+                                            std::chrono::milliseconds{
+                                                entry["Start"].get<int64_t>()};
                             entry["Duration"] =
                                 time_utils::toDurationString(duration);
                             entry["InProgress"] = true;

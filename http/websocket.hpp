@@ -1,18 +1,40 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright OpenBMC Authors
 #pragma once
-#include "async_resp.hpp"
+#include "bmcweb_config.h"
+
+#include "boost_formatters.hpp"
 #include "http_body.hpp"
 #include "http_request.hpp"
+#include "logging.hpp"
+#include "ossl_random.hpp"
+#include "sessions.hpp"
 
 #include <boost/asio/buffer.hpp>
+#include <boost/asio/error.hpp>
+#include <boost/asio/io_context.hpp>
 #include <boost/asio/ssl/error.hpp>
+#include <boost/beast/core/error.hpp>
 #include <boost/beast/core/multi_buffer.hpp>
-#include <boost/beast/websocket.hpp>
+#include <boost/beast/core/role.hpp>
+#include <boost/beast/http/field.hpp>
+#include <boost/beast/http/message.hpp>
+#include <boost/beast/http/status.hpp>
+#include <boost/beast/websocket/error.hpp>
+#include <boost/beast/websocket/rfc6455.hpp>
+#include <boost/beast/websocket/stream.hpp>
+#include <boost/beast/websocket/stream_base.hpp>
+#include <boost/url/url_view.hpp>
+
+// NOLINTNEXTLINE(misc-include-cleaner)
 #include <boost/beast/websocket/ssl.hpp>
 
-#include <array>
+#include <cstddef>
 #include <functional>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <utility>
 
 namespace crow
 {
@@ -49,13 +71,13 @@ struct Connection : std::enable_shared_from_this<Connection>
     virtual void close(std::string_view msg = "quit") = 0;
     virtual void deferRead() = 0;
     virtual void resumeRead() = 0;
-    virtual boost::asio::io_context& getIoContext() = 0;
     virtual ~Connection() = default;
     virtual boost::urls::url_view url() = 0;
     std::shared_ptr<persistent_data::UserSession> session;
     std::unordered_map<std::string, uint8_t>& sessionMap =
         persistent_data::sessionMap;
 };
+<<<<<<< HEAD
 
 template <typename Adaptor>
 class ConnectionImpl : public Connection
@@ -380,5 +402,7 @@ class ConnectionImpl : public Connection
 
     std::shared_ptr<Connection> selfOwned;
 };
+=======
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
 } // namespace websocket
 } // namespace crow

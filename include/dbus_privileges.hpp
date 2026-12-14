@@ -2,19 +2,25 @@
 // SPDX-FileCopyrightText: Copyright OpenBMC Authors
 #pragma once
 
+#include "async_resp.hpp"
 #include "dbus_utility.hpp"
 #include "error_messages.hpp"
 #include "http_request.hpp"
 #include "http_response.hpp"
 #include "logging.hpp"
+#include "privileges.hpp"
 #include "routing/baserule.hpp"
+#include "sessions.hpp"
 #include "utils/dbus_utils.hpp"
 #include "utils/ip_utils.hpp"
 
+#include <boost/beast/http/status.hpp>
 #include <boost/url/format.hpp>
 #include <sdbusplus/unpack_properties.hpp>
 
+#include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -195,36 +201,71 @@ inline bool afterGetUserInfoValidate(
     return true;
 }
 
-template <typename CallbackFn>
-void requestUserInfo(const std::string& username,
-                     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-                     const boost::asio::ip::address& serverIp,
-                     CallbackFn&& callback)
+inline void handleRequestUserInfo(
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const boost::system::error_code& ec,
+    std::move_only_function<void(const dbus::utility::DBusPropertiesMap&)>
+        callback,
+    const dbus::utility::DBusPropertiesMap& userInfoMap)
+{
+<<<<<<< HEAD
+    std::string ipStr = redfish::ip_util::stripIPv6ZoneId(
+        redfish::ip_util::extractIPv4FromMappedIPv6(serverIp));
+=======
+    if (ec)
+    {
+        BMCWEB_LOG_WARNING("GetUserInfo failed with error of {}", ec);
+        if (ec.value() == boost::system::errc::io_error)
+        {
+            BMCWEB_LOG_WARNING(
+                "There is io error when calling the user manager service, this suggests the user doesn't have permission to access");
+            asyncResp->res.result(boost::beast::http::status::unauthorized);
+            return;
+        }
+        if (ec.value() == boost::system::errc::host_unreachable)
+        {
+            BMCWEB_LOG_ERROR(
+                "User manager service not reachable, this suggests the user manager service is not healthy");
+            asyncResp->res.result(
+                boost::beast::http::status::internal_server_error);
+            return;
+        }
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
+
+        BMCWEB_LOG_ERROR("Unhandled error code {} for GetUserInfo", ec.value());
+        asyncResp->res.result(
+            boost::beast::http::status::internal_server_error);
+        return;
+    }
+    callback(userInfoMap);
+}
+
+inline void requestUserInfo(
+    const std::string& username,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const boost::asio::ip::address& serverIp,
+    std::move_only_function<void(const dbus::utility::DBusPropertiesMap&)>&&
+        callback)
 {
     std::string ipStr = redfish::ip_util::stripIPv6ZoneId(
         redfish::ip_util::extractIPv4FromMappedIPv6(serverIp));
 
-    crow::connections::systemBus->async_method_call(
-        [asyncResp, callback = std::forward<CallbackFn>(callback), serverIp](
+    dbus::utility::async_method_call(
+        asyncResp,
+        [asyncResp, callback = std::move(callback), serverIp](
             const boost::system::error_code& ec,
             const dbus::utility::DBusPropertiesMap& userInfoMap) mutable {
-            if (ec)
-            {
-                BMCWEB_LOG_DEBUG("GetUserInfo Dbus failed...");
-                asyncResp->res.result(
-                    boost::beast::http::status::internal_server_error);
-                return;
-            }
-            callback(userInfoMap);
+            handleRequestUserInfo(asyncResp, ec, std::move(callback),
+                                  userInfoMap);
         },
         "xyz.openbmc_project.User.Manager", "/xyz/openbmc_project/user",
         "xyz.openbmc_project.User.Manager", "GetUserInfo", username, ipStr);
 }
 
-template <typename CallbackFn>
-void validatePrivilege(const std::shared_ptr<Request>& req,
-                       const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-                       BaseRule& rule, CallbackFn&& callback)
+inline void validatePrivilege(
+    const std::shared_ptr<Request>& req,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp, BaseRule& rule,
+    std::move_only_function<void()>&& callback)
 {
     if (req->session == nullptr)
     {
@@ -233,7 +274,7 @@ void validatePrivilege(const std::shared_ptr<Request>& req,
 
     requestUserInfo(
         req->session->username, asyncResp, req->serverIPAddress,
-        [req, asyncResp, &rule, callback = std::forward<CallbackFn>(callback)](
+        [req, asyncResp, &rule, callback = std::move(callback)](
             const dbus::utility::DBusPropertiesMap& userInfoMap) mutable {
             if (afterGetUserInfoValidate(*req, asyncResp, rule, userInfoMap))
             {
@@ -242,17 +283,16 @@ void validatePrivilege(const std::shared_ptr<Request>& req,
         });
 }
 
-template <typename CallbackFn>
-void getUserInfo(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-                 const std::string& username,
-                 std::shared_ptr<persistent_data::UserSession>& session,
-                 const boost::asio::ip::address& serverIp,
-                 CallbackFn&& callback)
+inline void getUserInfo(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+                        const std::string& username,
+                        std::shared_ptr<persistent_data::UserSession>& session,
+                        const boost::asio::ip::address& serverIp,
+                        std::move_only_function<void()>&& callback)
 {
     requestUserInfo(
         username, asyncResp, serverIp,
-        [asyncResp, session, callback = std::forward<CallbackFn>(callback)](
-            const dbus::utility::DBusPropertiesMap& userInfoMap) {
+        [asyncResp, session, callback = std::move(callback)](
+            const dbus::utility::DBusPropertiesMap& userInfoMap) mutable {
             if (!populateUserInfo(*session, userInfoMap))
             {
                 BMCWEB_LOG_ERROR("Failed to populate user information");

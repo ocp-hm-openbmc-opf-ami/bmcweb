@@ -3,12 +3,14 @@
 // SPDX-FileCopyrightText: Copyright 2018 Intel Corporation
 #pragma once
 
-#include "account_service.hpp"
 #include "app.hpp"
 #include "async_resp.hpp"
 #include "credential_pipe.hpp"
+#include "dbus_singleton.hpp"
 #include "dbus_utility.hpp"
+#include "error_messages.hpp"
 #include "generated/enums/virtual_media.hpp"
+#include "http_request.hpp"
 #include "logging.hpp"
 #include "query.hpp"
 #include "registries/privilege_registry.hpp"
@@ -16,16 +18,29 @@
 #include "utils/json_utils.hpp"
 #include "websocket.hpp"
 
+#include <boost/beast/http/status.hpp>
+#include <boost/beast/http/verb.hpp>
+#include <boost/system/result.hpp>
 #include <boost/url/format.hpp>
+#include <boost/url/parse.hpp>
 #include <boost/url/url_view.hpp>
 #include <boost/url/url_view_base.hpp>
-#include <dbus_singleton.hpp>
 #include <sdbusplus/bus/match.hpp>
+#include <sdbusplus/message/native_types.hpp>
 
 #include <array>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <optional>
 #include <ranges>
 #include <regex>
+#include <string>
 #include <string_view>
+#include <utility>
+#include <variant>
 
 #define POWER_SAVE_MODE_ENABLE 1
 #define POWER_SAVE_MODE_DISABLE 0
@@ -405,19 +420,6 @@ inline void getRmediareconnectValues(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
     const std::string& name)
 {
-    std::string path;
-    if (name == "system1")
-    {
-        path = "/xyz/openbmc_project/VirtualMedia1";
-    }
-    else
-    {
-        path = "/xyz/openbmc_project/VirtualMedia";
-    }
-
-    std::string serviceName =
-        (name == "system1") ? rmedia1ServiceName : rmediaServiceName;
-
     crow::connections::systemBus->async_method_call(
         [asyncResp](const boost::system::error_code& ec,
                     const std::tuple<uint32_t, uint32_t>& result) {
@@ -426,13 +428,15 @@ inline void getRmediareconnectValues(
                 BMCWEB_LOG_DEBUG("DBUS response error");
                 return;
             }
-            asyncResp->res.jsonValue["Oem"]["Ami"]["RetryCount"] =
-                std::get<0>(result);
 
+            const auto& [retryCount, retryInterval] = result;
+            asyncResp->res.jsonValue["Oem"]["Ami"]["RetryCount"] = retryCount;
             asyncResp->res.jsonValue["Oem"]["Ami"]["RetryInterval"] =
-                std::get<1>(result);
+                retryInterval;
         },
-        serviceName, path, rmediaInterfaceName, "GetAll");
+        (name == "system1") ? rmedia1ServiceName : rmediaServiceName,
+        (name == "system1") ? rmedia1ObjPath : rmediaObjPath,
+        rmediaInterfaceName, "GetAll");
 }
 
 /**
@@ -1022,37 +1026,29 @@ inline void doMountVmLegacy(
     const std::string& systemName)
 {
     std::string userNameCopy = userName;
-    int fd = -1;
-    dbus::utility::DbusVariantType unixFd = -1;
-    std::shared_ptr<CredentialsPipe> secretPipe;
-    if (!userName.empty() || !password.empty())
+    if (userName.contains('\0'))
     {
-        // Payload must contain data + NULL delimiters
-        constexpr const size_t secretLimit = 1024;
-        if (userName.size() + password.size() + 2 > secretLimit)
-        {
-            BMCWEB_LOG_ERROR("Credentials too long to handle");
-            messages::unrecognizedRequestBody(asyncResp->res);
-            return;
-        }
-        // Open pipe
-        secretPipe = std::make_shared<CredentialsPipe>(
-            crow::connections::systemBus->get_io_context());
-        fd = secretPipe->releaseFd();
-
-        // Pass secret over pipe
-        secretPipe->asyncWrite(
-            std::move(userName), std::move(password),
-            [asyncResp,
-             secretPipe](const boost::system::error_code& ec, std::size_t) {
-                if (ec)
-                {
-                    BMCWEB_LOG_ERROR("Failed to pass secret: {}", ec);
-                    messages::internalError(asyncResp->res);
-                }
-            });
+        messages::actionParameterValueFormatError(
+            asyncResp->res, userName, "Username", "VirtualMedia.InsertMedia");
+        return;
     }
-
+    constexpr uint64_t limit = 512;
+    if (userName.size() > limit)
+    {
+        messages::stringValueTooLong(asyncResp->res, userName, limit);
+        return;
+    }
+    if (password.contains('\0'))
+    {
+        messages::actionParameterValueFormatError(
+            asyncResp->res, password, "Password", "VirtualMedia.InsertMedia");
+        return;
+    }
+    if (password.size() > limit)
+    {
+        messages::stringValueTooLong(asyncResp->res, password, limit);
+        return;
+    }
     std::string objectPath;
     if (systemName == "system1")
     {
@@ -1068,6 +1064,36 @@ inline void doMountVmLegacy(
     auto wrapper =
         doListenForCompletion(name, objectPath, action, true, asyncResp,
                               std::move(userNameCopy), systemName);
+
+    int fd = -1;
+    dbus::utility::DbusVariantType unixFd = -1;
+    std::shared_ptr<CredentialsPipe> secretPipe;
+    if (!userName.empty() || !password.empty())
+    {
+        // Payload must contain data + NULL delimiters
+        constexpr const size_t secretLimit = 1024;
+        if (userName.size() + password.size() + 2 > secretLimit)
+        {
+            BMCWEB_LOG_ERROR("Credentials too long to handle");
+            messages::unrecognizedRequestBody(asyncResp->res);
+            return;
+        }
+
+        secretPipe = std::make_shared<CredentialsPipe>(
+            crow::connections::systemBus->get_io_context());
+        fd = secretPipe->releaseFd();
+
+        secretPipe->asyncWrite(
+            std::move(userName), std::move(password),
+            [asyncResp,
+             secretPipe](const boost::system::error_code& ec, std::size_t) {
+                if (ec)
+                {
+                    BMCWEB_LOG_ERROR("Failed to pass secret: {}", ec);
+                    messages::internalError(asyncResp->res);
+                }
+            });
+    }
 
     if (imageUrl.find("nfs://") != 0)
     {
@@ -1265,9 +1291,10 @@ inline void validateParams(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                 return;
             }
         }
-
-        if (actionParams.transferProtocolType == "NFS" &&
-            !validateImageUrl(*actionParams.imageUrl))
+        // Applies to all protocols: enforces "<scheme>://<host>:/<path>"
+        // format, reserved IPv4/IPv6 address rejection and allowed path
+        // characters.
+        if (!validateImageUrl(*actionParams.imageUrl))
         {
             messages::actionParameterValueFormatError(
                 asyncResp->res, *actionParams.imageUrl, "Image", "InsertMedia");
@@ -2125,14 +2152,14 @@ inline void requestNBDVirtualMediaRoutes(App& app)
             });
     BMCWEB_ROUTE(
         app,
-        "/redfish/v1/Systems/<str>/VirtualMedia/<str>/Actions/VirtualMedia.InsertMedia")
+        "/redfish/v1/Systems/<str>/VirtualMedia/<str>/Actions/VirtualMedia.InsertMedia/")
         .privileges(redfish::privileges::postVirtualMedia)
         .methods(boost::beast::http::verb::post)(std::bind_front(
             handleSystemsVirtualMediaActionInsertPost, std::ref(app)));
 
     BMCWEB_ROUTE(
         app,
-        "/redfish/v1/Systems/<str>/VirtualMedia/<str>/Actions/VirtualMedia.EjectMedia")
+        "/redfish/v1/Systems/<str>/VirtualMedia/<str>/Actions/VirtualMedia.EjectMedia/")
         .privileges(redfish::privileges::postVirtualMedia)
         .methods(boost::beast::http::verb::post)(std::bind_front(
             handleSystemsVirtualMediaActionEject, std::ref(app)));

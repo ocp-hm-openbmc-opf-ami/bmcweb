@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright OpenBMC Authors
-#include "file_test_utilities.hpp"
+#include "duplicatable_file_handle.hpp"
 #include "http_body.hpp"
 
+#include <boost/asio/buffer.hpp>
 #include <boost/beast/core/file_base.hpp>
+#include <boost/beast/http/message.hpp>
+#include <boost/optional.hpp>
 #include <boost/system/error_code.hpp>
 
 #include <array>
@@ -62,16 +65,17 @@ TEST(HttpHttpBodyValueType, CopyOperatorString)
     // Move constructor
     HttpBody::value_type value2 = value;
     EXPECT_EQ(value2.encodingType, EncodingType::Raw);
+    EXPECT_EQ(value2.compressionType, CompressionType::Raw);
     EXPECT_EQ(value2.str(), "teststring");
     EXPECT_EQ(value2.payloadSize(), 10);
 }
 
 TEST(HttpHttpBodyValueType, MoveFile)
 {
-    HttpBody::value_type value(EncodingType::Base64);
-    TemporaryFileHandle temporaryFile("teststring");
+    HttpBody::value_type value(EncodingType::Base64, CompressionType::Raw);
+    DuplicatableFileHandle temporaryFile("teststring");
     boost::system::error_code ec;
-    value.open(temporaryFile.stringPath.c_str(), boost::beast::file_mode::read,
+    value.open(temporaryFile.filePath.c_str(), boost::beast::file_mode::read,
                ec);
     ASSERT_FALSE(ec);
     // Move constructor
@@ -80,6 +84,7 @@ TEST(HttpHttpBodyValueType, MoveFile)
     size_t out = value2.file().read(buffer.data(), buffer.size(), ec);
     ASSERT_FALSE(ec);
     EXPECT_EQ(value2.encodingType, EncodingType::Base64);
+    EXPECT_EQ(value2.compressionType, CompressionType::Raw);
 
     EXPECT_THAT(std::span(buffer.data(), out),
                 ElementsAre('t', 'e', 's', 't', 's', 't', 'r', 'i', 'n', 'g'));
@@ -92,10 +97,10 @@ TEST(HttpHttpBodyValueType, MoveFile)
 
 TEST(HttpHttpBodyValueType, MoveOperatorFile)
 {
-    HttpBody::value_type value(EncodingType::Base64);
-    TemporaryFileHandle temporaryFile("teststring");
+    HttpBody::value_type value(EncodingType::Base64, CompressionType::Raw);
+    DuplicatableFileHandle temporaryFile("teststring");
     boost::system::error_code ec;
-    value.open(temporaryFile.stringPath.c_str(), boost::beast::file_mode::read,
+    value.open(temporaryFile.filePath.c_str(), boost::beast::file_mode::read,
                ec);
     ASSERT_FALSE(ec);
     // Move constructor
@@ -104,6 +109,7 @@ TEST(HttpHttpBodyValueType, MoveOperatorFile)
     size_t out = value2.file().read(buffer.data(), buffer.size(), ec);
     ASSERT_FALSE(ec);
     EXPECT_EQ(value2.encodingType, EncodingType::Base64);
+    EXPECT_EQ(value2.compressionType, CompressionType::Raw);
 
     EXPECT_THAT(std::span(buffer.data(), out),
                 ElementsAre('t', 'e', 's', 't', 's', 't', 'r', 'i', 'n', 'g'));
@@ -115,10 +121,10 @@ TEST(HttpHttpBodyValueType, MoveOperatorFile)
 
 TEST(HttpFileBodyValueType, SetFd)
 {
-    HttpBody::value_type value(EncodingType::Base64);
-    TemporaryFileHandle temporaryFile("teststring");
+    HttpBody::value_type value(EncodingType::Base64, CompressionType::Raw);
+    DuplicatableFileHandle temporaryFile("teststring");
     boost::system::error_code ec;
-    FILE* r = fopen(temporaryFile.stringPath.c_str(), "r");
+    FILE* r = fopen(temporaryFile.filePath.c_str(), "r");
     ASSERT_NE(r, nullptr);
     value.setFd(fileno(r), ec);
     ASSERT_FALSE(ec);
@@ -131,6 +137,64 @@ TEST(HttpFileBodyValueType, SetFd)
     EXPECT_THAT(std::span(buffer.data(), out),
                 ElementsAre('t', 'e', 's', 't', 's', 't', 'r', 'i', 'n', 'g'));
     EXPECT_EQ(value.payloadSize(), 16);
+}
+
+TEST(HttpHttpBodyReader, DiscardFlagDropsBytesWithoutBuffering)
+{
+    HttpBody::value_type value;
+    value.setDiscardBody(true);
+
+    boost::beast::http::header<true> header;
+    HttpBody::reader reader(header, value);
+
+    boost::system::error_code ec;
+    reader.init(boost::optional<std::uint64_t>(1000), ec);
+    EXPECT_FALSE(ec);
+    EXPECT_TRUE(value.str().empty());
+
+    std::string chunk(1024, 'A');
+    std::size_t consumed = reader.put(boost::asio::buffer(chunk), ec);
+    EXPECT_FALSE(ec);
+    EXPECT_EQ(consumed, chunk.size());
+    // The reader reported the bytes as consumed, but never stored them.
+    EXPECT_TRUE(value.str().empty());
+}
+
+TEST(HttpHttpBodyReader, WithoutDiscardFlagBuffersNormally)
+{
+    HttpBody::value_type value;
+
+    boost::beast::http::header<true> header;
+    HttpBody::reader reader(header, value);
+
+    boost::system::error_code ec;
+    reader.init(boost::optional<std::uint64_t>(11), ec);
+    EXPECT_FALSE(ec);
+
+    std::string chunk = "teststring1";
+    std::size_t consumed = reader.put(boost::asio::buffer(chunk), ec);
+    EXPECT_FALSE(ec);
+    EXPECT_EQ(consumed, chunk.size());
+    EXPECT_EQ(value.str(), "teststring1");
+}
+
+TEST(HttpHttpBodyReader, DiscardFlagCanBeToggledLiveBetweenCalls)
+{
+    // Mirrors the real afterReadHeaders() sequencing: the reader may exist
+    // before the flag is set, but must observe it by the time put() runs.
+    HttpBody::value_type value;
+
+    boost::beast::http::header<true> header;
+    HttpBody::reader reader(header, value);
+
+    value.setDiscardBody(true);
+
+    boost::system::error_code ec;
+    std::string chunk = "dropped-bytes";
+    std::size_t consumed = reader.put(boost::asio::buffer(chunk), ec);
+    EXPECT_FALSE(ec);
+    EXPECT_EQ(consumed, chunk.size());
+    EXPECT_TRUE(value.str().empty());
 }
 
 } // namespace

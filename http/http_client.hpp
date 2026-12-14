@@ -3,38 +3,59 @@
 // SPDX-FileCopyrightText: Copyright 2020 Intel Corporation
 #pragma once
 
+#include "bmcweb_config.h"
+
 #include "async_resolve.hpp"
+#include "boost_formatters.hpp"
 #include "http_body.hpp"
 #include "http_response.hpp"
 #include "logging.hpp"
 #include "ssl_key_handler.hpp"
 
+#include <openssl/err.h>
+#include <openssl/tls1.h>
+
 #include <boost/asio/connect.hpp>
+#include <boost/asio/error.hpp>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/address.hpp>
-#include <boost/asio/ip/basic_endpoint.hpp>
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/ssl/context.hpp>
 #include <boost/asio/ssl/error.hpp>
 #include <boost/asio/ssl/stream.hpp>
+#include <boost/asio/ssl/stream_base.hpp>
 #include <boost/asio/steady_timer.hpp>
+#include <boost/beast/core/error.hpp>
 #include <boost/beast/core/flat_static_buffer.hpp>
+#include <boost/beast/http/field.hpp>
+#include <boost/beast/http/fields.hpp>
 #include <boost/beast/http/message.hpp>
-#include <boost/beast/http/message_generator.hpp>
 #include <boost/beast/http/parser.hpp>
 #include <boost/beast/http/read.hpp>
+#include <boost/beast/http/status.hpp>
+#include <boost/beast/http/verb.hpp>
 #include <boost/beast/http/write.hpp>
 #include <boost/container/devector.hpp>
+#include <boost/optional/optional.hpp>
+#include <boost/system/errc.hpp>
 #include <boost/system/error_code.hpp>
-#include <boost/url/format.hpp>
+#include <boost/url/host_type.hpp>
 #include <boost/url/url.hpp>
 #include <boost/url/url_view_base.hpp>
 
+#include <chrono>
+#include <cstdint>
 #include <cstdlib>
+#include <format>
 #include <functional>
 #include <memory>
-#include <queue>
+#include <optional>
 #include <string>
+#include <string_view>
+#include <type_traits>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace crow
 {
@@ -129,7 +150,7 @@ class ConnectionInfo : public std::enable_shared_from_this<ConnectionInfo>
     boost::beast::flat_static_buffer<httpReadBufferSize> buffer;
     Response res;
 
-    // Ascync callables
+    // Async callables
     std::function<void(bool, uint32_t, Response&)> callback;
 
     boost::asio::io_context& ioc;
@@ -176,10 +197,32 @@ class ConnectionInfo : public std::enable_shared_from_this<ConnectionInfo>
     {
         state = ConnState::resolveInProgress;
         BMCWEB_LOG_DEBUG("Trying to resolve: {}, id: {}", host, connId);
+        boost::urls::host_type hostType = host.host_type();
+        if (hostType == boost::urls::host_type::name)
+        {
+            resolver.async_resolve(
+                host.encoded_host_address(), host.port(),
+                std::bind_front(&ConnectionInfo::afterResolve, this,
+                                shared_from_this()));
 
-        resolver.async_resolve(host.encoded_host_address(), host.port(),
-                               std::bind_front(&ConnectionInfo::afterResolve,
-                                               this, shared_from_this()));
+            return;
+        }
+        // If we already have an ip address, no need to resolve
+        Resolver::results_type ip;
+        boost::system::error_code ec;
+        boost::asio::ip::address addr =
+            boost::asio::ip::make_address(host.host_address(), ec);
+
+        if (ec)
+        {
+            BMCWEB_LOG_ERROR(
+                "Failed to parse already-parsed ip address.  This should not happen {}",
+                host.host_address());
+            return;
+        }
+        boost::asio::ip::tcp::endpoint end(addr, host.port_number());
+        ip.push_back(std::move(end));
+        afterResolve(shared_from_this(), boost::system::error_code(), ip);
     }
 
     void afterResolve(const std::shared_ptr<ConnectionInfo>& /*self*/,
@@ -232,8 +275,8 @@ class ConnectionInfo : public std::enable_shared_from_this<ConnectionInfo>
         if (ec)
         {
             BMCWEB_LOG_ERROR("Connect {}:{}, id: {} failed: {}",
-                             endpoint.address().to_string(), endpoint.port(),
-                             connId, ec.message());
+                             host.encoded_host_address(), host.port(), connId,
+                             ec.message());
             state = ConnState::connectFailed;
             waitAndRetry();
             return;
@@ -256,13 +299,13 @@ class ConnectionInfo : public std::enable_shared_from_this<ConnectionInfo>
         {
             return;
         }
+        auto& ssl = *sslConn;
         state = ConnState::handshakeInProgress;
         timer.expires_after(std::chrono::seconds(30));
         timer.async_wait(std::bind_front(onTimeout, weak_from_this()));
-        sslConn->async_handshake(
-            boost::asio::ssl::stream_base::client,
-            std::bind_front(&ConnectionInfo::afterSslHandshake, this,
-                            shared_from_this()));
+        ssl.async_handshake(boost::asio::ssl::stream_base::client,
+                            std::bind_front(&ConnectionInfo::afterSslHandshake,
+                                            this, shared_from_this()));
     }
 
     void afterSslHandshake(const std::shared_ptr<ConnectionInfo>& /*self*/,
@@ -367,7 +410,7 @@ class ConnectionInfo : public std::enable_shared_from_this<ConnectionInfo>
 
     void afterRead(const std::shared_ptr<ConnectionInfo>& /*self*/,
                    const boost::beast::error_code& ec,
-                   const std::size_t& bytesTransferred)
+                   const std::size_t bytesTransferred)
     {
         // The operation already timed out.  We don't want do continue down
         // this branch
@@ -596,16 +639,8 @@ class ConnectionInfo : public std::enable_shared_from_this<ConnectionInfo>
         }
         // Create a null terminated string for SSL
         std::string hostname(host.encoded_host_address());
-        // NOTE: The SSL_set_tlsext_host_name is defined in tlsv1.h header
-        // file but its having old style casting (name is cast to void*).
-        // Since bmcweb compiler treats all old-style-cast as error, its
-        // causing the build failure. So replaced the same macro inline and
-        // did corrected the code by doing static_cast to viod*. This has to
-        // be fixed in openssl library in long run. Set SNI Hostname (many
-        // hosts need this to handshake successfully)
-        if (SSL_ctrl(sslConn->native_handle(), SSL_CTRL_SET_TLSEXT_HOSTNAME,
-                     TLSEXT_NAMETYPE_host_name,
-                     static_cast<void*>(hostname.data())) == 0)
+        if (SSL_set_tlsext_host_name(sslConn->native_handle(),
+                                     hostname.data()) == 0)
 
         {
             boost::beast::error_code ec{static_cast<int>(::ERR_get_error()),

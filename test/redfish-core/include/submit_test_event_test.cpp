@@ -1,21 +1,23 @@
-#include "event_service_store.hpp"
+#include "event_service_manager.hpp"
 #include "subscription.hpp"
 
-#include <boost/asio/io_context.hpp>
 #include <boost/url/url.hpp>
 
-#include <memory>
 #include <string>
 #include <vector>
 
+#include <gmock/gmock.h>
 #include <gtest/gtest.h>
+
+using ::testing::Optional;
+using ::testing::StrEq;
+
 namespace redfish
 {
 static TestEvent createTestEvent()
 {
     TestEvent testEvent;
     testEvent.eventGroupId = 1;
-    testEvent.eventId = "dummyEvent";
     testEvent.eventTimestamp = "2021-01";
     testEvent.message = "Test Message";
     testEvent.messageArgs = std::vector<std::string>{"arg1", "arg2"};
@@ -26,10 +28,11 @@ static TestEvent createTestEvent()
     return testEvent;
 }
 
-TEST(Subscription, submitTestEVent)
+TEST(EventServiceManager, submitTestEVent)
 {
     try
     {
+<<<<<<< HEAD
         boost::asio::io_context io;
         boost::urls::url url;
         auto userSubscription =
@@ -46,6 +49,17 @@ TEST(Subscription, submitTestEVent)
             TestEvent testEvent;
             testEvent.eventGroupId = 1;
             testEvent.eventId = "GPU-RST-RECOMM-EVENT";
+=======
+        boost::urls::url url;
+        EventServiceManager& evt = EventServiceManager::getInstance();
+        {
+            TestEvent testEvent;
+            EXPECT_TRUE(evt.sendTestEventLog(testEvent));
+        }
+        {
+            TestEvent testEvent;
+            testEvent.eventGroupId = 1;
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
             testEvent.eventTimestamp = "2021-01-01T00:00:00Z";
             testEvent.message = "Custom Message";
             testEvent.messageArgs =
@@ -55,6 +69,7 @@ TEST(Subscription, submitTestEVent)
             testEvent.resolution =
                 "Reset the GPU at the next service window since the ECC errors are contained";
             testEvent.severity = "Informational";
+<<<<<<< HEAD
             EXPECT_TRUE(sub->sendTestEventLog(testEvent));
         }
         {
@@ -104,6 +119,26 @@ TEST(Subscription, submitTestEVent)
             {
                 EXPECT_EQ(testEvent.severity.value(), "whatever");
             }
+=======
+            EXPECT_TRUE(evt.sendTestEventLog(testEvent));
+        }
+        {
+            TestEvent testEvent = createTestEvent();
+
+            bool result = evt.sendTestEventLog(testEvent);
+
+            EXPECT_TRUE(result);
+            EXPECT_THAT(testEvent.eventGroupId, Optional(1));
+            EXPECT_THAT(testEvent.eventTimestamp, Optional(StrEq("2021-01")));
+            EXPECT_THAT(testEvent.message, Optional(StrEq("Test Message")));
+            EXPECT_THAT(testEvent.messageId,
+                        Optional(StrEq("Dummy message ID")));
+            EXPECT_THAT(testEvent.originOfCondition,
+                        Optional(StrEq("/redfish/v1/Chassis/GPU_SXM_1")));
+            EXPECT_THAT(testEvent.resolution,
+                        Optional(StrEq("custom resolution")));
+            EXPECT_THAT(testEvent.severity, Optional(StrEq("whatever")));
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
         }
     }
     catch (const std::exception& e)

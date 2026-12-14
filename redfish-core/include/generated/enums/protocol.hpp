@@ -50,6 +50,8 @@ enum class Protocol{
     UPI,
     QPI,
     eMMC,
+    UET,
+    UALink,
 };
 
 NLOHMANN_JSON_SERIALIZE_ENUM(Protocol, {
@@ -95,7 +97,9 @@ NLOHMANN_JSON_SERIALIZE_ENUM(Protocol, {
     {Protocol::UPI, "UPI"},
     {Protocol::QPI, "QPI"},
     {Protocol::eMMC, "eMMC"},
+    {Protocol::UET, "UET"},
+    {Protocol::UALink, "UALink"},
 });
 
-}
 // clang-format on
+} // namespace protocol

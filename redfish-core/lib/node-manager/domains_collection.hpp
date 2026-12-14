@@ -367,13 +367,13 @@ static void getLimitingPolicies(
         "xyz.openbmc_project.NodeManager.PolicyManager", "GetSelectedPolicies");
 }
 
-void getDomainObjectPath(const crow::Request& req,
+void getDomainObjectPath(const crow::Request& /*req*/,
                          const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                          const std::string& domainName,
                          std::function<void(const std::string&)> handler)
 {
     crow::connections::systemBus->async_method_call(
-        [req, asyncResp, domainName,
+        [asyncResp, domainName,
          handler](const boost::system::error_code ec,
                   const std::vector<std::string>& objects) {
             if (ec)
@@ -512,7 +512,7 @@ inline void requestRoutesNodeManagerDomains([[maybe_unused]] App& app)
                     return;
                 }
                 asyncResp->res.clearHeader(boost::beast::http::field::allow);
-                asyncResp->res.addHeader("Allow", "GET, PATCH");
+                asyncResp->res.addHeader("Allow", "GET, HEAD, PATCH");
                 getDomainObjectPath(
                     req, asyncResp, domainName,
                     [asyncResp,
@@ -526,14 +526,14 @@ inline void requestRoutesNodeManagerDomains([[maybe_unused]] App& app)
         .privileges(redfish::privileges::privilegeSetLogin)
         .methods(boost::beast::http::verb::post,
                  boost::beast::http::verb::delete_)(
-            [](const crow::Request& req,
+            [](const crow::Request&,
                const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                const std::string& domainName) {
                 asyncResp->res.clearHeader(boost::beast::http::field::allow);
 
                 std::function<void(const std::string&)> handler;
                 crow::connections::systemBus->async_method_call(
-                    [req, asyncResp, domainName,
+                    [asyncResp, domainName,
                      handler](const boost::system::error_code ec,
                               const std::vector<std::string>& objects) {
                         if (ec)
@@ -566,7 +566,8 @@ inline void requestRoutesNodeManagerDomains([[maybe_unused]] App& app)
                         }
                         else
                         {
-                            asyncResp->res.addHeader("Allow", "GET, PATCH");
+                            asyncResp->res.addHeader("Allow",
+                                                     "GET, HEAD, PATCH");
                             messages::operationNotAllowed(asyncResp->res);
                             return;
                         }
@@ -585,16 +586,17 @@ inline void requestRoutesNodeManagerDomains([[maybe_unused]] App& app)
                const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                const std::string& domainName) {
                 asyncResp->res.clearHeader(boost::beast::http::field::allow);
-                asyncResp->res.addHeader("Allow", "GET, PATCH");
+                asyncResp->res.addHeader("Allow", "GET, HEAD, PATCH");
+                auto reqCopy = std::make_shared<crow::Request>(req.copy());
 
                 getDomainObjectPath(
                     req, asyncResp, domainName,
-                    [req, asyncResp,
+                    [reqCopy, asyncResp,
                      domainName](const std::string& domainObjectPath) {
                         std::optional<nlohmann::json> capabilitiesCollection;
                         std::optional<nlohmann::json> limitBiasCollection;
                         if (!json_util::readJsonAction(
-                                req, asyncResp->res, "Capabilities",
+                                *reqCopy, asyncResp->res, "Capabilities",
                                 capabilitiesCollection, "LimitBias",
                                 limitBiasCollection))
                         {
@@ -638,7 +640,7 @@ inline void requestRoutesNodeManagerDomains([[maybe_unused]] App& app)
                 BMCWEB_LOG_DEBUG("Domain.ResetStatistics");
                 getDomainObjectPath(
                     req, asyncResp, domainName,
-                    [req, asyncResp,
+                    [asyncResp,
                      domainName](const std::string& domainObjectPath) {
                         resetStatistics(asyncResp, domainObjectPath);
 
@@ -659,11 +661,12 @@ inline void requestRoutesNodeManagerDomains([[maybe_unused]] App& app)
             [](const crow::Request& req,
                const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                const std::string& domainName) {
+                auto reqCopy = std::make_shared<crow::Request>(req.copy());
                 getDomainObjectPath(
                     req, asyncResp, domainName,
-                    [req, asyncResp,
+                    [reqCopy, asyncResp,
                      domainName](const std::string& domainObjectPath) {
-                        changeDbusObjectState(req, asyncResp, domainName,
+                        changeDbusObjectState(*reqCopy, asyncResp, domainName,
                                               "NmDomain.ChangeState",
                                               domainObjectPath);
                         return;

@@ -3,18 +3,24 @@
 #pragma once
 
 #include "app.hpp"
+#include "async_resp.hpp"
+#include "error_messages.hpp"
 #include "generated/enums/resource.hpp"
-#include "logging.hpp"
+#include "http_request.hpp"
 #include "query.hpp"
 #include "registries/privilege_registry.hpp"
 #include "utils/chassis_utils.hpp"
 
+#include <boost/beast/http/field.hpp>
+#include <boost/beast/http/verb.hpp>
 #include <boost/url/format.hpp>
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace redfish
 {
@@ -91,11 +97,12 @@ inline void getCollectionOfPSUMembers(
     std::span<const std::string_view> interfaces,
     const std::vector<std::pair<
         std::string, std::variant<uint8_t, std::string, bool>>>& propertiesList,
+    bool redundancyEnabled,
     const char* subtree = "/xyz/openbmc_project/power/power_supplies/")
 {
     dbus::utility::getSubTreePaths(
         subtree, 0, interfaces,
-        [collectionPath, propertiesList, asyncResp](
+        [collectionPath, propertiesList, redundancyEnabled, asyncResp](
             const boost::system::error_code& ec,
             const dbus::utility::MapperGetSubTreePathsResponse& objects) {
             if (ec)
@@ -128,7 +135,8 @@ inline void getCollectionOfPSUMembers(
                 memberArray.push_back(memberObject);
             }
             redundancyGroup["RedundancyGroup"] = std::move(memberArray);
-            redundancyGroup["RedundancyType"] = "Failover";
+            redundancyGroup["RedundancyType"] =
+                redundancyEnabled ? "Failover" : "NotRedundant";
             redundancyGroup["Status"]["State"] = "UnavailableOffline";
             redundancyGroup["Status"]["Health"] = "OK";
             for (const std::pair<std::string,
@@ -160,32 +168,43 @@ inline void getCollectionOfPSUMembers(
 }
 inline void getPSURedundancy(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    const std::string& chassisId,
-    const std::optional<std::string>& validChassisPath)
+    const std::string& chassisId)
 {
-    crow::connections::systemBus->async_method_call(
-        [asyncResp, chassisId, validChassisPath](
-            const boost::system::error_code ec2,
-            const std::vector<std::pair<
-                std::string, std::variant<uint8_t, std::string, bool>>>&
-                propertiesList) {
-            if (ec2)
+    sdbusplus::asio::getProperty<bool>(
+        *crow::connections::systemBus, "xyz.openbmc_project.Settings",
+        "/xyz/openbmc_project/control/power_supply_redundancy",
+        "xyz.openbmc_project.Control.PowerSupplyRedundancy",
+        "PowerSupplyRedundancyEnabled",
+        [asyncResp, chassisId](const boost::system::error_code& ec,
+                               bool redundancyEnabled) {
+            if (ec)
             {
                 return;
             }
-            constexpr std::array<std::string_view, 1> interface{
-                "xyz.openbmc_project.PsuStatus"};
-            getCollectionOfPSUMembers(
-                asyncResp,
-                boost::urls::format(
-                    "/redfish/v1/Chassis/{}/PowerSubsystem/PowerSupplies",
-                    chassisId),
-                interface, propertiesList);
-        },
-        "xyz.openbmc_project.PSURedundancy",
-        "/xyz/openbmc_project/control/power_supply_redundancy",
-        "org.freedesktop.DBus.Properties", "GetAll",
-        "xyz.openbmc_project.Control.PowerSupplyRedundancy");
+            crow::connections::systemBus->async_method_call(
+                [asyncResp, chassisId, redundancyEnabled](
+                    const boost::system::error_code ec2,
+                    const std::vector<std::pair<
+                        std::string, std::variant<uint8_t, std::string, bool>>>&
+                        propertiesList) {
+                    if (ec2)
+                    {
+                        return;
+                    }
+                    constexpr std::array<std::string_view, 1> interface{
+                        "xyz.openbmc_project.PsuStatus"};
+                    getCollectionOfPSUMembers(
+                        asyncResp,
+                        boost::urls::format(
+                            "/redfish/v1/Chassis/{}/PowerSubsystem/PowerSupplies",
+                            chassisId),
+                        interface, propertiesList, redundancyEnabled);
+                },
+                "xyz.openbmc_project.PSURedundancy",
+                "/xyz/openbmc_project/control/power_supply_redundancy",
+                "org.freedesktop.DBus.Properties", "GetAll",
+                "xyz.openbmc_project.Control.PowerSupplyRedundancy");
+        });
 }
 
 inline void doPowerSubsystemCollection(
@@ -215,7 +234,7 @@ inline void doPowerSubsystemCollection(
     asyncResp->res.jsonValue["PowerSupplies"]["@odata.id"] =
         boost::urls::format(
             "/redfish/v1/Chassis/{}/PowerSubsystem/PowerSupplies", chassisId);
-    getPSURedundancy(asyncResp, chassisId, validChassisPath);
+    getPSURedundancy(asyncResp, chassisId);
     getPSUMonitorProperties(asyncResp);
 }
 

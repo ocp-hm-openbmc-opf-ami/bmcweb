@@ -2,19 +2,21 @@
 // SPDX-FileCopyrightText: Copyright OpenBMC Authors
 #pragma once
 #include "dbus_singleton.hpp"
-#include "dbus_utility.hpp"
-#include "persistent_data.hpp"
+#include "sessions.hpp"
 
 #include <sdbusplus/bus/match.hpp>
-#include <sdbusplus/message/types.hpp>
+#include <sdbusplus/message.hpp>
+#include <sdbusplus/message/native_types.hpp>
+
+#include <string>
 
 namespace bmcweb
 {
 
 inline void onUserRemoved(sdbusplus::message_t& msg)
 {
-    sdbusplus::message::object_path p;
-    msg.read(p);
+    auto p = msg.unpack<sdbusplus::message::object_path>();
+
     std::string username = p.filename();
     persistent_data::SessionStore::getInstance().removeSessionsByUsername(
         username);

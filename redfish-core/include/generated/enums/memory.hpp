@@ -43,6 +43,8 @@ enum class MemoryDeviceType{
     HBM2,
     HBM2E,
     HBM3,
+    HBM3E,
+    HBM4,
     GDDR,
     GDDR2,
     GDDR3,
@@ -50,9 +52,11 @@ enum class MemoryDeviceType{
     GDDR5,
     GDDR5X,
     GDDR6,
+    GDDR7,
     DDR5,
     OEM,
     LPDDR5_SDRAM,
+    DDR5_MRDIMM,
 };
 
 enum class BaseModuleType{
@@ -68,6 +72,7 @@ enum class BaseModuleType{
     SO_DIMM_16b,
     SO_DIMM_32b,
     Die,
+    CAMM,
 };
 
 enum class MemoryMedia{
@@ -146,6 +151,8 @@ NLOHMANN_JSON_SERIALIZE_ENUM(MemoryDeviceType, {
     {MemoryDeviceType::HBM2, "HBM2"},
     {MemoryDeviceType::HBM2E, "HBM2E"},
     {MemoryDeviceType::HBM3, "HBM3"},
+    {MemoryDeviceType::HBM3E, "HBM3E"},
+    {MemoryDeviceType::HBM4, "HBM4"},
     {MemoryDeviceType::GDDR, "GDDR"},
     {MemoryDeviceType::GDDR2, "GDDR2"},
     {MemoryDeviceType::GDDR3, "GDDR3"},
@@ -153,9 +160,11 @@ NLOHMANN_JSON_SERIALIZE_ENUM(MemoryDeviceType, {
     {MemoryDeviceType::GDDR5, "GDDR5"},
     {MemoryDeviceType::GDDR5X, "GDDR5X"},
     {MemoryDeviceType::GDDR6, "GDDR6"},
+    {MemoryDeviceType::GDDR7, "GDDR7"},
     {MemoryDeviceType::DDR5, "DDR5"},
     {MemoryDeviceType::OEM, "OEM"},
     {MemoryDeviceType::LPDDR5_SDRAM, "LPDDR5_SDRAM"},
+    {MemoryDeviceType::DDR5_MRDIMM, "DDR5_MRDIMM"},
 });
 
 NLOHMANN_JSON_SERIALIZE_ENUM(BaseModuleType, {
@@ -171,6 +180,7 @@ NLOHMANN_JSON_SERIALIZE_ENUM(BaseModuleType, {
     {BaseModuleType::SO_DIMM_16b, "SO_DIMM_16b"},
     {BaseModuleType::SO_DIMM_32b, "SO_DIMM_32b"},
     {BaseModuleType::Die, "Die"},
+    {BaseModuleType::CAMM, "CAMM"},
 });
 
 NLOHMANN_JSON_SERIALIZE_ENUM(MemoryMedia, {
@@ -213,5 +223,5 @@ NLOHMANN_JSON_SERIALIZE_ENUM(OperatingMemoryModes, {
     {OperatingMemoryModes::Block, "Block"},
 });
 
-}
 // clang-format on
+} // namespace memory

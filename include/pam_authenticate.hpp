@@ -2,16 +2,28 @@
 // SPDX-FileCopyrightText: Copyright OpenBMC Authors
 #pragma once
 
+#include "logging.hpp"
+
 #include <security/pam_appl.h>
 #include <systemd/sd-journal.h>
 
 #include <dbus_utility.hpp>
 
+// misc-include-cleaner complains if this isn't included,
+// modernize-deprecated-headers complains if it is included.
+// NOLINTNEXTLINE(modernize-deprecated-headers)
+#include <string.h>
+
+#include <algorithm>
+#include <cstddef>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <variant>
+#include <vector>
 
 struct PasswordData
 {
@@ -51,6 +63,7 @@ struct PasswordData
                 {
                     return PAM_CONV_ERR;
                 }
+                // NOLINTNEXTLINE(misc-include-cleaner)
                 response.resp = strdup(iter->value.c_str());
                 return PAM_SUCCESS;
             }
@@ -204,6 +217,23 @@ inline int pamAuthenticateUser(
 
     retval = pam_authenticate(localAuthHandle,
                               PAM_SILENT | PAM_DISALLOW_NULL_AUTHTOK);
+    if (retval == PAM_SUCCESS)
+    {
+        // Get the username PAM actually logged in, and compare it with the
+        // username the user typed (case-sensitive). If they differ, or the
+        // name can't be read, treat it as a failed login.
+        const void* pamUser = nullptr;
+        if ((pam_get_item(localAuthHandle, PAM_USER, &pamUser) !=
+             PAM_SUCCESS) ||
+            (pamUser == nullptr) ||
+            (userStr != static_cast<const char*>(pamUser)))
+        {
+            BMCWEB_LOG_WARNING(
+                "Authenticated username differs from requested user {}",
+                userStr);
+            retval = PAM_AUTH_ERR;
+        }
+    }
     if (retval != PAM_SUCCESS)
     {
         if (serviceWebserver)

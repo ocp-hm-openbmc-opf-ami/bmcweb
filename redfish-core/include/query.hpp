@@ -12,8 +12,8 @@
 #include "logging.hpp"
 #include "utils/query_param.hpp"
 
+#include <boost/beast/http/field.hpp>
 #include <boost/beast/http/verb.hpp>
-#include <boost/url/params_view.hpp>
 #include <boost/url/url_view.hpp>
 
 #include <functional>
@@ -73,10 +73,10 @@ inline void afterIfMatchRequest(
     const std::shared_ptr<crow::Request>& req, const std::string& ifMatchHeader,
     const crow::Response& resIn)
 {
-    std::string computedEtag = resIn.computeEtag();
-    BMCWEB_LOG_DEBUG("User provided if-match etag {} computed etag {}",
-                     ifMatchHeader, computedEtag);
-    if (computedEtag != ifMatchHeader)
+    std::string currentEtag = resIn.getCurrentEtag();
+    BMCWEB_LOG_DEBUG("User provided if-match etag {} current etag {}",
+                     ifMatchHeader, currentEtag);
+    if (currentEtag != ifMatchHeader)
     {
         messages::preconditionFailed(asyncResp->res);
         return;
@@ -148,7 +148,7 @@ inline bool handleIfMatch(crow::App& app, const crow::Request& req,
     // a full copy to restart it.
     getReqAsyncResp->res.setCompleteRequestHandler(std::bind_front(
         afterIfMatchRequest, std::ref(app), asyncResp,
-        std::make_shared<crow::Request>(req), std::move(ifMatch)));
+        std::make_shared<crow::Request>(req.copy()), std::move(ifMatch)));
 
     app.handle(getReq, getReqAsyncResp, true);
     return false;
@@ -195,6 +195,19 @@ inline bool handleIfMatch(crow::App& app, const crow::Request& req,
         return false;
     }
 
+    if constexpr (!BMCWEB_INSECURE_DISABLE_AUTH)
+    {
+        // Handle unauthorized expand query parameters for service root example
+        // /redfish/v1/?$expand=< >
+        if (req.session == nullptr &&
+            queryOpt->expandType != query_param::ExpandType::None)
+        {
+            messages::resourceAtUriUnauthorized(asyncResp->res, req.url(),
+                                                "Invalid username or password");
+            return false;
+        }
+    }
+
     if (!handleIfMatch(app, req, asyncResp))
     {
         return false;
@@ -205,7 +218,7 @@ inline bool handleIfMatch(crow::App& app, const crow::Request& req,
     if constexpr (BMCWEB_REDFISH_AGGREGATION)
     {
         needToCallHandlers =
-            RedfishAggregator::beginAggregation(req, asyncResp) ==
+            RedfishAggregator::getInstance().beginAggregation(req, asyncResp) ==
             Result::LocalHandle;
 
         // If the request should be forwarded to a satellite BMC then we don't
@@ -218,15 +231,27 @@ inline bool handleIfMatch(crow::App& app, const crow::Request& req,
     {
         return needToCallHandlers;
     }
+    // make a copy of the request because older request goes out of scope
+    // trying to access it after it goes out of scope will cause a crash
+    // Create a copy of the request using shared_ptr
+
+    // The lambda capture of newReq by value in the lambda is causing problems
+    // because the lambda needs to be copy-constructible, but crow::Request
+    // isn't copy-constructible. So we use a shared_ptr to the request to avoid
+    // copying the request.
+    // TODO: making a copy for every GET request is expensive,
+    // Cleanup is required here.
+    auto newReq = std::make_shared<crow::Request>(req.copy());
 
     delegated = query_param::delegate(queryCapabilities, *queryOpt);
     std::function<void(crow::Response&)> handler =
         asyncResp->res.releaseCompleteRequestHandler();
 
     asyncResp->res.setCompleteRequestHandler(
-        [&app, req, handler(std::move(handler)), query{std::move(*queryOpt)},
-         delegated{delegated}](crow::Response& resIn) mutable {
-            processAllParams(app, query, delegated, handler, resIn, req);
+        [&app, handler(std::move(handler)), query{std::move(*queryOpt)},
+         delegated{delegated},
+         newReq{std::move(newReq)}](crow::Response& resIn) mutable {
+            processAllParams(app, query, delegated, handler, resIn, *newReq);
         });
 
     return needToCallHandlers;

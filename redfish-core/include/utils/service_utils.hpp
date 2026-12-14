@@ -471,10 +471,10 @@ inline void setEnabled(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
             }
 
             // The Redfish property will not be populated in if service is not
-            // found, return PropertyUnknown for PATCH request
+            // found, return PropertyNotApplicable for PATCH request
             if (!serviceFound)
             {
-                messages::propertyUnknown(asyncResp->res, "Enabled");
+                messages::propertyNotApplicable(asyncResp->res, "Enabled");
                 return;
             }
         },
@@ -508,10 +508,10 @@ inline void setPortNumber(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
             }
 
             // The Redfish property will not be populated in if service is not
-            // found, return PropertyUnknown for PATCH request
+            // found, return PropertyNotApplicable for PATCH request
             if (!serviceFound)
             {
-                messages::propertyUnknown(asyncResp->res, "Enabled");
+                messages::propertyNotApplicable(asyncResp->res, "Enabled");
                 return;
             }
         },

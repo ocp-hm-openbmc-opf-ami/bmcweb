@@ -7,6 +7,10 @@
  * for Redfish DMTF defined schemas.
  * DO NOT modify this file outside of running the
  * ami_update_schemas.py script.
+<<<<<<< HEAD
+=======
+ * DMTF Tag Version: 2026.2
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
  ***************************************************************/
 // clang-format off
 #include <array>
@@ -18,6 +22,7 @@ namespace redfish
 namespace schema
 {
 
+<<<<<<< HEAD
 // Map of schema name to its latest version string.
 // e.g. {"Chassis", "v1_26_0"} means the @odata.type would be
 // "#Chassis.v1_26_0.Chassis"
@@ -28,12 +33,24 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 381>
         {"AccelerationFunctionCollection", ""},
         {"AccountService", "v1_17_0"},
         {"ActionInfo", "v1_4_2"},
+=======
+constexpr std::array<std::pair<std::string_view, std::string_view>, 383>
+    schemaVersions{{
+        {"AccelerationFunction", "v1_0_5"},
+        {"AccelerationFunctionCollection", ""},
+        {"AccountService", "v1_19_0"},
+        {"ActionInfo", "v1_6_0"},
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
         {"AddressPool", "v1_3_0"},
         {"AddressPoolCollection", ""},
         {"Aggregate", "v1_0_3"},
         {"AggregateCollection", ""},
         {"AggregationService", "v1_0_3"},
+<<<<<<< HEAD
         {"AggregationSource", "v1_4_3"},
+=======
+        {"AggregationSource", "v1_6_0"},
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
         {"AggregationSourceCollection", ""},
         {"AllowDeny", "v1_0_3"},
         {"AllowDenyCollection", ""},
@@ -57,6 +74,10 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 381>
         {"AmiBRCMSL8Volume", "v1_0_0"},
         {"AmiBRCMStorage", "v1_0_0"},
         {"AmiBiosTable", "v1_0_0"},
+<<<<<<< HEAD
+=======
+        {"AmiBiosTableTags", "v1_0_0"},
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
         {"AmiCaCert", "v1_0_0"},
         {"AmiCertificate", "v1_0_0"},
         {"AmiChassis", "v1_0_0"},
@@ -67,6 +88,10 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 381>
         {"AmiEventService", "v1_0_0"},
         {"AmiExternalAccountProvider", "v1_0_0"},
         {"AmiFirewallConfiguration", "v1_0_0"},
+<<<<<<< HEAD
+=======
+	{"AmiFirmwareProvisioning", "v1_0_0"},
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
         {"AmiInventoryCRC", "v1_0_0"},
         {"AmiInventoryStatus", "v1_0_0"},
         {"AmiJpeg", "v1_0_0"},
@@ -84,6 +109,10 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 381>
         {"AmiManagerAccount", "v1_0_0"},
         {"AmiManagerNetworkProtocol", "v1_1_0"},
         {"AmiMemoryMetrics", "v1_0_0"},
+<<<<<<< HEAD
+=======
+        {"AmiMemoryResilienceTechnology", ""},
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
         {"AmiNVMeMIController", "v1_0_0"},
         {"AmiNVMeMIDrive", "v1_0_0"},
         {"AmiNVMeMIPort", "v1_0_0"},
@@ -110,6 +139,7 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 381>
         {"AmiVirtualMedia", "v1_0_0"},
         {"Application", "v1_0_1"},
         {"ApplicationCollection", ""},
+<<<<<<< HEAD
         {"Assembly", "v1_5_1"},
         {"AttributeRegistry", "v1_3_9"},
         {"AutomationInstrumentation", "v1_0_0"},
@@ -138,20 +168,58 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 381>
         {"CircuitCollection", ""},
         {"CollectionCapabilities", "v1_4_1"},
         {"ComponentIntegrity", "v1_3_0"},
+=======
+        {"Assembly", "v1_6_1"},
+        {"AttributeRegistry", "v1_5_1"},
+        {"AutomationInstrumentation", "v1_0_0"},
+        {"AutomationNode", "v1_0_0"},
+        {"AutomationNodeCollection", ""},
+        {"Battery", "v1_5_0"},
+        {"BatteryCollection", ""},
+        {"BatteryMetrics", "v1_1_0"},
+        {"Bios", "v1_3_0"},
+        {"BootOption", "v1_0_6"},
+        {"BootOptionCollection", ""},
+        {"CXLLogicalDevice", "v1_5_0"},
+        {"CXLLogicalDeviceCollection", ""},
+        {"Cable", "v1_3_0"},
+        {"CableCollection", ""},
+        {"Certificate", "v1_11_0"},
+        {"CertificateCollection", ""},
+        {"CertificateEnrollment", "v1_0_2"},
+        {"CertificateEnrollmentCollection", ""},
+        {"CertificateLocations", "v1_0_4"},
+        {"CertificateService", "v1_2_2"},
+        {"Chassis", "v1_29_0"},
+        {"ChassisCollection", ""},
+        {"Circuit", "v1_10_0"},
+        {"CircuitCollection", ""},
+        {"CollectionCapabilities", "v1_4_1"},
+        {"ComponentIntegrity", "v1_5_0"},
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
         {"ComponentIntegrityCollection", ""},
         {"CompositionReservation", "v1_0_2"},
         {"CompositionReservationCollection", ""},
         {"CompositionService", "v1_2_3"},
+<<<<<<< HEAD
         {"ComputerSystem", "v1_23_1"},
         {"ComputerSystemCollection", ""},
         {"Connection", "v1_4_0"},
         {"ConnectionCollection", ""},
         {"ConnectionMethod", "v1_1_1"},
+=======
+        {"ComputerSystem", "v1_29_0"},
+        {"ComputerSystemCollection", ""},
+        {"Connection", "v1_4_0"},
+        {"ConnectionCollection", ""},
+        {"ConnectionMethod", "v1_3_0"},
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
         {"ConnectionMethodCollection", ""},
         {"Container", "v1_0_1"},
         {"ContainerCollection", ""},
         {"ContainerImage", "v1_0_1"},
         {"ContainerImageCollection", ""},
+<<<<<<< HEAD
         {"Control", "v1_6_0"},
         {"ControlCollection", ""},
         {"CoolantConnector", "v1_1_0"},
@@ -159,19 +227,35 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 381>
         {"CoolingLoop", "v1_0_3"},
         {"CoolingLoopCollection", ""},
         {"CoolingUnit", "v1_2_0"},
+=======
+        {"Control", "v1_8_1"},
+        {"ControlCollection", ""},
+        {"CoolantConnector", "v1_5_0"},
+        {"CoolantConnectorCollection", ""},
+        {"CoolingLoop", "v1_1_0"},
+        {"CoolingLoopCollection", ""},
+        {"CoolingUnit", "v1_6_0"},
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
         {"CoolingUnitCollection", ""},
         {"CupsPolicy", "v1_0_0"},
         {"CupsPolicyCollection", ""},
         {"CupsSensorCollection", ""},
         {"CupsService", "v1_0_0"},
+<<<<<<< HEAD
         {"DataStorageLoSCapabilities", "v1_2_2"},
         {"Drive", "v1_21_0"},
         {"DriveCollection", ""},
         {"DriveMetrics", "v1_2_1"},
+=======
+        {"Drive", "v1_22_0"},
+        {"DriveCollection", ""},
+        {"DriveMetrics", "v1_4_0"},
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
         {"Endpoint", "v1_8_2"},
         {"EndpointCollection", ""},
         {"EndpointGroup", "v1_3_4"},
         {"EndpointGroupCollection", ""},
+<<<<<<< HEAD
         {"EnvironmentMetrics", "v1_3_2"},
         {"EthernetInterface", "v1_12_3"},
         {"EthernetInterfaceCollection", ""},
@@ -182,32 +266,62 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 381>
         {"ExternalAccountProvider", "v1_8_0"},
         {"ExternalAccountProviderCollection", ""},
         {"Fabric", "v1_3_2"},
+=======
+        {"EnvironmentMetrics", "v1_7_0"},
+        {"EthernetInterface", "v1_12_6"},
+        {"EthernetInterfaceCollection", ""},
+        {"Event", "v1_14_0"},
+        {"EventDestination", "v1_17_1"},
+        {"EventDestinationCollection", ""},
+        {"EventService", "v1_12_0"},
+        {"ExternalAccountProvider", "v1_9_0"},
+        {"ExternalAccountProviderCollection", ""},
+        {"Fabric", "v1_4_0"},
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
         {"FabricAdapter", "v1_5_3"},
         {"FabricAdapterCollection", ""},
         {"FabricCollection", ""},
         {"Facility", "v1_4_2"},
         {"FacilityCollection", ""},
+<<<<<<< HEAD
         {"Fan", "v1_5_2"},
         {"FanCollection", ""},
         {"Filter", "v1_0_2"},
+=======
+        {"Fan", "v1_6_0"},
+        {"FanCollection", ""},
+        {"Filter", "v1_1_1"},
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
         {"FilterCollection", ""},
         {"GraphicsController", "v1_0_2"},
         {"GraphicsControllerCollection", ""},
         {"Heater", "v1_0_2"},
         {"HeaterCollection", ""},
         {"HeaterMetrics", "v1_0_2"},
+<<<<<<< HEAD
         {"HostInterface", "v1_3_3"},
         {"HostInterfaceCollection", ""},
         {"HostedStorageServices", ""},
         {"IPAddresses", "v1_1_5"},
         {"IntelManager", "v1_0_0"},
         {"Job", "v1_2_4"},
+=======
+        {"HostInterface", "v1_4_0"},
+        {"HostInterfaceCollection", ""},
+        {"IPAddresses", "v1_1_5"},
+        {"IntelManager", "v1_0_0"},
+        {"Job", "v1_3_0"},
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
         {"JobCollection", ""},
         {"JobDocument", "v1_0_0"},
         {"JobDocumentCollection", ""},
         {"JobExecutor", "v1_0_0"},
         {"JobExecutorCollection", ""},
+<<<<<<< HEAD
         {"JobService", "v1_0_6"},
+=======
+        {"JobService", "v1_1_0"},
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
         {"JsonSchemaFile", "v1_1_5"},
         {"JsonSchemaFileCollection", ""},
         {"Key", "v1_4_1"},
@@ -215,6 +329,7 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 381>
         {"KeyPolicy", "v1_0_1"},
         {"KeyPolicyCollection", ""},
         {"KeyService", "v1_0_1"},
+<<<<<<< HEAD
         {"LeakDetection", "v1_1_0"},
         {"LeakDetector", "v1_3_0"},
         {"LeakDetectorCollection", ""},
@@ -236,21 +351,53 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 381>
         {"MediaControllerCollection", ""},
         {"Memory", "v1_20_0"},
         {"MemoryChunks", "v1_6_2"},
+=======
+        {"LeakDetection", "v1_2_0"},
+        {"LeakDetector", "v1_6_1"},
+        {"LeakDetectorCollection", ""},
+        {"License", "v1_1_4"},
+        {"LicenseCollection", ""},
+        {"LicenseService", "v1_1_2"},
+        {"LogEntry", "v1_22_0"},
+        {"LogEntryCollection", ""},
+        {"LogService", "v1_9_0"},
+        {"LogServiceCollection", ""},
+        {"Manager", "v1_25_0"},
+        {"ManagerAccount", "v1_14_2"},
+        {"ManagerAccountCollection", ""},
+        {"ManagerCollection", ""},
+        {"ManagerDiagnosticData", "v1_2_3"},
+        {"ManagerNetworkProtocol", "v1_14_0"},
+        {"Manifest", "v1_1_2"},
+        {"MediaController", "v1_3_3"},
+        {"MediaControllerCollection", ""},
+        {"Memory", "v1_24_0"},
+        {"MemoryChunks", "v1_7_0"},
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
         {"MemoryChunksCollection", ""},
         {"MemoryCollection", ""},
         {"MemoryDomain", "v1_5_1"},
         {"MemoryDomainCollection", ""},
         {"MemoryExtent", "v1_0_0"},
         {"MemoryExtentCollection", ""},
+<<<<<<< HEAD
         {"MemoryMetrics", "v1_7_3"},
         {"MemoryRegion", "v1_0_3"},
         {"MemoryRegionCollection", ""},
         {"Message", "v1_3_0"},
         {"MessageRegistry", "v1_6_3"},
+=======
+        {"MemoryMetrics", "v1_8_0"},
+        {"MemoryRegion", "v1_1_0"},
+        {"MemoryRegionCollection", ""},
+        {"Message", "v1_4_0"},
+        {"MessageRegistry", "v1_9_0"},
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
         {"MessageRegistryCollection", ""},
         {"MessageRegistryFile", "v1_1_5"},
         {"MessageRegistryFileCollection", ""},
         {"MeterStateFeature", "v1_0_0"},
+<<<<<<< HEAD
         {"MetricDefinition", "v1_3_4"},
         {"MetricDefinitionCollection", ""},
         {"MetricReport", "v1_5_2"},
@@ -264,6 +411,21 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 381>
         {"NetworkDeviceFunctionCollection", ""},
         {"NetworkDeviceFunctionMetrics", "v1_2_0"},
         {"NetworkInterface", "v1_2_2"},
+=======
+        {"MetricDefinition", "v1_3_6"},
+        {"MetricDefinitionCollection", ""},
+        {"MetricReport", "v1_5_2"},
+        {"MetricReportCollection", ""},
+        {"MetricReportDefinition", "v1_4_7"},
+        {"MetricReportDefinitionCollection", ""},
+        {"NetworkAdapter", "v1_14_0"},
+        {"NetworkAdapterCollection", ""},
+        {"NetworkAdapterMetrics", "v1_1_0"},
+        {"NetworkDeviceFunction", "v1_11_1"},
+        {"NetworkDeviceFunctionCollection", ""},
+        {"NetworkDeviceFunctionMetrics", "v1_2_0"},
+        {"NetworkInterface", "v1_2_3"},
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
         {"NetworkInterfaceCollection", ""},
         {"NetworkPort", "v1_4_3"},
         {"NetworkPortCollection", ""},
@@ -288,6 +450,7 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 381>
         {"OperatingConfig", "v1_0_4"},
         {"OperatingConfigCollection", ""},
         {"OperatingSystem", "v1_0_2"},
+<<<<<<< HEAD
         {"OutboundConnection", "v1_0_2"},
         {"OutboundConnectionCollection", ""},
         {"Outlet", "v1_4_4"},
@@ -319,23 +482,69 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 381>
         {"Processor", "v1_20_1"},
         {"ProcessorCollection", ""},
         {"ProcessorMetrics", "v1_6_4"},
+=======
+        {"OutboundConnection", "v1_0_3"},
+        {"OutboundConnectionCollection", ""},
+        {"Outlet", "v1_5_0"},
+        {"OutletCollection", ""},
+        {"OutletGroup", "v1_2_0"},
+        {"OutletGroupCollection", ""},
+        {"PCIeDevice", "v1_23_0"},
+        {"PCIeDeviceCollection", ""},
+        {"PCIeFunction", "v1_7_0"},
+        {"PCIeFunctionCollection", ""},
+        {"PCIeSlots", "v1_6_1"},
+        {"PhysicalContext", ""},
+        {"Policy", "v1_0_0"},
+        {"PolicyCollection", ""},
+        {"PolicyService", "v1_0_0"},
+        {"Port", "v1_20_0"},
+        {"PortCollection", ""},
+        {"PortMetrics", "v1_9_1"},
+        {"Power", "v1_7_3"},
+        {"PowerDistribution", "v1_7_0"},
+        {"PowerDistributionCollection", ""},
+        {"PowerDistributionMetrics", "v1_5_0"},
+        {"PowerDomain", "v1_2_2"},
+        {"PowerDomainCollection", ""},
+        {"PowerEquipment", "v1_2_3"},
+        {"PowerSubsystem", "v1_2_0"},
+        {"PowerSupply", "v1_8_0"},
+        {"PowerSupplyCollection", ""},
+        {"PowerSupplyMetrics", "v1_3_0"},
+        {"PrivilegeRegistry", "v1_3_0"},
+        {"Privileges", "v1_0_6"},
+        {"Processor", "v1_24_0"},
+        {"ProcessorCollection", ""},
+        {"ProcessorMetrics", "v1_7_1"},
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
         {"Protocol", ""},
         {"ProvisionDynamicFeature", "v1_0_0"},
         {"Pump", "v1_2_0"},
         {"PumpCollection", ""},
         {"RedfishError", "v1_0_2"},
         {"RedfishExtensions", "v1_0_0"},
+<<<<<<< HEAD
         {"Redundancy", "v1_5_0"},
+=======
+        {"Redundancy", "v1_7_1"},
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
         {"RegisteredClient", "v1_1_2"},
         {"RegisteredClientCollection", ""},
         {"Reservoir", "v1_0_2"},
         {"ReservoirCollection", ""},
+<<<<<<< HEAD
         {"ResolutionStep", "v1_0_1"},
         {"Resource", "v1_21_0"},
+=======
+        {"ResolutionStep", "v1_1_0"},
+        {"Resource", "v1_25_0"},
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
         {"ResourceBlock", "v1_4_3"},
         {"ResourceBlockCollection", ""},
         {"Role", "v1_3_3"},
         {"RoleCollection", ""},
+<<<<<<< HEAD
         {"RouteEntry", "v1_0_2"},
         {"RouteEntryCollection", ""},
         {"RouteSetEntry", "v1_0_2"},
@@ -355,10 +564,32 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 381>
         {"SessionCollection", ""},
         {"SessionService", "v1_2_0"},
         {"Settings", "v1_4_0"},
+=======
+        {"RouteEntry", "v1_1_0"},
+        {"RouteEntryCollection", ""},
+        {"RouteSetEntry", "v1_1_0"},
+        {"RouteSetEntryCollection", ""},
+        {"Schedule", "v1_2_5"},
+        {"SecureBoot", "v1_2_1"},
+        {"SecureBootDatabase", "v1_0_3"},
+        {"SecureBootDatabaseCollection", ""},
+        {"SecurityPolicy", "v1_1_0"},
+        {"Sensor", "v1_14_0"},
+        {"SensorCollection", ""},
+        {"SerialInterface", "v1_3_0"},
+        {"SerialInterfaceCollection", ""},
+        {"ServiceConditions", "v1_0_1"},
+        {"ServiceRoot", "v1_22_0"},
+        {"Session", "v1_9_0"},
+        {"SessionCollection", ""},
+        {"SessionService", "v1_2_0"},
+        {"Settings", "v1_5_0"},
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
         {"Signature", "v1_0_3"},
         {"SignatureCollection", ""},
         {"SimpleStorage", "v1_3_2"},
         {"SimpleStorageCollection", ""},
+<<<<<<< HEAD
         {"SoftwareInventory", "v1_10_2"},
         {"SoftwareInventoryCollection", ""},
         {"Storage", "v1_18_0"},
@@ -391,17 +622,58 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 381>
         {"UpdateService", "v1_15_0"},
         {"UpdateServiceCapabilities", "v1_0_0"},
         {"VCATEntry", "v1_0_3"},
+=======
+        {"SoftwareInventory", "v1_15_0"},
+        {"SoftwareInventoryCollection", ""},
+        {"Storage", "v1_23_0"},
+        {"StorageCollection", ""},
+        {"StorageController", "v1_12_0"},
+        {"StorageControllerCollection", ""},
+        {"StorageControllerMetrics", "v1_1_0"},
+        {"StorageMetrics", "v1_0_0"},
+        {"Switch", "v1_11_0"},
+        {"SwitchCollection", ""},
+        {"SwitchMetrics", "v1_1_0"},
+        {"Task", "v1_7_4"},
+        {"TaskCollection", ""},
+        {"TaskService", "v1_3_0"},
+        {"TelemetryData", "v1_0_0"},
+        {"TelemetryDataCollection", ""},
+        {"TelemetryService", "v1_4_1"},
+        {"Thermal", "v1_7_3"},
+        {"ThermalEquipment", "v1_2_0"},
+        {"ThermalMetrics", "v1_3_3"},
+        {"ThermalSubsystem", "v1_5_0"},
+        {"ThresholdSensorCollection", ""},
+        {"Triggers", "v1_4_0"},
+        {"TriggersCollection", ""},
+        {"TrustedComponent", "v1_5_0"},
+        {"TrustedComponentCollection", ""},
+        {"USBController", "v1_0_1"},
+        {"USBControllerCollection", ""},
+        {"UpdateService", "v1_17_1"},
+        {"UpdateServiceCapabilities", "v1_1_0"},
+        {"VCATEntry", "v1_1_0"},
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
         {"VCATEntryCollection", ""},
         {"VLanNetworkInterface", "v1_3_1"},
         {"VLanNetworkInterfaceCollection", ""},
         {"Validation", "v1_0_0"},
         {"VirtualCXLSwitch", "v1_0_0"},
         {"VirtualCXLSwitchCollection", ""},
+<<<<<<< HEAD
         {"VirtualMedia", "v1_6_4"},
         {"VirtualMediaCollection", ""},
         {"VirtualPCI2PCIBridge", "v1_0_0"},
         {"VirtualPCI2PCIBridgeCollection", ""},
         {"Volume", "v1_10_2"},
+=======
+        {"VirtualMedia", "v1_7_0"},
+        {"VirtualMediaCollection", ""},
+        {"VirtualPCI2PCIBridge", "v1_0_0"},
+        {"VirtualPCI2PCIBridgeCollection", ""},
+        {"Volume", "v1_11_0"},
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
         {"VolumeCollection", ""},
         {"Zone", "v1_6_3"},
         {"ZoneCollection", ""},

@@ -2,28 +2,61 @@
 // SPDX-FileCopyrightText: Copyright OpenBMC Authors
 #pragma once
 
+#include "bmcweb_config.h"
+
 #include "app.hpp"
 #include "async_resp.hpp"
+#include "dbus_singleton.hpp"
 #include "dbus_utility.hpp"
+#include "error_messages.hpp"
 #include "http/parsing.hpp"
+#include "http_request.hpp"
 #include "http_response.hpp"
+#include "io_context_singleton.hpp"
+#include "logging.hpp"
+#include "privileges.hpp"
 #include "query.hpp"
 #include "registries/privilege_registry.hpp"
+#include "utility.hpp"
 #include "utils/dbus_utils.hpp"
 #include "utils/json_utils.hpp"
 #include "utils/time_utils.hpp"
 
+#include <systemd/sd-bus.h>
+
+#include <boost/asio/error.hpp>
 #include <boost/asio/steady_timer.hpp>
+#include <boost/beast/http/field.hpp>
+#include <boost/beast/http/status.hpp>
+#include <boost/beast/http/verb.hpp>
 #include <boost/system/linux_error.hpp>
+#include <boost/system/result.hpp>
 #include <boost/url/format.hpp>
-#include <sdbusplus/asio/property.hpp>
+#include <boost/url/parse.hpp>
+#include <boost/url/url.hpp>
+#include <nlohmann/json.hpp>
 #include <sdbusplus/bus/match.hpp>
+#include <sdbusplus/message.hpp>
+#include <sdbusplus/message/native_types.hpp>
 #include <sdbusplus/unpack_properties.hpp>
 
 #include <array>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <functional>
+#include <iterator>
 #include <memory>
+#include <optional>
+#include <string>
 #include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
 
 namespace redfish
 {
@@ -33,8 +66,6 @@ constexpr const char* certInstallIntf = "xyz.openbmc_project.Certs.Install";
 constexpr const char* certReplaceIntf = "xyz.openbmc_project.Certs.Replace";
 constexpr const char* objDeleteIntf = "xyz.openbmc_project.Object.Delete";
 constexpr const char* certPropIntf = "xyz.openbmc_project.Certs.Certificate";
-constexpr const char* dbusPropIntf = "org.freedesktop.DBus.Properties";
-constexpr const char* dbusObjManagerIntf = "org.freedesktop.DBus.ObjectManager";
 constexpr const char* httpsServiceName =
     "xyz.openbmc_project.Certs.Manager.Server.Https";
 constexpr const char* ldapServiceName =
@@ -179,6 +210,7 @@ class CertificateFile
         std::array<char, 18> dirTemplate = {'/', 't', 'm', 'p', '/', 'C',
                                             'e', 'r', 't', 's', '.', 'X',
                                             'X', 'X', 'X', 'X', 'X', '\0'};
+        // NOLINTNEXTLINE(misc-include-cleaner)
         char* tempDirectory = mkdtemp(dirTemplate.data());
         if (tempDirectory != nullptr)
         {
@@ -432,7 +464,6 @@ inline void getCertificateProperties(
             asyncResp->res.jsonValue["Name"] = name;
             asyncResp->res.jsonValue["Description"] = name;
             asyncResp->res.jsonValue["CertificateString"] = "";
-            asyncResp->res.jsonValue["CertificateType"] = "";
             asyncResp->res.jsonValue["KeyUsage"] = nlohmann::json::array();
 
 #ifdef ONETREE_RTP
@@ -570,7 +601,8 @@ inline void deleteCertificate(
     const std::string& service,
     const sdbusplus::message::object_path& objectPath)
 {
-    crow::connections::systemBus->async_method_call(
+    dbus::utility::async_method_call(
+        asyncResp,
         [asyncResp,
          id{objectPath.filename()}](const boost::system::error_code& ec) {
             if (ec)
@@ -593,6 +625,53 @@ inline void deleteCertificate(
  * @param[in] value value of certificate property
  * @return None
  */
+inline bool handleCommonCertificateError(
+    std::string_view dbusErrorName,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
+{
+    if (dbusErrorName == certs::CertificateFileExpiredError)
+    {
+        messages::certificateFileExpired(asyncResp->res);
+    }
+    else if (dbusErrorName == certs::CertificateFileUntrustedError)
+    {
+        messages::certificateFileUntrusted(asyncResp->res);
+    }
+    else if (dbusErrorName == certs::PrivateKeyFileEncryptedError)
+    {
+        messages::privateKeyFileEncrypted(asyncResp->res);
+    }
+    else if (dbusErrorName == certs::PrivateKeyCertificateFileNotMatchError)
+    {
+        messages::privateKeyCertificateFileNotMatch(asyncResp->res);
+    }
+    else if (dbusErrorName == certs::VerifyCertificateFileFailedError)
+    {
+        messages::verifyCertificateFileFailed(asyncResp->res);
+    }
+    else if (dbusErrorName == certs::CertificateFileSizeExceededError)
+    {
+        messages::certificateFileSizeExceeded(asyncResp->res);
+    }
+    else if (dbusErrorName == certs::PrivateKeyFileSizeExceededError)
+    {
+        messages::privateKeyFileSizeExceeded(asyncResp->res);
+    }
+    else if (dbusErrorName == certs::CertificateKeyLengthTooSmallError)
+    {
+        messages::certificateKeyLengthTooSmall(asyncResp->res);
+    }
+    else if (dbusErrorName == certs::PrivateKeyNotFound)
+    {
+        messages::privateKeyNotFound(asyncResp->res);
+    }
+    else
+    {
+        return false;
+    }
+    return true;
+}
+
 inline void errorMessageHandler(
     const crow::Request& req,
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp, const sd_bus_error* e,
@@ -610,43 +689,7 @@ inline void errorMessageHandler(
     {
         messages::resourceCreationConflict(asyncResp->res, req.url());
     }
-    else if (e->name == certs::CertificateFileExpiredError)
-    {
-        messages::certificateFileExpired(asyncResp->res);
-    }
-    else if (e->name == certs::CertificateFileUntrustedError)
-    {
-        messages::certificateFileUntrusted(asyncResp->res);
-    }
-    else if (e->name == certs::PrivateKeyFileEncryptedError)
-    {
-        messages::privateKeyFileEncrypted(asyncResp->res);
-    }
-    else if (e->name == certs::PrivateKeyCertificateFileNotMatchError)
-    {
-        messages::privateKeyCertificateFileNotMatch(asyncResp->res);
-    }
-    else if (e->name == certs::VerifyCertificateFileFailedError)
-    {
-        messages::verifyCertificateFileFailed(asyncResp->res);
-    }
-    else if (e->name == certs::CertificateFileSizeExceededError)
-    {
-        messages::certificateFileSizeExceeded(asyncResp->res);
-    }
-    else if (e->name == certs::PrivateKeyFileSizeExceededError)
-    {
-        messages::privateKeyFileSizeExceeded(asyncResp->res);
-    }
-    else if (e->name == certs::CertificateKeyLengthTooSmallError)
-    {
-        messages::certificateKeyLengthTooSmall(asyncResp->res);
-    }
-    else if (e->name == certs::PrivateKeyNotFound)
-    {
-        messages::privateKeyNotFound(asyncResp->res);
-    }
-    else
+    else if (!handleCommonCertificateError(e->name, asyncResp))
     {
         messages::propertyValueIncorrect(asyncResp->res, "CertificateString",
                                          value);
@@ -689,6 +732,8 @@ inline void handleCertificateServiceGet(
         asyncResp->res.jsonValue["CertificateLocations"]["@odata.id"] =
             "/redfish/v1/CertificateService/CertificateLocations";
     }
+    asyncResp->res.jsonValue["CertificateEnrollments"]["@odata.id"] =
+        "/redfish/v1/CertificateService/CertificateEnrollments";
     nlohmann::json& actions = asyncResp->res.jsonValue["Actions"];
     nlohmann::json& replace = actions["#CertificateService.ReplaceCertificate"];
     replace["target"] =
@@ -742,43 +787,7 @@ inline void handleError(const std::string_view dbusErrorName,
         messages::propertyValueIncorrect(asyncResp->res, "Certificate",
                                          certificate);
     }
-    else if (dbusErrorName == certs::PrivateKeyNotFound)
-    {
-        messages::privateKeyNotFound(asyncResp->res);
-    }
-    else if (dbusErrorName == certs::CertificateFileExpiredError)
-    {
-        messages::certificateFileExpired(asyncResp->res);
-    }
-    else if (dbusErrorName == certs::CertificateFileUntrustedError)
-    {
-        messages::certificateFileUntrusted(asyncResp->res);
-    }
-    else if (dbusErrorName == certs::PrivateKeyFileEncryptedError)
-    {
-        messages::privateKeyFileEncrypted(asyncResp->res);
-    }
-    else if (dbusErrorName == certs::PrivateKeyCertificateFileNotMatchError)
-    {
-        messages::privateKeyCertificateFileNotMatch(asyncResp->res);
-    }
-    else if (dbusErrorName == certs::VerifyCertificateFileFailedError)
-    {
-        messages::verifyCertificateFileFailed(asyncResp->res);
-    }
-    else if (dbusErrorName == certs::CertificateFileSizeExceededError)
-    {
-        messages::certificateFileSizeExceeded(asyncResp->res);
-    }
-    else if (dbusErrorName == certs::PrivateKeyFileSizeExceededError)
-    {
-        messages::privateKeyFileSizeExceeded(asyncResp->res);
-    }
-    else if (dbusErrorName == certs::CertificateKeyLengthTooSmallError)
-    {
-        messages::certificateKeyLengthTooSmall(asyncResp->res);
-    }
-    else
+    else if (!handleCommonCertificateError(dbusErrorName, asyncResp))
     {
         messages::internalError(asyncResp->res);
     }
@@ -958,7 +967,7 @@ inline void handleReplaceCertificateAction(
     }
     else if (certificateType == "PEMchain")
     {
-        // PEMchin only supports HTTPS certificates.
+        // PEMchain only supports HTTPS certificates.
         if (name != "HTTPS certificate")
         {
             messages::actionParameterNotSupported(
@@ -1076,7 +1085,8 @@ inline void getCSR(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
 {
     BMCWEB_LOG_DEBUG("getCSR CertObjectPath{} CSRObjectPath={} service={}",
                      certObjPath, csrObjPath, service);
-    crow::connections::systemBus->async_method_call(
+    dbus::utility::async_method_call(
+        asyncResp,
         [asyncResp,
          certURI](const boost::system::error_code& ec, const std::string& csr) {
             if (ec)
@@ -1348,14 +1358,8 @@ inline void handleGenerateCSRAction(
         return;
     }
 
-    if (req.ioService == nullptr)
-    {
-        messages::internalError(asyncResp->res);
-        return;
-    }
-
     // Make this static so it survives outside this method
-    static boost::asio::steady_timer timeout(*req.ioService);
+    static boost::asio::steady_timer timeout(getIoContext());
     timeout.expires_after(std::chrono::seconds(timeOut));
     timeout.async_wait([asyncResp](const boost::system::error_code& ec) {
         csrMatcher = nullptr;
@@ -1385,13 +1389,6 @@ inline void handleGenerateCSRAction(
         *crow::connections::systemBus, match,
         [asyncResp, service, objectPath, certURI](sdbusplus::message_t& m) {
             timeout.cancel();
-            if (m.is_method_error())
-            {
-                BMCWEB_LOG_ERROR("Dbus method error!!!");
-                messages::internalError(asyncResp->res);
-                return;
-            }
-
             dbus::utility::DBusInterfacesMap interfacesProperties;
 
             sdbusplus::message::object_path csrObjectPath;
@@ -1407,7 +1404,8 @@ inline void handleGenerateCSRAction(
                 }
             }
         });
-    crow::connections::systemBus->async_method_call(
+    dbus::utility::async_method_call(
+        asyncResp,
         [asyncResp](const boost::system::error_code& ec, const std::string&) {
             if (ec)
             {
@@ -1600,8 +1598,9 @@ inline void handleHTTPSCertificateCollectionPost(
     std::shared_ptr<CertificateFile> certFile =
         std::make_shared<CertificateFile>(certHttpBody);
 
-    crow::connections::systemBus->async_method_call(
-        [req, asyncResp, certFile, certHttpBody](
+    dbus::utility::async_method_call(
+        asyncResp,
+        [req = req.copy(), asyncResp, certFile, certHttpBody](
             const boost::system::error_code& ec,
             const sdbusplus::message_t& msg, const std::string& objectPath) {
             if (ec)
@@ -1786,8 +1785,9 @@ inline void handleLDAPCertificateCollectionPost(
     std::shared_ptr<CertificateFile> certFile =
         std::make_shared<CertificateFile>(certHttpBody);
 
-    crow::connections::systemBus->async_method_call(
-        [req, asyncResp, certFile, certHttpBody](
+    dbus::utility::async_method_call(
+        asyncResp,
+        [req = req.copy(), asyncResp, certFile, certHttpBody](
             const boost::system::error_code& ec,
             const sdbusplus::message_t& msg, const std::string& objectPath) {
             if (ec)
@@ -1858,6 +1858,29 @@ inline void handleLDAPCertificateDelete(
     deleteCertificate(asyncResp, certs::ldapServiceName, objPath);
 }
 
+// Responds to an unsupported method on a certificate instance: 404 if the
+// certificate does not exist, otherwise 405 Method Not Allowed.
+inline void respondCertificateMethodNotAllowed(
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& service, const std::string& objectPath,
+    const std::string& certId)
+{
+    sdbusplus::asio::getAllProperties(
+        *crow::connections::systemBus, service, objectPath, certs::certPropIntf,
+        [asyncResp, certId](const boost::system::error_code ec,
+                            const dbus::utility::DBusPropertiesMap&) {
+            if (ec)
+            {
+                BMCWEB_LOG_ERROR("DBUS response error: {}", ec);
+                messages::resourceNotFound(asyncResp->res, "Certificate",
+                                           certId);
+                return;
+            }
+            BMCWEB_LOG_ERROR("Method Not Allowed");
+            messages::operationNotAllowed(asyncResp->res);
+        });
+}
+
 inline void requestRoutesLDAPCertificate(App& app)
 {
     BMCWEB_ROUTE(app, "/redfish/v1/AccountService/LDAP/Certificates/")
@@ -1903,33 +1926,10 @@ inline void requestRoutesLDAPCertificate(App& app)
                 {
                     return;
                 }
-                const boost::urls::url certURL = boost::urls::format(
-                    "/redfish/v1/AccountService/LDAP/Certificates/{}",
-                    BMCWEB_REDFISH_MANAGER_URI_NAME, certId);
                 const boost::urls::url objPath = boost::urls::format(
                     "/xyz/openbmc_project/certs/client/ldap/{}", certId);
-                std::string objectPath = objPath.data();
-
-                sdbusplus::asio::getAllProperties(
-                    *crow::connections::systemBus, certs::ldapServiceName,
-                    objectPath, certs::certPropIntf,
-                    [asyncResp,
-                     certId](const boost::system::error_code ec,
-                             const dbus::utility::DBusPropertiesMap&) {
-                        if (ec)
-                        {
-                            BMCWEB_LOG_ERROR("DBUS response error: {}", ec);
-                            messages::resourceNotFound(asyncResp->res,
-                                                       "Certificate", certId);
-                            return;
-                        }
-                        else
-                        {
-                            BMCWEB_LOG_ERROR("Method Not Allowed");
-                            messages::operationNotAllowed(asyncResp->res);
-                            return;
-                        }
-                    });
+                respondCertificateMethodNotAllowed(
+                    asyncResp, certs::ldapServiceName, objPath.data(), certId);
 
                 asyncResp->res.addHeader("Allow", "GET, DELETE");
             });
@@ -1993,8 +1993,9 @@ inline void handleTrustStoreCertificateCollectionPost(
 
     std::shared_ptr<CertificateFile> certFile =
         std::make_shared<CertificateFile>(certHttpBody);
-    crow::connections::systemBus->async_method_call(
-        [req, asyncResp, certFile, certHttpBody](
+    dbus::utility::async_method_call(
+        asyncResp,
+        [req = req.copy(), asyncResp, certFile, certHttpBody](
             const boost::system::error_code& ec,
             const sdbusplus::message_t& msg, const std::string& objectPath) {
             if (ec)
@@ -2138,34 +2139,12 @@ inline void requestRoutesTrustStoreCertificate(App& app)
                     return;
                 }
 
-                const boost::urls::url certURL = boost::urls::format(
-                    "/redfish/v1/Managers/{}/Truststore/Certificates/{}",
-                    BMCWEB_REDFISH_MANAGER_URI_NAME, certId);
                 const boost::urls::url objPath = boost::urls::format(
                     "/xyz/openbmc_project/certs/authority/truststore/{}",
                     certId);
-                std::string objectPath = objPath.data();
-
-                sdbusplus::asio::getAllProperties(
-                    *crow::connections::systemBus, certs::authorityServiceName,
-                    objectPath, certs::certPropIntf,
-                    [asyncResp,
-                     certId](const boost::system::error_code ec,
-                             const dbus::utility::DBusPropertiesMap&) {
-                        if (ec)
-                        {
-                            BMCWEB_LOG_ERROR("DBUS response error: {}", ec);
-                            messages::resourceNotFound(asyncResp->res,
-                                                       "Certificate", certId);
-                            return;
-                        }
-                        else
-                        {
-                            BMCWEB_LOG_ERROR("Method Not Allowed");
-                            messages::operationNotAllowed(asyncResp->res);
-                            return;
-                        }
-                    });
+                respondCertificateMethodNotAllowed(asyncResp,
+                                                   certs::authorityServiceName,
+                                                   objPath.data(), certId);
 
                 asyncResp->res.addHeader("Allow", "GET, DELETE");
             });

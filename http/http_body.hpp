@@ -5,21 +5,32 @@
 #include "duplicatable_file_handle.hpp"
 #include "logging.hpp"
 #include "utility.hpp"
+#include "zstd_compressor.hpp"
+#include "zstd_decompressor.hpp"
 
 #include <fcntl.h>
-#include <unistd.h>
 
+#include <boost/asio/buffer.hpp>
+#include <boost/beast/core/buffer_traits.hpp>
 #include <boost/beast/core/buffers_range.hpp>
+#include <boost/beast/core/error.hpp>
+#include <boost/beast/core/file_base.hpp>
 #include <boost/beast/core/file_posix.hpp>
 #include <boost/beast/http/message.hpp>
+#include <boost/none.hpp>
+#include <boost/optional/optional.hpp>
 #include <boost/system/error_code.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
+#include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace bmcweb
 {
@@ -39,6 +50,13 @@ enum class EncodingType
 {
     Raw,
     Base64,
+};
+
+enum class CompressionType
+{
+    Raw,
+    Gzip,
+    Zstd,
 };
 
 class HttpBody::value_type
@@ -164,6 +182,19 @@ class HttpBody::value_type
     explicit value_type(std::string_view s) : strBody(s) {}
     explicit value_type(EncodingType e) : encodingType(e) {}
     EncodingType encodingType = EncodingType::Raw;
+    CompressionType compressionType = CompressionType::Raw;
+    CompressionType clientCompressionType = CompressionType::Raw;
+
+    ~value_type() = default;
+
+    explicit value_type(EncodingType enc, CompressionType comp) :
+        encodingType(enc), compressionType(comp)
+    {}
+
+    value_type(const value_type& other) noexcept = default;
+    value_type& operator=(const value_type& other) noexcept = default;
+    value_type(value_type&& other) noexcept = default;
+    value_type& operator=(value_type&& other) noexcept = default;
 
     const boost::beast::file_posix& file() const
     {
@@ -211,7 +242,20 @@ class HttpBody::value_type
         extensionMagicValidationEnabled = false;
         deferredOpenPath.clear();
         expectedExtension.clear();
+        discardBodyRequested = false;
     }
+
+    // Set by the connection layer once the method is known (GET/HEAD/DELETE).
+    // reader::put()/init() re-read this live on every call (rather than
+    // caching it once at construction) since the reader may be constructed
+    // before afterReadHeaders() runs, but body bytes only start arriving
+    // afterward.
+    void setDiscardBody(bool discard)
+    {
+        discardBodyRequested = discard;
+    }
+
+    bool discardBodyRequested = false;
 
     // Store deferred target path and extension for magic validation.
     void configureExtensionMagicValidation(const std::string& path,
@@ -354,6 +398,9 @@ class HttpBody::writer
     std::string buf;
     crow::utility::Base64Encoder encoder;
 
+    std::optional<ZstdDecompressor> zstdDecompressor;
+    std::optional<ZstdCompressor> zstdCompressor;
+
     value_type& body;
     size_t sent = 0;
     // 64KB This number is arbitrary, and selected to try to optimize for larger
@@ -367,7 +414,31 @@ class HttpBody::writer
     template <bool IsRequest, class Fields>
     writer(boost::beast::http::header<IsRequest, Fields>& /*header*/,
            value_type& bodyIn) : body(bodyIn)
-    {}
+    {
+        // If zstd compressed and client doesn't support zstd, need to
+        // decompress
+        if (body.compressionType == CompressionType::Zstd &&
+            body.clientCompressionType != CompressionType::Zstd)
+        {
+            zstdDecompressor.emplace();
+        }
+        if (body.compressionType == CompressionType::Raw &&
+            body.clientCompressionType == CompressionType::Zstd)
+        {
+            std::optional<size_t> size = body.payloadSize();
+            if (size)
+            {
+                BMCWEB_LOG_DEBUG(
+                    "Body is raw, client supports zstd, and paylod is not streaming.  Compressing.");
+                zstdCompressor.emplace();
+                if (!zstdCompressor->init(*size))
+                {
+                    BMCWEB_LOG_ERROR("Failed to initialize Zstd Compressor");
+                    zstdCompressor = std::nullopt;
+                }
+            }
+        }
+    }
 
     static void init(boost::beast::error_code& ec)
     {
@@ -392,47 +463,76 @@ class HttpBody::writer
 
             sent += toReturn;
             ret.second = sent < body.str().size();
-            BMCWEB_LOG_INFO("Returning {} bytes more={}", ret.first.size(),
-                            ret.second);
-            return ret;
-        }
-        size_t readReq = std::min(fileReadBuf.size(), maxSize);
-        BMCWEB_LOG_INFO("Reading {}", readReq);
-        boost::system::error_code readEc;
-        size_t read = body.file().read(fileReadBuf.data(), readReq, readEc);
-        if (readEc)
-        {
-            if (readEc != boost::system::errc::operation_would_block &&
-                readEc != boost::system::errc::resource_unavailable_try_again)
-            {
-                BMCWEB_LOG_CRITICAL("Failed to read from file {}",
-                                    readEc.message());
-                ec = readEc;
-                return boost::none;
-            }
-        }
-
-        std::string_view chunkView(fileReadBuf.data(), read);
-        BMCWEB_LOG_INFO("Read {} bytes from file", read);
-        // If the number of bytes read equals the amount requested, we haven't
-        // reached EOF yet
-        ret.second = read == readReq;
-        if (body.encodingType == EncodingType::Base64)
-        {
-            buf.clear();
-            buf.reserve(
-                crow::utility::Base64Encoder::encodedSize(chunkView.size()));
-            encoder.encode(chunkView, buf);
-            if (!ret.second)
-            {
-                encoder.finalize(buf);
-            }
-            ret.first = const_buffers_type(buf.data(), buf.size());
         }
         else
         {
-            ret.first = const_buffers_type(chunkView.data(), chunkView.size());
+            size_t readReq = std::min(fileReadBuf.size(), maxSize);
+            BMCWEB_LOG_INFO("Reading {}", readReq);
+            boost::system::error_code readEc;
+            size_t read = body.file().read(fileReadBuf.data(), readReq, readEc);
+            if (readEc)
+            {
+                if (readEc != boost::system::errc::operation_would_block &&
+                    readEc !=
+                        boost::system::errc::resource_unavailable_try_again)
+                {
+                    BMCWEB_LOG_CRITICAL("Failed to read from file {}",
+                                        readEc.message());
+                    ec = readEc;
+                    return boost::none;
+                }
+            }
+
+            std::string_view chunkView(fileReadBuf.data(), read);
+            BMCWEB_LOG_INFO("Read {} bytes from file", read);
+            // If the number of bytes read equals the amount requested, we
+            // haven't reached EOF yet
+            ret.second = read == readReq;
+            if (body.encodingType == EncodingType::Base64)
+            {
+                buf.clear();
+                buf.reserve(crow::utility::Base64Encoder::encodedSize(
+                    chunkView.size()));
+                encoder.encode(chunkView, buf);
+                if (!ret.second)
+                {
+                    encoder.finalize(buf);
+                }
+                ret.first = const_buffers_type(buf.data(), buf.size());
+            }
+            else
+            {
+                ret.first =
+                    const_buffers_type(chunkView.data(), chunkView.size());
+            }
         }
+
+        if (zstdDecompressor)
+        {
+            std::optional<const_buffers_type> decompressed =
+                zstdDecompressor->decompress(ret.first);
+            if (!decompressed)
+            {
+                return boost::none;
+            }
+            ret.first = *decompressed;
+        }
+        if (zstdCompressor)
+        {
+            BMCWEB_LOG_DEBUG("Compressing body more={}", ret.second);
+            std::span<const uint8_t> spanIn(
+                static_cast<const uint8_t*>(ret.first.data()),
+                ret.first.size());
+            std::optional<std::span<const uint8_t>> compressed =
+                zstdCompressor->compress(spanIn, ret.second);
+            if (!compressed)
+            {
+                return boost::none;
+            }
+            ret.first = *compressed;
+        }
+        BMCWEB_LOG_INFO("Returning {} bytes more={}", ret.first.size(),
+                        ret.second);
         return ret;
     }
 };
@@ -451,6 +551,11 @@ class HttpBody::reader
     void init(const boost::optional<std::uint64_t>& contentLength,
               boost::beast::error_code& ec)
     {
+        if (value.discardBodyRequested)
+        {
+            ec = {};
+            return;
+        }
         if (contentLength)
         {
             if (!value.file().is_open())
@@ -469,6 +574,14 @@ class HttpBody::reader
                     boost::system::error_code& ec)
     {
         size_t extra = boost::beast::buffer_bytes(buffers);
+
+        // Checked live (not cached at construction) since body bytes only
+        // start arriving after afterReadHeaders() has set this flag.
+        if (value.discardBodyRequested)
+        {
+            ec = {};
+            return extra;
+        }
 
         if (!value.file().is_open())
         {

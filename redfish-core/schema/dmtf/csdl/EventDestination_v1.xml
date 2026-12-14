@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!---->
 <!--################################################################################       -->
+<<<<<<< HEAD
 <!--# Redfish Schema:  EventDestination v1.17.0                                            -->
+=======
+<!--# Redfish Schema:  EventDestination v1.17.1                                            -->
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
 <!--#                                                                                      -->
 <!--# For a detailed change log, see the README file contained in the DSP8010 bundle,      -->
 <!--# available at http://www.dmtf.org/standards/redfish                                   -->
@@ -298,7 +302,7 @@
         <Annotation Term="Redfish.DynamicPropertyPatterns">
           <Collection>
             <Record>
-              <PropertyValue Property="Pattern" String="^[^:\\s]+$"/>
+              <PropertyValue Property="Pattern" String="^[^:\s]+$"/>
               <PropertyValue Property="Type" String="Edm.String"/>
             </Record>
           </Collection>
@@ -376,6 +380,12 @@
       <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
       <Annotation Term="OData.Description" String="This version was created to force the regeneration of OpenAPI schemas to properly express nullable properties with external references.  It was also created to correct various typographical errors."/>
       <EntityType Name="EventDestination" BaseType="EventDestination.v1_0_12.EventDestination"/>
+    </Schema>
+
+    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="EventDestination.v1_0_14">
+      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
+      <Annotation Term="OData.Description" String="This version was created to correct the pattern property definition for the contents of the `HttpHeaders` property."/>
+      <EntityType Name="EventDestination" BaseType="EventDestination.v1_0_13.EventDestination"/>
     </Schema>
 
     <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="EventDestination.v1_1_0">
@@ -474,6 +484,12 @@
       <EntityType Name="EventDestination" BaseType="EventDestination.v1_1_12.EventDestination"/>
     </Schema>
 
+    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="EventDestination.v1_1_14">
+      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
+      <Annotation Term="OData.Description" String="This version was created to correct the pattern property definition for the contents of the `HttpHeaders` property."/>
+      <EntityType Name="EventDestination" BaseType="EventDestination.v1_1_13.EventDestination"/>
+    </Schema>
+
     <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="EventDestination.v1_2_0">
       <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
       <Annotation Term="Redfish.Release" String="2017.1"/>
@@ -566,6 +582,12 @@
       <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
       <Annotation Term="OData.Description" String="This version was created to force the regeneration of OpenAPI schemas to properly express nullable properties with external references.  It was also created to correct various typographical errors."/>
       <EntityType Name="EventDestination" BaseType="EventDestination.v1_2_10.EventDestination"/>
+    </Schema>
+
+    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="EventDestination.v1_2_12">
+      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
+      <Annotation Term="OData.Description" String="This version was created to correct the pattern property definition for the contents of the `HttpHeaders` property."/>
+      <EntityType Name="EventDestination" BaseType="EventDestination.v1_2_11.EventDestination"/>
     </Schema>
 
     <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="EventDestination.v1_3_0">
@@ -693,6 +715,12 @@
       <EntityType Name="EventDestination" BaseType="EventDestination.v1_3_8.EventDestination"/>
     </Schema>
 
+    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="EventDestination.v1_3_10">
+      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
+      <Annotation Term="OData.Description" String="This version was created to correct the pattern property definition for the contents of the `HttpHeaders` property."/>
+      <EntityType Name="EventDestination" BaseType="EventDestination.v1_3_9.EventDestination"/>
+    </Schema>
+
     <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="EventDestination.v1_4_0">
       <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
       <Annotation Term="Redfish.Release" String="2018.2"/>
@@ -775,6 +803,12 @@
       <EntityType Name="EventDestination" BaseType="EventDestination.v1_4_8.EventDestination"/>
     </Schema>
 
+    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="EventDestination.v1_4_10">
+      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
+      <Annotation Term="OData.Description" String="This version was created to correct the pattern property definition for the contents of the `HttpHeaders` property."/>
+      <EntityType Name="EventDestination" BaseType="EventDestination.v1_4_9.EventDestination"/>
+    </Schema>
+
     <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="EventDestination.v1_5_0">
       <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
       <Annotation Term="Redfish.Release" String="2019.1"/>
@@ -829,6 +863,12 @@
       <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
       <Annotation Term="OData.Description" String="This version was created to force the regeneration of OpenAPI schemas to properly express nullable properties with external references.  It was also created to correct various typographical errors."/>
       <EntityType Name="EventDestination" BaseType="EventDestination.v1_5_7.EventDestination"/>
+    </Schema>
+
+    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="EventDestination.v1_5_9">
+      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
+      <Annotation Term="OData.Description" String="This version was created to correct the pattern property definition for the contents of the `HttpHeaders` property."/>
+      <EntityType Name="EventDestination" BaseType="EventDestination.v1_5_8.EventDestination"/>
     </Schema>
 
     <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="EventDestination.v1_6_0">
@@ -947,6 +987,15 @@
       <EntityType Name="EventDestination" BaseType="EventDestination.v1_6_10.EventDestination"/>
     </Schema>
 
+<<<<<<< HEAD
+=======
+    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="EventDestination.v1_6_12">
+      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
+      <Annotation Term="OData.Description" String="This version was created to correct the pattern property definition for the contents of the `HttpHeaders` property."/>
+      <EntityType Name="EventDestination" BaseType="EventDestination.v1_6_11.EventDestination"/>
+    </Schema>
+
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
     <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="EventDestination.v1_7_0">
       <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
       <Annotation Term="Redfish.Release" String="2019.3"/>
@@ -1180,6 +1229,15 @@
       <EntityType Name="EventDestination" BaseType="EventDestination.v1_7_11.EventDestination"/>
     </Schema>
 
+<<<<<<< HEAD
+=======
+    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="EventDestination.v1_7_13">
+      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
+      <Annotation Term="OData.Description" String="This version was created to correct the pattern property definition for the contents of the `HttpHeaders` property."/>
+      <EntityType Name="EventDestination" BaseType="EventDestination.v1_7_12.EventDestination"/>
+    </Schema>
+
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
     <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="EventDestination.v1_8_0">
       <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
       <Annotation Term="Redfish.Release" String="2020.1"/>
@@ -1265,6 +1323,15 @@
       <EntityType Name="EventDestination" BaseType="EventDestination.v1_8_11.EventDestination"/>
     </Schema>
 
+<<<<<<< HEAD
+=======
+    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="EventDestination.v1_8_13">
+      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
+      <Annotation Term="OData.Description" String="This version was created to correct the pattern property definition for the contents of the `HttpHeaders` property."/>
+      <EntityType Name="EventDestination" BaseType="EventDestination.v1_8_12.EventDestination"/>
+    </Schema>
+
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
     <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="EventDestination.v1_9_0">
       <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
       <Annotation Term="Redfish.Release" String="2020.3"/>
@@ -1501,6 +1568,15 @@
       <EntityType Name="EventDestination" BaseType="EventDestination.v1_9_12.EventDestination"/>
     </Schema>
 
+<<<<<<< HEAD
+=======
+    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="EventDestination.v1_9_14">
+      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
+      <Annotation Term="OData.Description" String="This version was created to correct the pattern property definition for the contents of the `HttpHeaders` property."/>
+      <EntityType Name="EventDestination" BaseType="EventDestination.v1_9_13.EventDestination"/>
+    </Schema>
+
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
     <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="EventDestination.v1_10_0">
       <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
       <Annotation Term="OData.Description" String="This version was created to add additional SNMP authentication protocols and to provide better description for the authentication and encryption keys.  It also added `RetryForeverWithBackoff` to `DeliveryRetryPolicy` and long description details to the `DeliveryRetryPolicy` values."/>
@@ -1594,6 +1670,15 @@
       <EntityType Name="EventDestination" BaseType="EventDestination.v1_10_11.EventDestination"/>
     </Schema>
 
+<<<<<<< HEAD
+=======
+    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="EventDestination.v1_10_13">
+      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
+      <Annotation Term="OData.Description" String="This version was created to correct the pattern property definition for the contents of the `HttpHeaders` property."/>
+      <EntityType Name="EventDestination" BaseType="EventDestination.v1_10_12.EventDestination"/>
+    </Schema>
+
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
     <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="EventDestination.v1_11_0">
       <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
       <Annotation Term="Redfish.Release" String="2021.2"/>
@@ -1680,6 +1765,15 @@
       <EntityType Name="EventDestination" BaseType="EventDestination.v1_11_9.EventDestination"/>
     </Schema>
 
+<<<<<<< HEAD
+=======
+    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="EventDestination.v1_11_11">
+      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
+      <Annotation Term="OData.Description" String="This version was created to correct the pattern property definition for the contents of the `HttpHeaders` property."/>
+      <EntityType Name="EventDestination" BaseType="EventDestination.v1_11_10.EventDestination"/>
+    </Schema>
+
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
     <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="EventDestination.v1_12_0">
       <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
       <Annotation Term="Redfish.Release" String="2022.1"/>
@@ -1747,6 +1841,15 @@
       <EntityType Name="EventDestination" BaseType="EventDestination.v1_12_7.EventDestination"/>
     </Schema>
 
+<<<<<<< HEAD
+=======
+    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="EventDestination.v1_12_9">
+      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
+      <Annotation Term="OData.Description" String="This version was created to correct the pattern property definition for the contents of the `HttpHeaders` property."/>
+      <EntityType Name="EventDestination" BaseType="EventDestination.v1_12_8.EventDestination"/>
+    </Schema>
+
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
     <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="EventDestination.v1_13_0">
       <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
       <Annotation Term="Redfish.Release" String="2022.3"/>
@@ -1803,6 +1906,15 @@
       <EntityType Name="EventDestination" BaseType="EventDestination.v1_13_6.EventDestination"/>
     </Schema>
 
+<<<<<<< HEAD
+=======
+    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="EventDestination.v1_13_8">
+      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
+      <Annotation Term="OData.Description" String="This version was created to correct the pattern property definition for the contents of the `HttpHeaders` property."/>
+      <EntityType Name="EventDestination" BaseType="EventDestination.v1_13_7.EventDestination"/>
+    </Schema>
+
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
     <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="EventDestination.v1_14_0">
       <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
       <Annotation Term="Redfish.Release" String="2023.3"/>
@@ -1835,6 +1947,15 @@
       <EntityType Name="EventDestination" BaseType="EventDestination.v1_14_3.EventDestination"/>
     </Schema>
 
+<<<<<<< HEAD
+=======
+    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="EventDestination.v1_14_5">
+      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
+      <Annotation Term="OData.Description" String="This version was created to correct the pattern property definition for the contents of the `HttpHeaders` property."/>
+      <EntityType Name="EventDestination" BaseType="EventDestination.v1_14_4.EventDestination"/>
+    </Schema>
+
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
     <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="EventDestination.v1_15_0">
       <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
       <Annotation Term="Redfish.Release" String="2024.3"/>
@@ -1861,6 +1982,15 @@
       <EntityType Name="EventDestination" BaseType="EventDestination.v1_15_1.EventDestination"/>
     </Schema>
 
+<<<<<<< HEAD
+=======
+    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="EventDestination.v1_15_3">
+      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
+      <Annotation Term="OData.Description" String="This version was created to correct the pattern property definition for the contents of the `HttpHeaders` property."/>
+      <EntityType Name="EventDestination" BaseType="EventDestination.v1_15_2.EventDestination"/>
+    </Schema>
+
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
     <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="EventDestination.v1_16_0">
       <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
       <Annotation Term="Redfish.Release" String="2025.4"/>
@@ -1882,6 +2012,15 @@
       <EntityType Name="EventDestination" BaseType="EventDestination.v1_16_0.EventDestination"/>
     </Schema>
 
+<<<<<<< HEAD
+=======
+    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="EventDestination.v1_16_2">
+      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
+      <Annotation Term="OData.Description" String="This version was created to correct the pattern property definition for the contents of the `HttpHeaders` property."/>
+      <EntityType Name="EventDestination" BaseType="EventDestination.v1_16_1.EventDestination"/>
+    </Schema>
+
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
     <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="EventDestination.v1_17_0">
       <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
       <Annotation Term="Redfish.Release" String="2026.1"/>
@@ -1890,5 +2029,14 @@
       <EntityType Name="EventDestination" BaseType="EventDestination.v1_16_1.EventDestination"/>
     </Schema>
 
+<<<<<<< HEAD
+=======
+    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="EventDestination.v1_17_1">
+      <Annotation Term="Redfish.OwningEntity" String="DMTF"/>
+      <Annotation Term="OData.Description" String="This version was created to correct the pattern property definition for the contents of the `HttpHeaders` property."/>
+      <EntityType Name="EventDestination" BaseType="EventDestination.v1_17_0.EventDestination"/>
+    </Schema>
+
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
   </edmx:DataServices>
 </edmx:Edmx>

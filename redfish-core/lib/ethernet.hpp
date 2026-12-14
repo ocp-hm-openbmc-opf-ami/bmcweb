@@ -3,31 +3,54 @@
 // SPDX-FileCopyrightText: Copyright 2018 Intel Corporation
 #pragma once
 
+#include "bmcweb_config.h"
+
 #include "app.hpp"
-#include "dbus_singleton.hpp"
+#include "async_resp.hpp"
 #include "dbus_utility.hpp"
 #include "error_messages.hpp"
 #include "generated/enums/ethernet_interface.hpp"
 #include "generated/enums/resource.hpp"
+#include "http_request.hpp"
+#include "http_response.hpp"
 #include "human_sort.hpp"
+#include "logging.hpp"
 #include "query.hpp"
 #include "registries/privilege_registry.hpp"
+#include "utility.hpp"
+#include "utils/dbus_utils.hpp"
 #include "utils/ip_utils.hpp"
 #include "utils/json_utils.hpp"
 #ifdef ONETREE_RTP
 #include "ext/include/ami_errors.hpp"
 #endif
 
-#include <boost/system/error_code.hpp>
-#include <boost/url/format.hpp>
+#include <systemd/sd-bus.h>
 
-#include <array>
+#include <boost/beast/http/verb.hpp>
+#include <boost/system/error_code.hpp>
+#include <boost/system/result.hpp>
+#include <boost/url/format.hpp>
+#include <boost/url/parse.hpp>
+#include <boost/url/url.hpp>
+#include <boost/url/url_view.hpp>
+#include <sdbusplus/message.hpp>
+#include <sdbusplus/message/native_types.hpp>
+#include <sdbusplus/unpack_properties.hpp>
+
+#include <algorithm>
+#include <cctype>
 #include <cstddef>
+#include <cstdint>
+#include <format>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <ranges>
 #include <regex>
+#include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -35,6 +58,9 @@
 #define MIN_MTU 1280
 
 #define MAX_VLANPRIORITY 7
+
+#define MIN_VLANID 2
+#define MAX_VLANID 4094
 
 namespace redfish
 {
@@ -866,7 +892,8 @@ inline void deleteIPAddress(const std::string& ifaceId,
                             const std::string& ipHash,
                             const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
 {
-    crow::connections::systemBus->async_method_call(
+    dbus::utility::async_method_call(
+        asyncResp,
         [asyncResp](const boost::system::error_code& ec) {
             if (ec)
             {
@@ -922,8 +949,8 @@ inline void createIPv4(const std::string& ifaceId, uint8_t prefixLength,
             }
         };
 
-    crow::connections::systemBus->async_method_call(
-        std::move(createIpHandler), "xyz.openbmc_project.Network",
+    dbus::utility::async_method_call(
+        asyncResp, std::move(createIpHandler), "xyz.openbmc_project.Network",
         "/xyz/openbmc_project/network/" + ifaceId,
         "xyz.openbmc_project.Network.IP.Create", "IP",
         "xyz.openbmc_project.Network.IP.Protocol.IPv4", address, prefixLength,
@@ -952,7 +979,8 @@ inline void deleteAndCreateIPAddress(
 {
     std::vector<IPv4AddressData>::const_iterator nicIpEntry =
         getNextStaticIpEntry(ipv4Data.cbegin(), ipv4Data.cend());
-    crow::connections::systemBus->async_method_call(
+    dbus::utility::async_method_call(
+        asyncResp,
         [asyncResp, version, ifaceId, address, prefixLength, gateway,
          nicIpEntry, ipv4Data](const boost::system::error_code& ec) {
             if (ec)
@@ -961,7 +989,8 @@ inline void deleteAndCreateIPAddress(
             }
             std::string protocol = "xyz.openbmc_project.Network.IP.Protocol.";
             protocol += version == IpVersion::IpV4 ? "IPv4" : "IPv6";
-            crow::connections::systemBus->async_method_call(
+            dbus::utility::async_method_call(
+                asyncResp,
                 [asyncResp, address, ifaceId, nicIpEntry,
                  ipv4Data](const boost::system::error_code& ec2) {
                     if (ec2)
@@ -1110,9 +1139,9 @@ inline void createIPv6(const std::string& ifaceId, uint8_t prefixLength,
     };
     // Passing null for gateway, as per redfish spec IPv6StaticAddresses
     // object does not have associated gateway property
-    crow::connections::systemBus->async_method_call(
-        std::move(createIpHandler), "xyz.openbmc_project.Network", path,
-        "xyz.openbmc_project.Network.IP.Create", "IP",
+    dbus::utility::async_method_call(
+        asyncResp, std::move(createIpHandler), "xyz.openbmc_project.Network",
+        path, "xyz.openbmc_project.Network.IP.Create", "IP",
         "xyz.openbmc_project.Network.IP.Protocol.IPv6", address, prefixLength,
         "");
 }
@@ -1133,7 +1162,8 @@ inline void deleteIPv6Gateway(
     sdbusplus::message::object_path path("/xyz/openbmc_project/network");
     path /= ifaceId;
     path /= gatewayId;
-    crow::connections::systemBus->async_method_call(
+    dbus::utility::async_method_call(
+        asyncResp,
         [asyncResp](const boost::system::error_code& ec) {
             if (ec)
             {
@@ -1208,7 +1238,8 @@ inline void deleteAndCreateIPv6DefaultGateway(
     sdbusplus::message::object_path path("/xyz/openbmc_project/network");
     path /= ifaceId;
     path /= gatewayId;
-    crow::connections::systemBus->async_method_call(
+    dbus::utility::async_method_call(
+        asyncResp,
         [asyncResp, ifaceId, gateway](const boost::system::error_code& ec) {
             if (ec)
             {
@@ -1471,11 +1502,25 @@ template <typename CallbackFunc>
 void getEthernetIfaceData(const std::string& ethifaceId,
                           CallbackFunc&& callback)
 {
-    sdbusplus::message::object_path path("/xyz/openbmc_project/network");
-    dbus::utility::getManagedObjects(
-        "xyz.openbmc_project.Network", path,
-        [ethifaceId{std::string{ethifaceId}},
-         callback = std::forward<CallbackFunc>(callback)](
+    // Redfish route uses VLAN id as ethX_Y, but backend GetObjects expects
+    // VLAN query key as ethX.Y. Keep ethifaceId unchanged for object matching.
+    std::string ethifaceIdForGetObjects = ethifaceId;
+    const std::size_t lastUnderscore = ethifaceId.rfind('_');
+    if (lastUnderscore != std::string::npos &&
+        lastUnderscore + 1 < ethifaceId.size())
+    {
+        const std::string_view vlanIdPart(
+            ethifaceId.c_str() + lastUnderscore + 1);
+        const bool isVlanId = std::ranges::all_of(
+            vlanIdPart, [](unsigned char c) { return std::isdigit(c) != 0; });
+        if (isVlanId)
+        {
+            ethifaceIdForGetObjects[lastUnderscore] = '.';
+        }
+    }
+
+    crow::connections::systemBus->async_method_call(
+        [ethifaceId, callback = std::forward<CallbackFunc>(callback)](
             const boost::system::error_code& ec,
             const dbus::utility::ManagedObjectType& resp) mutable {
             EthernetInterfaceData ethData{};
@@ -1491,6 +1536,7 @@ void getEthernetIfaceData(const std::string& ethifaceId,
 
             bool found =
                 extractEthernetInterfaceData(ethifaceId, resp, ethData);
+
             if (!found)
             {
                 callback(false, ethData, ipv4Data, ipv6Data, ipv6GatewayData);
@@ -1518,7 +1564,10 @@ void getEthernetIfaceData(const std::string& ethifaceId,
             }
             // Finally make a callback with useful data
             callback(true, ethData, ipv4Data, ipv6Data, ipv6GatewayData);
-        });
+        },
+        "xyz.openbmc_project.Network", "/xyz/openbmc_project/network",
+        "xyz.openbmc_project.Network.GetObjects", "GetObjects",
+        ethifaceIdForGetObjects);
 }
 
 /**
@@ -1776,9 +1825,10 @@ inline void setEthernetInterfaceBoolProperty(
                         "org.freedesktop.DBus.Error.PropertyReadOnly") ==
                     dbusError->name)
                 {
-                    BMCWEB_LOG_ERROR("D-Bus propertyNotWritable error: {}", ec);
-                    messages::propertyNotWritable(asyncResp->res,
-                                                  "InterfaceEnabled");
+                    BMCWEB_LOG_ERROR("D-Bus propertyNotApplicable error: {}",
+                                     ec);
+                    messages::propertyNotApplicable(asyncResp->res,
+                                                    "InterfaceEnabled");
                     return;
                 }
             }
@@ -2137,8 +2187,6 @@ inline bool validateIPv4Json(
                     "Gateway", gateway            //
                     ))
             {
-                messages::propertyValueFormatError(asyncResp->res, thisJson,
-                                                   pathString);
                 return false;
             }
             if (address && gateway && subnetMask)
@@ -2719,6 +2767,8 @@ inline void parseInterfaceData(
         jsonResponse["DHCPv6"]["UseDomainName"] = ethData.domainv6Enabled;
         jsonResponse["StatelessAddressAutoConfig"]["IPv6AutoConfigEnabled"] =
             ethData.ipv6AcceptRa;
+        jsonResponse["HostName"] = nullptr;
+        jsonResponse["FQDN"] = nullptr;
 
         if (!ethData.hostName.empty())
         {
@@ -3417,6 +3467,13 @@ inline void handleEthernetInterfacePost(
         return;
     }
 
+    if (vlanId < MIN_VLANID || vlanId > MAX_VLANID)
+    {
+        messages::propertyValueOutOfRange(
+            asyncResp->res, std::to_string(vlanId), "VLAN/VLANId");
+        return;
+    }
+
     uint32_t vlanPriorityVal = vlanPriority.value_or(0);
 
     std::string vlanInterface = parentInterface + "_" + std::to_string(vlanId);
@@ -3603,13 +3660,6 @@ inline void requestEthernetInterfacesRoutes(App& app)
             std::optional<std::string> hostname;
             std::optional<std::string> fqdn;
             std::optional<std::string> macAddress;
-            std::optional<std::string> ipv6DefaultGateway;
-            std::optional<std::string> id;
-            std::optional<std::string> name;
-            std::optional<nlohmann::json> linkStatus;
-            std::optional<std::vector<nlohmann::json::object_t>> ipv4Addresses;
-            std::optional<std::vector<nlohmann::json::object_t>> ipv6Addresses;
-            std::optional<nlohmann::json> status;
             std::optional<std::vector<
                 std::variant<nlohmann::json::object_t, std::nullptr_t>>>
                 ipv4StaticAddresses;
@@ -3639,13 +3689,6 @@ inline void requestEthernetInterfacesRoutes(App& app)
                 "FQDN", fqdn, //
                 "HostName", hostname, //
                 "IPv4StaticAddresses", ipv4StaticAddresses, //
-                "IPv6DefaultGateway", ipv6DefaultGateway, //
-                "Id", id,
-                "Name", name,
-                "LinkStatus", linkStatus,
-                "IPv4Addresses", ipv4Addresses,
-                "IPv6Addresses", ipv6Addresses,
-                "Status", status,
                 "IPv6StaticAddresses", ipv6StaticAddresses, //
                 "IPv6StaticDefaultGateways", ipv6StaticDefaultGateways, //
                 "InterfaceEnabled", interfaceEnabled, //
@@ -3669,16 +3712,6 @@ inline void requestEthernetInterfacesRoutes(App& app)
                                            macAddress = std::move(macAddress),
                                            ipv4StaticAddresses =
                                                std::move(ipv4StaticAddresses),
-                                           ipv6DefaultGateway =
-                                               std::move(ipv6DefaultGateway),
-                                           id = std::move(id),
-                                           name = std::move(name),
-                                           linkStatus = std::move(linkStatus),
-                                           ipv4Addresses =
-                                               std::move(ipv4Addresses),
-                                           ipv6Addresses =
-                                               std::move(ipv6Addresses),
-                                           status = std::move(status),
                                            ipv6StaticAddresses =
                                                std::move(ipv6StaticAddresses),
                                            ipv6StaticDefaultGateway = std::move(
@@ -3717,7 +3750,6 @@ inline void requestEthernetInterfacesRoutes(App& app)
                     (interfaceEnabled.has_value() &&
                      (hostname.has_value() || fqdn.has_value() ||
                       macAddress.has_value() ||
-                      ipv6DefaultGateway.has_value() ||
                       ipv4StaticAddresses.has_value() ||
                       ipv6StaticAddresses.has_value() ||
                       ipv6StaticDefaultGateway.has_value() ||
@@ -3755,9 +3787,9 @@ inline void requestEthernetInterfacesRoutes(App& app)
                         v6dhcpParms.useDnsServers ||
                         v6dhcpParms.useDomainName ||
                         v4dhcpParms.useNtpServers || fqdn || hostname ||
-                        ipv4StaticAddresses || ipv6DefaultGateway ||
-                        ipv6StaticAddresses || macAddress || mtuSize ||
-                        ipv6AutoConfigEnabled || staticNameServers)
+                        ipv4StaticAddresses || ipv6StaticAddresses ||
+                        macAddress || mtuSize || ipv6AutoConfigEnabled ||
+                        staticNameServers)
                     {
                         messages::interfaceDisabled(asyncResp->res,
                                                     "InterfaceEnabled");
@@ -4136,12 +4168,6 @@ inline void requestEthernetInterfacesRoutes(App& app)
                                                  asyncResp);
                 }
 
-                if (ipv6DefaultGateway)
-                {
-                    messages::propertyNotWritable(asyncResp->res,
-                                                  "IPv6DefaultGateway");
-                }
-
                 // Only proceed with IPv6 gateway D-Bus call if both IPv6
                 // address and gateway validations passed
                 if (ipv6StaticDefaultGateway && ipv6AddressValid &&
@@ -4149,38 +4175,6 @@ inline void requestEthernetInterfacesRoutes(App& app)
                 {
                     handleIPv6DefaultGateway(ifaceId, *ipv6StaticDefaultGateway,
                                              ipv6GatewayData, asyncResp);
-                }
-
-                if (id)
-                {
-                    messages::propertyNotWritable(asyncResp->res, "Id");
-                }
-
-                if (name)
-                {
-                    messages::propertyNotWritable(asyncResp->res, "Name");
-                }
-
-                if (linkStatus)
-                {
-                    messages::propertyNotWritable(asyncResp->res, "LinkStatus");
-                }
-
-                if (ipv4Addresses)
-                {
-                    messages::propertyNotWritable(asyncResp->res,
-                                                  "IPv4Addresses");
-                }
-
-                if (ipv6Addresses)
-                {
-                    messages::propertyNotWritable(asyncResp->res,
-                                                  "IPv6Addresses");
-                }
-
-                if (status)
-                {
-                    messages::propertyNotWritable(asyncResp->res, "Status");
                 }
 
                 if (mtuSize)

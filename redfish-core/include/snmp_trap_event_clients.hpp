@@ -3,29 +3,34 @@
 #pragma once
 
 #include "async_resp.hpp"
-#include "dbus_singleton.hpp"
 #include "dbus_utility.hpp"
 #include "error_messages.hpp"
 #include "event_service_manager.hpp"
 #include "generated/enums/event_destination.hpp"
-#include "http_request.hpp"
 #include "http_response.hpp"
 #include "logging.hpp"
 #include "utils/dbus_utils.hpp"
 
-#include <boost/asio/ip/address.hpp>
+#include <asm-generic/errno.h>
+#include <systemd/sd-bus.h>
+
 #include <boost/system/error_code.hpp>
 #include <boost/url/format.hpp>
+#include <boost/url/url.hpp>
 #include <sdbusplus/asio/property.hpp>
+#include <sdbusplus/message.hpp>
+#include <sdbusplus/message/native_types.hpp>
 #include <sdbusplus/unpack_properties.hpp>
 
 #include <array>
 #include <charconv>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace redfish
@@ -725,7 +730,41 @@ inline void verifySnmpSubscriptionConfiguration(
                 return;
             }
 
-            verificationCallback(true);
+            // SMTP has no SNMP enable flag
+            if (protocolType == static_cast<uint8_t>(ProtocolType::SMTP))
+            {
+                verificationCallback(true);
+                return;
+            }
+
+            // SNMPv1/v2c/v3 map to EnableSNMPV1/V2/V3 (type + 1)
+            const std::string enableProp =
+                "EnableSNMPV" + std::to_string(protocolType + 1);
+
+            sdbusplus::asio::getProperty<bool>(
+                *crow::connections::systemBus, "xyz.openbmc_project.Snmp.Conf",
+                "/xyz/openbmc_project/snmp/SnmpUtils",
+                "xyz.openbmc_project.Snmp.SnmpUtils", enableProp,
+                [asyncResp,
+                 verificationCallback{std::move(verificationCallback)}](
+                    const boost::system::error_code& ec, bool enabled) {
+                    if (ec)
+                    {
+                        messages::internalError(asyncResp->res);
+                        verificationCallback(false);
+                        return;
+                    }
+                    if (!enabled)
+                    {
+                        messages::serviceDisabled(asyncResp->res,
+                                                  "SNMP Service");
+                        asyncResp->res.result(
+                            boost::beast::http::status::bad_request);
+                        verificationCallback(false);
+                        return;
+                    }
+                    verificationCallback(true);
+                });
         });
 }
 

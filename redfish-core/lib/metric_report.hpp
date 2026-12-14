@@ -3,63 +3,36 @@
 #pragma once
 
 #include "app.hpp"
+#include "async_resp.hpp"
+#include "dbus_singleton.hpp"
 #include "dbus_utility.hpp"
+#include "error_messages.hpp"
+#include "http_request.hpp"
+#include "logging.hpp"
 #include "query.hpp"
 #include "registries/privilege_registry.hpp"
+#include "telemetry_readings.hpp"
 #include "utils/collection.hpp"
 #include "utils/json_utils.hpp"
 #include "utils/telemetry_utils.hpp"
-#include "utils/time_utils.hpp"
 
+#include <asm-generic/errno.h>
+
+#include <boost/beast/http/verb.hpp>
 #include <boost/url/format.hpp>
+#include <boost/url/url.hpp>
+#include <nlohmann/json.hpp>
 #include <sdbusplus/asio/property.hpp>
 
 #include <array>
+#include <cstdint>
+#include <memory>
+#include <string>
 #include <string_view>
+#include <utility>
 
 namespace redfish
 {
-
-namespace telemetry
-{
-
-using Readings = std::vector<std::tuple<std::string, double, uint64_t>>;
-using TimestampReadings = std::tuple<uint64_t, Readings>;
-
-inline nlohmann::json toMetricValues(const Readings& readings)
-{
-    nlohmann::json metricValues = nlohmann::json::array_t();
-
-    for (const auto& [metadata, sensorValue, timestamp] : readings)
-    {
-        nlohmann::json::object_t metricReport;
-        metricReport["MetricProperty"] = metadata;
-        metricReport["MetricValue"] = std::to_string(sensorValue);
-        metricReport["Timestamp"] =
-            redfish::time_utils::getDateTimeUintMs(timestamp);
-        metricValues.emplace_back(std::move(metricReport));
-    }
-
-    return metricValues;
-}
-
-inline bool fillReport(nlohmann::json& json, const std::string& id,
-                       const TimestampReadings& timestampReadings)
-{
-    json["@odata.type"] = json_util::odataType("MetricReport");
-    json["@odata.id"] = boost::urls::format(
-        "/redfish/v1/TelemetryService/MetricReports/{}", id);
-    json["Id"] = id;
-    json["Name"] = id;
-    json["MetricReportDefinition"]["@odata.id"] = boost::urls::format(
-        "/redfish/v1/TelemetryService/MetricReportDefinitions/{}", id);
-
-    const auto& [timestamp, readings] = timestampReadings;
-    json["Timestamp"] = redfish::time_utils::getDateTimeUintMs(timestamp);
-    json["MetricValues"] = toMetricValues(readings);
-    return true;
-}
-} // namespace telemetry
 
 inline void requestRoutesMetricReportCollection(App& app)
 {
@@ -111,7 +84,8 @@ inline void requestRoutesMetricReport(App& app)
                 }
                 asyncResp->res.addHeader("Allow", "GET");
                 const std::string reportPath = telemetry::getDbusReportPath(id);
-                crow::connections::systemBus->async_method_call(
+                dbus::utility::async_method_call(
+                    asyncResp,
                     [asyncResp, id,
                      reportPath](const boost::system::error_code& ec) {
                         if (ec.value() == EBADR ||

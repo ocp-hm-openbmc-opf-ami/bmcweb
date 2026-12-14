@@ -193,7 +193,7 @@ inline void handleLicenseControlPatch(
 
     if (userAlertCount)
     {
-        setUserAlertCount(asyncResp, userAlertCount.value());
+        setUserAlertCount(asyncResp, *userAlertCount);
     }
 }
 
@@ -226,7 +226,6 @@ inline void uploadLicenseKeyFile(
 
             if (!result)
             {
-                std::cerr << "bef invalidFileContent " << std::endl;
 #ifdef ONETREE_RTP
                 {
                     messages::invalidFileContent(asyncResp->res, SSLFileName);
@@ -245,18 +244,10 @@ inline void uploadLicenseKeyFile(
         "xyz.openbmc_project.License.LicenseControl", "AddLicenseKey");
 }
 
-// Function to check if a given string has the ".key" extension
-
-bool hasKeyExtension(const std::string& str)
+inline bool hasKeyExtension(std::string_view value)
 {
-    const std::string extension = ".key";
-    if (str.size() >= extension.size() &&
-        str.compare(str.size() - extension.size(), extension.size(),
-                    extension) == 0)
-    {
-        return true;
-    }
-    return false;
+    constexpr std::string_view extension = ".key";
+    return value.ends_with(extension);
 }
 
 inline void readMultipartContext(
@@ -277,8 +268,7 @@ inline void readMultipartContext(
 
         BMCWEB_LOG_INFO("Parsing value {}", it->value());
 
-        // The construction parameters of param_list must start with `;`
-        size_t index = it->value().find(';');
+        const size_t index = it->value().find(';');
         if (index == std::string::npos)
         {
             continue;
@@ -306,9 +296,9 @@ inline void readMultipartContext(
             {
                 continue;
             }
-            else if (param.second == "LicenseKeyFile")
+            if (param.second == "LicenseKeyFile")
             {
-                uploadData = &(formpart.content);
+                uploadData = &formpart.content;
             }
         }
     }
@@ -339,28 +329,28 @@ inline void handleLicenseControlPost(
     if (boost::iequals(contentType, "application/octet-stream"))
     {
         uploadLicenseKeyFile(asyncResp, req.body());
+        return;
     }
-    else if (contentType.starts_with("multipart/form-data"))
+
+    if (contentType.starts_with("multipart/form-data"))
     {
         MultipartParser parser;
 
         ParserError ec = parser.parse(req);
         if (ec != ParserError::PARSER_SUCCESS)
         {
-            // handle error
             BMCWEB_LOG_ERROR("MIME parse failed, ec : {}",
                              static_cast<int>(ec));
             messages::internalError(asyncResp->res);
             return;
         }
         readMultipartContext(asyncResp, parser);
+        return;
     }
-    else
-    {
-        BMCWEB_LOG_DEBUG("Bad content type specified:{}", contentType);
-        messages::unrecognizedRequestBody(asyncResp->res);
-        asyncResp->res.result(boost::beast::http::status::bad_request);
-    }
+
+    BMCWEB_LOG_DEBUG("Bad content type specified:{}", contentType);
+    messages::unrecognizedRequestBody(asyncResp->res);
+    asyncResp->res.result(boost::beast::http::status::bad_request);
 }
 
 inline void requestRoutesLicenseControl(App& app)

@@ -6,46 +6,59 @@
 #include "bmcweb_config.h"
 
 #include "app.hpp"
+#include "async_resp.hpp"
 #include "dbus_singleton.hpp"
 #include "dbus_utility.hpp"
+#include "error_messages.hpp"
 #include "generated/enums/action_info.hpp"
 #include "generated/enums/computer_system.hpp"
 #include "generated/enums/open_bmc_computer_system.hpp"
 #include "generated/enums/resource.hpp"
+#include "http_request.hpp"
 #include "hypervisor_system.hpp"
 #include "led.hpp"
+#include "logging.hpp"
 #include "query.hpp"
 #include "redfish_util.hpp"
 #include "registries/privilege_registry.hpp"
 #include "system_utils.hpp"
 #include "systems_header.hpp"
+#include "utils/asset_utils.hpp"
 #include "utils/dbus_utils.hpp"
 #include "utils/json_utils.hpp"
 #include "utils/pcie_util.hpp"
 #include "utils/sw_utils.hpp"
+#include "utils/systems_utils.hpp"
 #include "utils/time_utils.hpp"
 
+#include <asm-generic/errno.h>
+
 #include <boost/asio/error.hpp>
-#include <boost/container/flat_map.hpp>
+#include <boost/beast/http/field.hpp>
+#include <boost/beast/http/verb.hpp>
 #include <boost/date_time.hpp>
 #include <boost/system/error_code.hpp>
 #include <boost/system/linux_error.hpp>
 #include <boost/url/format.hpp>
 #include <chassis.hpp>
-#include <sdbusplus/asio/property.hpp>
-#include <sdbusplus/message.hpp>
+#include <nlohmann/json.hpp>
+#include <sdbusplus/message/native_types.hpp>
 #include <sdbusplus/unpack_properties.hpp>
 #include <task.hpp>
 #include <utils/service_utils.hpp>
 
 #include <array>
-#include <cstdlib>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
 #include <memory>
-#include <sstream>
+#include <optional>
+#include <ratio>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
-#include <variant>
 #include <vector>
 
 namespace redfish
@@ -101,64 +114,6 @@ constexpr const char* dbus_Property_Interface =
 
 static bool timerFlag = false;
 static bool taskAlreadyHappened = false;
-
-/**
- * @brief Updates the Functional State of DIMMs
- *
- * @param[in] asyncResp Shared pointer for completing asynchronous calls
- * @param[in] dimmState Dimm's Functional state, true/false
- *
- * @return None.
- */
-inline void updateDimmProperties(
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp, bool isDimmFunctional)
-{
-    BMCWEB_LOG_DEBUG("Dimm Functional: {}", isDimmFunctional);
-
-    // Set it as Enabled if at least one DIMM is functional
-    // Update STATE only if previous State was DISABLED and current Dimm is
-    // ENABLED.
-    const nlohmann::json& prevMemSummary =
-        asyncResp->res.jsonValue["MemorySummary"]["Status"]["State"];
-    if (prevMemSummary == "Disabled")
-    {
-        if (isDimmFunctional)
-        {
-            asyncResp->res.jsonValue["MemorySummary"]["Status"]["State"] =
-                "Enabled";
-        }
-    }
-}
-
-/*
- * @brief Update "ProcessorSummary" "Status" "State" based on
- *        CPU Functional State
- *
- * @param[in] asyncResp Shared pointer for completing asynchronous calls
- * @param[in] cpuFunctionalState is CPU functional true/false
- *
- * @return None.
- */
-inline void modifyCpuFunctionalState(
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp, bool isCpuFunctional)
-{
-    BMCWEB_LOG_DEBUG("Cpu Functional: {}", isCpuFunctional);
-
-    const nlohmann::json& prevProcState =
-        asyncResp->res.jsonValue["ProcessorSummary"]["Status"]["State"];
-
-    // Set it as Enabled if at least one CPU is functional
-    // Update STATE only if previous State was Non_Functional and current CPU is
-    // Functional.
-    if (prevProcState == "Disabled")
-    {
-        if (isCpuFunctional)
-        {
-            asyncResp->res.jsonValue["ProcessorSummary"]["Status"]["State"] =
-                "Enabled";
-        }
-    }
-}
 
 /*
  * @brief Update "ProcessorSummary" "Count" based on Cpu PresenceState
@@ -390,10 +345,10 @@ inline void afterGetUUID(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
     }
     BMCWEB_LOG_DEBUG("Got {} UUID properties.", properties.size());
 
-    const std::string* uUID = nullptr;
+    const std::string* uuid = nullptr;
 
     const bool success = sdbusplus::unpackPropertiesNoThrow(
-        dbus_utils::UnpackErrorPrinter(), properties, "UUID", uUID);
+        dbus_utils::UnpackErrorPrinter(), properties, "UUID", uuid);
 
     if (!success)
     {
@@ -401,9 +356,9 @@ inline void afterGetUUID(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
         return;
     }
 
-    if (uUID != nullptr)
+    if (uuid != nullptr)
     {
-        std::string valueStr = *uUID;
+        std::string valueStr = *uuid;
         if (valueStr.size() == 32)
         {
             valueStr.insert(8, 1, '-');
@@ -429,41 +384,18 @@ inline void afterGetInventory(
     }
     BMCWEB_LOG_DEBUG("Got {} properties for system", propertiesList.size());
 
-    const std::string* partNumber = nullptr;
-    const std::string* serialNumber = nullptr;
-    const std::string* manufacturer = nullptr;
-    const std::string* model = nullptr;
+    asset_utils::extractAssetInfo(asyncResp, ""_json_pointer, propertiesList,
+                                  false);
+
     const std::string* subModel = nullptr;
 
     const bool success = sdbusplus::unpackPropertiesNoThrow(
-        dbus_utils::UnpackErrorPrinter(), propertiesList, "PartNumber",
-        partNumber, "SerialNumber", serialNumber, "Manufacturer", manufacturer,
-        "Model", model, "SubModel", subModel);
+        dbus_utils::UnpackErrorPrinter(), propertiesList, "SubModel", subModel);
 
     if (!success)
     {
         messages::internalError(asyncResp->res);
         return;
-    }
-
-    if (partNumber != nullptr && !partNumber->empty())
-    {
-        asyncResp->res.jsonValue["PartNumber"] = *partNumber;
-    }
-
-    if (serialNumber != nullptr)
-    {
-        asyncResp->res.jsonValue["SerialNumber"] = *serialNumber;
-    }
-
-    if (manufacturer != nullptr)
-    {
-        asyncResp->res.jsonValue["Manufacturer"] = *manufacturer;
-    }
-
-    if (model != nullptr)
-    {
-        asyncResp->res.jsonValue["Model"] = *model;
     }
 
     if (subModel != nullptr)
@@ -1157,12 +1089,14 @@ inline void getBootOverrideSource(
                     const std::string& bootSourceStr) {
             if (ec)
             {
-                if (ec.value() == boost::asio::error::host_unreachable)
+                // Service not available, no error, just don't return
+                // Boot Override Source information
+                if (ec.value() != EBADR &&
+                    ec.value() != boost::asio::error::host_unreachable)
                 {
-                    return;
+                    BMCWEB_LOG_ERROR("D-Bus response error: {}", ec);
+                    messages::internalError(asyncResp->res);
                 }
-                BMCWEB_LOG_ERROR("DBUS response error {}", ec);
-                messages::internalError(asyncResp->res);
                 return;
             }
 
@@ -1248,12 +1182,14 @@ inline void getBootOverrideEnable(
                     const bool bootOverrideEnable) {
             if (ec)
             {
-                if (ec.value() == boost::asio::error::host_unreachable)
+                // Service not available, no error, just don't return
+                // Boot Override Enable information
+                if (ec.value() != EBADR &&
+                    ec.value() != boost::asio::error::host_unreachable)
                 {
-                    return;
+                    BMCWEB_LOG_ERROR("D-Bus response error: {}", ec);
+                    messages::internalError(asyncResp->res);
                 }
-                BMCWEB_LOG_ERROR("DBUS response error {}", ec);
-                messages::internalError(asyncResp->res);
                 return;
             }
 
@@ -1364,8 +1300,11 @@ inline void getAutomaticRebootAttempts(
             const dbus::utility::DBusPropertiesMap& propertiesList) {
             if (ec)
             {
-                if (ec.value() != EBADR && ec.value() != EHOSTUNREACH)
+                if (ec.value() != EBADR &&
+                    ec.value() != boost::asio::error::host_unreachable)
                 {
+                    // Service not available, no error, just don't return
+                    // RebootAttempts information
                     BMCWEB_LOG_ERROR("D-Bus responses error: {}", ec);
                     messages::internalError(asyncResp->res);
                 }
@@ -1420,7 +1359,10 @@ void getAutomaticRetryPolicy(
                     bool autoRebootEnabled) {
             if (ec)
             {
-                if (ec.value() != EBADR)
+                // Service not available, no error, just don't return
+                // AutoReboot information
+                if (ec.value() != EBADR &&
+                    ec.value() != boost::asio::error::host_unreachable)
                 {
                     BMCWEB_LOG_ERROR("D-Bus responses error: {}", ec);
                     messages::internalError(asyncResp->res);
@@ -1549,7 +1491,10 @@ void getStopBootOnFault(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
         [asyncResp](const boost::system::error_code& ec, bool value) {
             if (ec)
             {
-                if (ec.value() != EBADR)
+                // Service not available, no error, just don't return
+                // StopBootOnFault information
+                if (ec.value() != EBADR ||
+                    ec.value() != boost::asio::error::host_unreachable)
                 {
                     BMCWEB_LOG_ERROR("DBUS response error {}", ec);
                     messages::internalError(asyncResp->res);
@@ -2190,6 +2135,8 @@ inline void getPlatformState(std::shared_ptr<bmcweb::AsyncResp> aResp)
             nlohmann::json& oemPFR =
                 aResp->res.jsonValue["Oem"]["OpenBmc"]["FirmwareProvisioning"]
                                     ["Status"];
+            oemPFR["@odata.type"] = json_util::odataType(
+                "OpenBMCComputerSystem", "PlatformFirmwareState");
 
             if (ec)
             {
@@ -2248,8 +2195,8 @@ void getProvisioningStatus(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
                     .jsonValue["Oem"]["OpenBmc"]["FirmwareProvisioning"];
             asyncResp->res.jsonValue["Oem"]["OpenBmc"]["@odata.type"] =
                 json_util::odataType("OpenBMCComputerSystem", "OpenBmc");
-            oemPFR["@odata.type"] =
-                "#OpenBMCComputerSystem.FirmwareProvisioning";
+            oemPFR["@odata.type"] = json_util::odataType(
+                "OpenBMCComputerSystem", "FirmwareProvisioning");
 
             if (ec)
             {
@@ -2523,7 +2470,7 @@ inline std::string validatePowerMode(
     }
     else
     {
-        messages::propertyValueNotInList(asyncResp->res, modeValue.dump(),
+        messages::propertyValueNotInList(asyncResp->res, modeValue,
                                          "PowerMode");
     }
     return mode;
@@ -3403,58 +3350,7 @@ inline void handleComputerSystemCollectionGet(
     asyncResp->res.jsonValue["Name"] = "Computer System Collection";
     asyncResp->res.jsonValue["Description"] = "Collection of Computer Systems";
 
-    nlohmann::json& ifaceArray = asyncResp->res.jsonValue["Members"];
-    ifaceArray = nlohmann::json::array();
-
-    if (system_utils::isDualHostEnabled())
-    {
-        // Query ObjectMapper for available host nodes
-        crow::connections::systemBus->async_method_call(
-            [asyncResp, &ifaceArray](const boost::system::error_code ec,
-                                     const std::vector<std::string>& paths) {
-                if (ec)
-                {
-                    BMCWEB_LOG_ERROR("DBUS error: {}", ec);
-                    messages::internalError(asyncResp->res);
-                    return;
-                }
-                asyncResp->res.jsonValue["Members@odata.count"] = paths.size();
-                for (const auto& path : paths)
-                {
-                    std::string nodeName = "system";
-                    if (path.find("host1") != std::string::npos)
-                    {
-                        nodeName = "system1";
-                    }
-                    // host0 remains as "system" (default)
-                    nlohmann::json system;
-                    system["@odata.id"] =
-                        boost::urls::format("/redfish/v1/Systems/{}", nodeName);
-                    ifaceArray.emplace_back(std::move(system));
-                }
-            },
-            "xyz.openbmc_project.ObjectMapper",
-            "/xyz/openbmc_project/object_mapper",
-            "xyz.openbmc_project.ObjectMapper", "GetSubTreePaths",
-            "/xyz/openbmc_project/state", 1,
-            std::vector<std::string>{hostStateInterface});
-    }
-    else
-    {
-        asyncResp->res.jsonValue["Members@odata.count"] = 1;
-        nlohmann::json::object_t system;
-        system["@odata.id"] = boost::urls::format(
-            "/redfish/v1/Systems/{}", BMCWEB_REDFISH_SYSTEM_URI_NAME);
-        ifaceArray.emplace_back(std::move(system));
-        if constexpr (BMCWEB_HYPERVISOR_COMPUTER_SYSTEM)
-        {
-            BMCWEB_LOG_DEBUG("Hypervisor is available");
-            asyncResp->res.jsonValue["Members@odata.count"] = 2;
-            nlohmann::json::object_t hypervisor;
-            hypervisor["@odata.id"] = "/redfish/v1/Systems/hypervisor";
-            ifaceArray.emplace_back(std::move(hypervisor));
-        }
-    }
+    systems_utils::getSystemCollectionMembers(asyncResp);
 }
 
 const PropertyValue getHostTransitionTimeOut(
@@ -3595,6 +3491,8 @@ void createResetMaintenanceWindowTask(
                     taskData->state = "Cancelled";
                     taskData->messages.emplace_back(
                         messages::taskCancelled(index));
+                    taskData->setTerminalError(
+                        boost::beast::http::status::bad_request);
                     taskAlreadyHappened = false;
                     timerFlag = false;
                     return task::completed;
@@ -3628,6 +3526,7 @@ void createResetMaintenanceWindowTask(
                             taskData->state = "Completed";
                             taskData->messages.emplace_back(
                                 messages::taskCompletedOK(index));
+                            taskData->setTerminalNoContent();
                             return task::completed;
                         }
                     }
@@ -3659,6 +3558,7 @@ void createResetMaintenanceWindowTask(
                             taskData->messages.emplace_back(
                                 messages::taskCompletedOK(index));
                             taskData->state = "Completed";
+                            taskData->setTerminalNoContent();
                             return task::completed;
                         }
                     }
@@ -3793,6 +3693,8 @@ void createSystemMaintenanceWindowTask(
                     taskData->state = "Cancelled";
                     taskData->messages.emplace_back(
                         messages::taskCancelled(index));
+                    taskData->setTerminalError(
+                        boost::beast::http::status::bad_request);
                     taskAlreadyHappened = false;
                     timerFlag = false;
                     return task::completed;
@@ -3823,6 +3725,7 @@ void createSystemMaintenanceWindowTask(
                         taskData->state = "Completed";
                         taskData->messages.emplace_back(
                             messages::taskCompletedOK(index));
+                        taskData->setTerminalNoContent();
                         return task::completed;
                     }
                 }
@@ -3944,6 +3847,7 @@ void SystemsImmediateResetTask(
                     taskData->messages.emplace_back(
                         messages::taskCompletedOK(index));
                     taskData->state = "Completed";
+                    taskData->setTerminalNoContent();
                     return task::completed;
                 }
 
@@ -3956,6 +3860,7 @@ void SystemsImmediateResetTask(
                     taskData->messages.emplace_back(
                         messages::taskCompletedOK(index));
                     taskData->state = "Completed";
+                    taskData->setTerminalNoContent();
                     return task::completed;
                 }
                 taskData->extendTimer(std::chrono::minutes(10));
@@ -4088,7 +3993,8 @@ inline void handleSystemActionResetError(
         "xyz.openbmc_project.Control.Host.NMI";
     constexpr const char* method = "NMI";
 
-    crow::connections::systemBus->async_method_call(
+    dbus::utility::async_method_call(
+        asyncResp,
         [asyncResp](const boost::system::error_code& ec) {
         if (ec)
         {
@@ -4820,7 +4726,6 @@ inline void handleComputerSystemPatch(
     std::optional<nlohmann::json> serialConsole;
     std::optional<nlohmann::json> virtualMediaConfig;
     std::optional<nlohmann::json> kvmConfig;
-    std::optional<std::string> vId;
     std::optional<nlohmann::json> oem;
 
     // clang-format off
@@ -4848,7 +4753,6 @@ inline void handleComputerSystemPatch(
             "SerialConsole", serialConsole, //
             "VirtualMediaConfig", virtualMediaConfig, //
             "GraphicalConsole", kvmConfig, //
-            "Id", vId, //
             "Oem", oem //
             ))
 
@@ -4856,15 +4760,6 @@ inline void handleComputerSystemPatch(
         return;
     }
     
-    if (vId)
-    {
-        messages::propertyNotWritable(asyncResp->res, "Id");
-        asyncResp->res.result(boost::beast::http::status::bad_request);
-        return;
-    }
-    // clang-format on
-    asyncResp->res.result(boost::beast::http::status::no_content);
-
     if (assetTag)
     {
         setAssetTag(asyncResp, *assetTag);
@@ -5011,7 +4906,7 @@ inline void handleComputerSystemPatch(
     {
         if (oem->empty())
         {
-            messages::propertyNotWritable(asyncResp->res, "Oem");
+            messages::propertyNotApplicable(asyncResp->res, "Oem");
             return;
         }
 
@@ -5026,7 +4921,7 @@ inline void handleComputerSystemPatch(
         {
             if (ami->empty())
             {
-                messages::propertyNotWritable(asyncResp->res, "Ami");
+                messages::propertyNotApplicable(asyncResp->res, "Ami");
                 return;
             }
 
@@ -5122,29 +5017,12 @@ inline void handleComputerSystemPatch(
                                         !solsshItem.empty())
                                     {
                                         std::string id;
-                                        std::optional<bool> serviceEnabled;
                                         std::optional<bool> masked;
-                                        std::optional<nlohmann::json> running;
 
                                         if (!json_util::readJson(
                                                 solsshItem, asyncResp->res,
-                                                "Id", id, "Masked", masked,
-                                                "ServiceEnabled",
-                                                serviceEnabled, "Running",
-                                                running))
+                                                "Id", id, "Masked", masked))
                                         {
-                                            return;
-                                        }
-
-                                        // Running is a read-only status
-                                        // property; reject PATCH attempts.
-                                        if (running)
-                                        {
-                                            messages::propertyNotWritable(
-                                                asyncResp->res, "Running");
-                                            asyncResp->res.result(
-                                                boost::beast::http::status::
-                                                    bad_request);
                                             return;
                                         }
 
@@ -5165,16 +5043,6 @@ inline void handleComputerSystemPatch(
                                             messages::propertyValueNotInList(
                                                 asyncResp->res, id, "Id");
                                             continue;
-                                        }
-                                        if (serviceEnabled)
-                                        {
-                                            messages::propertyNotWritable(
-                                                asyncResp->res,
-                                                "ServiceEnabled");
-                                            asyncResp->res.result(
-                                                boost::beast::http::status::
-                                                    bad_request);
-                                            return;
                                         }
                                         if (system_utils::isDualHostEnabled())
                                         {

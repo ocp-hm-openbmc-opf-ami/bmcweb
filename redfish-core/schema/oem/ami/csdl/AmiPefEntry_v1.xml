@@ -172,7 +172,11 @@
           <Annotation Term="Validation.Maximum" Int="127"/>
         </Property>
         <Property Name="EventFilterTableEntry" Type="Edm.SByte" Nullable="true">
+<<<<<<< HEAD
           <Annotation Term="OData.Permissions" EnumMember="OData.Permission/ReadWrite"/>
+=======
+          <Annotation Term="OData.Permissions" EnumMember="OData.Permission/Read"/>
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
           <Annotation Term="OData.Description" String="The event filter table entry number of the Pef entry (0-40)."/>
           <Annotation Term="OData.LongDescription" String="The value of this property shall specify the event filter table entry number of the Pef entry."/>
           <Annotation Term="Validation.Minimum" Int="0"/>

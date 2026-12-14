@@ -13,7 +13,6 @@
 #include <array>
 #include <bitset>
 #include <cstddef>
-#include <functional>
 #include <initializer_list>
 #include <string>
 #include <string_view>
@@ -242,6 +241,11 @@ inline Privileges getUserPrivileges(const persistent_data::UserSession& session)
         // Redfish privilege : Readonly
         privs.setSinglePrivilege("Login");
         privs.setSinglePrivilege("ConfigureSelf");
+    }
+    else if (session.userRole == "priv-noaccess")
+    {
+        // Redfish privilege : NoAccess
+        // No privileges to set
     }
 
     return privs;

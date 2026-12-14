@@ -4,6 +4,7 @@
 
 #include <cerrno>
 #include <cstddef>
+#include <cstdint>
 #include <ctime>
 #include <string>
 #include <string_view>
@@ -65,11 +66,13 @@ TEST(RedfishEventLog, GetUniqueEntryIDIndex)
 
     ASSERT_NE(index, std::string::npos);
 
+    // ast-grep-ignore: bmcweb.common-errors.unsafe-int-parse
     const long n1 = std::stol(entryID2.substr(index + 1));
 
     // unique index for repeated timestamp is >= 0
     ASSERT_GE(n1, 0);
 
+    // ast-grep-ignore: bmcweb.common-errors.unsafe-int-parse
     const long n2 = std::stol(entryID3.substr(entryID3.find('_') + 1));
 
     // unique index is monotonic increasing
@@ -126,6 +129,7 @@ TEST(RedfishEventLog, GetEventLogParamsFailNoComma)
 TEST(RedfishEventLog, FormatEventLogEntrySuccess)
 {
     int status = 0;
+    uint64_t eventId = 0;
     std::string logEntryID = "23849423_3";
     std::string messageID = "OpenBMC.0.1.PowerSupplyFanFailed";
     std::vector<std::string_view> messageArgs = {"PSU 1", "FAN 2"};
@@ -133,19 +137,29 @@ TEST(RedfishEventLog, FormatEventLogEntrySuccess)
     std::string customText = "customText";
 
     nlohmann::json::object_t logEntryJson;
+<<<<<<< HEAD
     status = formatEventLogEntry(logEntryID, messageID, messageArgs, timestamp,
                                  customText, "", "", "", logEntryJson);
+=======
+    status = formatEventLogEntry(eventId, logEntryID, messageID, messageArgs,
+                                 timestamp, customText, "", "", "OpenBMC",
+                                 logEntryJson);
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
 
     ASSERT_EQ(status, 0);
 
     ASSERT_TRUE(logEntryJson.contains("EventId"));
-    ASSERT_EQ(logEntryJson["EventId"], "23849423_3");
+    ASSERT_EQ(logEntryJson["EventId"], "0");
 
     ASSERT_TRUE(logEntryJson.contains("Message"));
     ASSERT_EQ(logEntryJson["Message"], "Power supply PSU 1 fan FAN 2 failed.");
 
     ASSERT_TRUE(logEntryJson.contains("MessageId"));
+<<<<<<< HEAD
     ASSERT_EQ(logEntryJson["MessageId"], ".OpenBMC.0.1.PowerSupplyFanFailed");
+=======
+    ASSERT_EQ(logEntryJson["MessageId"], "OpenBMC.0.5.PowerSupplyFanFailed");
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
 
     ASSERT_TRUE(logEntryJson.contains("MessageArgs"));
     ASSERT_EQ(logEntryJson["MessageArgs"].size(), 2);
@@ -164,6 +178,7 @@ TEST(RedfishEventLog, FormatEventLogEntrySuccess)
 TEST(RedfishEventLog, FormatEventLogEntryFail)
 {
     int status = 0;
+    uint64_t eventId = 0;
     std::string logEntryID = "malformed";
     std::string messageID;
     std::vector<std::string_view> messageArgs;
@@ -171,8 +186,14 @@ TEST(RedfishEventLog, FormatEventLogEntryFail)
     std::string customText;
 
     nlohmann::json::object_t logEntryJson;
+<<<<<<< HEAD
     status = formatEventLogEntry(logEntryID, messageID, messageArgs, timestamp,
                                  customText, "", "", "", logEntryJson);
+=======
+    status =
+        formatEventLogEntry(eventId, logEntryID, messageID, messageArgs,
+                            timestamp, customText, "", "", "", logEntryJson);
+>>>>>>> c8c063b470058db44a9bd83e55881d8b0b2d15a8
 
     ASSERT_EQ(status, -1);
 }

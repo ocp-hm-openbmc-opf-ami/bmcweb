@@ -71,15 +71,18 @@ inline void getEventLogSeverityCounts(
             uint16_t critical = 0, warning = 0, ok = 0;
             for (const auto& [sev, count] : severityCount)
             {
-                if (translateSeverityDbusToRedfish(sev) == "Critical")
+                if (eventlog_utils::translateSeverityDbusToRedfish(sev) ==
+                    "Critical")
                 {
                     critical += count;
                 }
-                else if (translateSeverityDbusToRedfish(sev) == "OK")
+                else if (eventlog_utils::translateSeverityDbusToRedfish(sev) ==
+                         "OK")
                 {
                     ok += count;
                 }
-                else if (translateSeverityDbusToRedfish(sev) == "Warning")
+                else if (eventlog_utils::translateSeverityDbusToRedfish(sev) ==
+                         "Warning")
                 {
                     warning += count;
                 }
