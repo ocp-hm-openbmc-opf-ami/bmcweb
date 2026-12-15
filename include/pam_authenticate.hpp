@@ -204,6 +204,23 @@ inline int pamAuthenticateUser(
 
     retval = pam_authenticate(localAuthHandle,
                               PAM_SILENT | PAM_DISALLOW_NULL_AUTHTOK);
+    if (retval == PAM_SUCCESS)
+    {
+        // Get the username PAM actually logged in, and compare it with the
+        // username the user typed (case-sensitive). If they differ, or the
+        // name can't be read, treat it as a failed login.
+        const void* pamUser = nullptr;
+        if ((pam_get_item(localAuthHandle, PAM_USER, &pamUser) !=
+             PAM_SUCCESS) ||
+            (pamUser == nullptr) ||
+            (userStr != static_cast<const char*>(pamUser)))
+        {
+            BMCWEB_LOG_WARNING(
+                "Authenticated username differs from requested user {}",
+                userStr);
+            retval = PAM_AUTH_ERR;
+        }
+    }
     if (retval != PAM_SUCCESS)
     {
         if (serviceWebserver)

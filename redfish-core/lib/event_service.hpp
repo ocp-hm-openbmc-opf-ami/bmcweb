@@ -4,34 +4,52 @@
 #pragma once
 #include "account_service.hpp"
 #include "app.hpp"
+#include "async_resp.hpp"
+#include "dbus_utility.hpp"
+#include "error_messages.hpp"
 #include "event_service_manager.hpp"
-#include "generated/enums/event_service.hpp"
+#include "event_service_store.hpp"
+#include "generated/enums/event.hpp"
+#include "generated/enums/event_destination.hpp"
 #include "http/utility.hpp"
+#include "http_request.hpp"
+#include "io_context_singleton.hpp"
 #include "logging.hpp"
 #include "multipart_parser.hpp"
 #include "query.hpp"
 #include "registries.hpp"
 #include "registries/privilege_registry.hpp"
-#include "registries_selector.hpp"
 #include "snmp_trap_event_clients.hpp"
+#include "subscription.hpp"
 #include "utils/json_utils.hpp"
 #include "utils/ssl_cert_utils.hpp"
 
+#include <asm-generic/errno.h>
 #include <stdlib.h>
 
-#include <boost/beast/http/fields.hpp>
+#include <boost/beast/http/status.hpp>
+#include <boost/beast/http/verb.hpp>
 #include <boost/system/error_code.hpp>
+#include <boost/system/result.hpp>
+#include <boost/url/format.hpp>
 #include <boost/url/parse.hpp>
+#include <boost/url/url.hpp>
+#include <sdbusplus/message/native_types.hpp>
 #include <sdbusplus/unpack_properties.hpp>
 #include <utils/dbus_utils.hpp>
 
+#include <algorithm>
+#include <array>
+#include <cerrno>
 #include <charconv>
+#include <cstddef>
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <optional>
 #include <ranges>
-#include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace redfish
@@ -106,7 +124,6 @@ struct SmtpPatchParams
     std::optional<std::string> host;
     std::optional<std::string> password;
     std::optional<uint16_t> port;
-    std::optional<std::vector<std::string>> recipient;
     std::optional<std::string> sender;
     std::optional<bool> tlsenable;
     std::optional<std::string> username;
@@ -117,9 +134,9 @@ struct SmtpPatchParams
     {
         return authentication.has_value() || enable.has_value() ||
                host.has_value() || password.has_value() || port.has_value() ||
-               recipient.has_value() || sender.has_value() ||
-               tlsenable.has_value() || username.has_value() ||
-               oauth.has_value() || accessToken.has_value();
+               sender.has_value() || tlsenable.has_value() ||
+               username.has_value() || oauth.has_value() ||
+               accessToken.has_value();
     }
 };
 
@@ -246,7 +263,6 @@ inline void getSmtpConfig(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
             const std::string* host = nullptr;
             const std::string* password = nullptr;
             const uint16_t* port = nullptr;
-            const std::vector<std::string>* recipient = nullptr;
             const std::string* sender = nullptr;
             bool TLSEnable = true;
             const std::string* username = nullptr;
@@ -256,9 +272,9 @@ inline void getSmtpConfig(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
             const bool success = sdbusplus::unpackPropertiesNoThrow(
                 dbus_utils::UnpackErrorPrinter(), propertiesList,
                 "Authentication", authentication, "Enable", enable, "Host",
-                host, "Password", password, "Port", port, "Recipient",
-                recipient, "Sender", sender, "TLSEnable", TLSEnable, "UserName",
-                username, "Oauth", oauth, "accesstoken", accessToken);
+                host, "Password", password, "Port", port, "Sender", sender,
+                "TLSEnable", TLSEnable, "UserName", username, "Oauth", oauth,
+                "accesstoken", accessToken);
 
             if (!success)
             {
@@ -296,11 +312,6 @@ inline void getSmtpConfig(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                 asyncResp->res
                     .jsonValue["Oem"]["Ami"]["SMTP"][configuration]["Port"] =
                     *port;
-            }
-            if (recipient != nullptr)
-            {
-                asyncResp->res.jsonValue["Oem"]["Ami"]["SMTP"][configuration]
-                                        ["Recipient"] = *recipient;
             }
             if (sender != nullptr)
             {
@@ -797,17 +808,18 @@ bool validateMsgId(std::string_view messageId)
         msgSuffix = fields[4];
     }
 
-    // Lookup header - convert string_view to string only when needed
-    const auto* header =
-        redfish::registries::resolveHeader(std::string(msgPrefix));
-    if (!header)
+    // Lookup header using dynamic registry
+    auto registryEntry =
+        redfish::registries::getRegistryFromPrefix(std::string(msgPrefix));
+    if (!registryEntry)
     {
         return false;
     }
+    const redfish::registries::Header& hdr = registryEntry->get().header;
 
     // Compare version strings
-    std::string majorVersion = std::to_string(header->versionMajor);
-    std::string minorVersion = std::to_string(header->versionMinor);
+    std::string majorVersion = std::to_string(hdr.versionMajor);
+    std::string minorVersion = std::to_string(hdr.versionMinor);
 
     if (majorVersion != majorStr || minorVersion != minorStr)
     {
@@ -817,7 +829,7 @@ bool validateMsgId(std::string_view messageId)
     // For 5-part format, also validate patch version
     if (fieldCount == 5)
     {
-        std::string patchVersion = std::to_string(header->versionPatch);
+        std::string patchVersion = std::to_string(hdr.versionPatch);
         if (patchVersion != patchStr)
         {
             return false;
@@ -825,8 +837,8 @@ bool validateMsgId(std::string_view messageId)
     }
 
     // Get registry once and check for message existence
-    const auto registry =
-        redfish::registries::getRegistryFromPrefix(std::string(msgPrefix));
+    const auto registry = redfish::registries::getRegistryMessagesFromPrefix(
+        std::string(msgPrefix));
 
     return std::any_of(
         registry.begin(), registry.end(),
@@ -1000,20 +1012,6 @@ inline void handleSmtpPatch(SmtpPatchParams&& input,
         else
         {
             setSMTPProperty(asyncResp, interface, "Port", *input.port);
-        }
-    }
-
-    if (input.recipient)
-    {
-        if (input.recipient->size() > 4)
-        {
-            anyFailure = true;
-            messages::arraySizeTooLong(asyncResp->res, "Recipient", 4);
-        }
-        else
-        {
-            setSMTPProperty(asyncResp, interface, "Recipient",
-                            *input.recipient);
         }
     }
 
@@ -1254,6 +1252,7 @@ void getEventServiceInfo(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
 
     nlohmann::json::object_t supportedSSEFilters;
     supportedSSEFilters["EventFormatType"] = true;
+    supportedSSEFilters["EventType"] = true;
     supportedSSEFilters["MessageId"] = true;
     supportedSSEFilters["MetricReportDefinition"] = true;
     supportedSSEFilters["RegistryPrefix"] = true;
@@ -1395,8 +1394,8 @@ inline void requestRoutesEventService(App& app)
 
                         if (smtp != nullptr && !smtp->is_object())
                         {
-                            messages::propertyNotWritable(asyncResp->res,
-                                                          "SMTP");
+                            messages::propertyNotApplicable(asyncResp->res,
+                                                            "SMTP");
                             return;
                         }
                     }
@@ -1405,7 +1404,7 @@ inline void requestRoutesEventService(App& app)
                 anySuccess = false;
                 anyFailure = false;
                 std::optional<bool> serviceEnabled;
-                std::optional<uint32_t> retryAttemps;
+                std::optional<uint32_t> retryAttempts;
                 std::optional<uint32_t> retryInterval;
                 SmtpPatchParams primarySmtpConfig;
                 SmtpPatchParams secondarySmtpConfig;
@@ -1413,7 +1412,7 @@ inline void requestRoutesEventService(App& app)
                 if (!json_util::readJsonPatch(                         //
                         req, asyncResp->res,                           //
                         "ServiceEnabled", serviceEnabled,              //
-                        "DeliveryRetryAttempts", retryAttemps,         //
+                        "DeliveryRetryAttempts", retryAttempts,        //
                         "DeliveryRetryIntervalSeconds", retryInterval, //
                         "Oem/Ami/SMTP/PrimaryConfiguration/Authentication",
                         primarySmtpConfig.authentication,              //
@@ -1425,8 +1424,6 @@ inline void requestRoutesEventService(App& app)
                         primarySmtpConfig.password,
                         "Oem/Ami/SMTP/PrimaryConfiguration/Port",
                         primarySmtpConfig.port,
-                        "Oem/Ami/SMTP/PrimaryConfiguration/Recipient",
-                        primarySmtpConfig.recipient,
                         "Oem/Ami/SMTP/PrimaryConfiguration/Sender",
                         primarySmtpConfig.sender,
                         "Oem/Ami/SMTP/PrimaryConfiguration/TLSEnable",
@@ -1447,8 +1444,6 @@ inline void requestRoutesEventService(App& app)
                         secondarySmtpConfig.password,
                         "Oem/Ami/SMTP/SecondaryConfiguration/Port",
                         secondarySmtpConfig.port,
-                        "Oem/Ami/SMTP/SecondaryConfiguration/Recipient",
-                        secondarySmtpConfig.recipient,
                         "Oem/Ami/SMTP/SecondaryConfiguration/Sender",
                         secondarySmtpConfig.sender,
                         "Oem/Ami/SMTP/SecondaryConfiguration/TLSEnable",
@@ -1472,19 +1467,19 @@ inline void requestRoutesEventService(App& app)
                     eventServiceConfig.enabled = *serviceEnabled;
                 }
 
-                if (retryAttemps)
+                if (retryAttempts)
                 {
                     // Supported range [1-3]
-                    if ((*retryAttemps < 1) || (*retryAttemps > 3))
+                    if ((*retryAttempts < 1) || (*retryAttempts > 3))
                     {
                         anyFailure = true;
                         messages::queryParameterOutOfRange(
-                            asyncResp->res, std::to_string(*retryAttemps),
+                            asyncResp->res, std::to_string(*retryAttempts),
                             "DeliveryRetryAttempts", "[1-3]");
                     }
                     else
                     {
-                        eventServiceConfig.retryAttempts = *retryAttemps;
+                        eventServiceConfig.retryAttempts = *retryAttempts;
                     }
                 }
 
@@ -1558,6 +1553,10 @@ inline void handleSubmitTestEventActionGet(
     EventId["DataType"] = "String";
     EventId["Name"] = "EventId";
     EventId["Required"] = false;
+    nlohmann::json::object_t EventType;
+    EventType["DataType"] = "String";
+    EventType["Name"] = "EventType";
+    EventType["Required"] = false;
     nlohmann::json::object_t EventTimestamp;
     EventTimestamp["DataType"] = "String";
     EventTimestamp["Name"] = "EventTimestamp";
@@ -1585,6 +1584,7 @@ inline void handleSubmitTestEventActionGet(
     nlohmann::json::array_t parameters;
     parameters.push_back(std::move(MessageId));
     parameters.push_back(std::move(EventId));
+    parameters.push_back(std::move(EventType));
     parameters.push_back(std::move(EventTimestamp));
     parameters.push_back(std::move(MessageArgs));
     parameters.push_back(std::move(OriginOfCondition));
@@ -1594,21 +1594,14 @@ inline void handleSubmitTestEventActionGet(
     asyncResp->res.jsonValue["Parameters"] = std::move(parameters);
 }
 
-inline const registries::Header* getRegistryHeader(std::string registry)
+inline const registries::Header* getRegistryHeader(const std::string& registry)
 {
-    if (registry == "Base")
+    auto entry = registries::getRegistryFromPrefix(registry);
+    if (entry)
     {
-        return &registries::base::header;
+        return &entry->get().header;
     }
-    if (registry == "OpenBMC")
-    {
-        return &registries::openbmc::header;
-    }
-    if (registry == "TaskEvent")
-    {
-        return &registries::task_event::header;
-    }
-    return &registries::openbmc::header;
+    return nullptr;
 }
 
 inline void requestRoutesSubmitTestEvent(App& app)
@@ -1623,6 +1616,7 @@ inline void requestRoutesSubmitTestEvent(App& app)
                 {
                     return;
                 }
+
                 TestEvent testEvent;
                 // clang-format off
                 
@@ -1630,6 +1624,7 @@ inline void requestRoutesSubmitTestEvent(App& app)
                         req, asyncResp->res,
                         "EventGroupId", testEvent.eventGroupId,
                         "EventId", testEvent.eventId,
+                        "EventType", testEvent.eventType,
                         "EventTimestamp", testEvent.eventTimestamp,
                         "Message", testEvent.message,
                         "MessageArgs", testEvent.messageArgs,
@@ -1639,6 +1634,19 @@ inline void requestRoutesSubmitTestEvent(App& app)
                         "Severity", testEvent.severity))
                 {
                     return;
+                }
+                if (testEvent.eventType)
+                {
+                    event::EventType parsedEventType =
+                        event::EventType::Invalid;
+                    nlohmann::json(*testEvent.eventType)
+                        .get_to(parsedEventType);
+                    if (parsedEventType == event::EventType::Invalid)
+                    {
+                        messages::propertyValueNotInList(
+                            asyncResp->res, *testEvent.eventType, "EventType");
+                        return;
+                    }
                 }
                 if (testEvent.messageId.has_value())
                 {
@@ -1882,7 +1890,6 @@ void handleEventServiceSubscriptionPostMember(
     std::string destUrl;
     std::string protocol;
     std::optional<bool> verifyCertificate;
-    std::optional<std::string> vId;
     std::optional<std::string> context;
     std::optional<std::string> subscriptionType;
     std::optional<std::string> eventFormatType2;
@@ -1930,7 +1937,6 @@ void handleEventServiceSubscriptionPostMember(
             "RegistryPrefixes", regPrefixes,               //
             "MessageIds", msgIds,                          //
             "OriginResources", originResources,            //
-            "Id", vId,                                     //
             "DeliveryRetryPolicy", retryPolicy,            //
             "MetricReportDefinitions", mrdJsonArray,       //
             "ResourceTypes", resTypes,                     //
@@ -1988,13 +1994,6 @@ void handleEventServiceSubscriptionPostMember(
             messages::propertyValueIncorrect(asyncResp->res, "URI", param);
             return;
         }
-    }
-
-    if (vId)
-    {
-        messages::propertyNotWritable(asyncResp->res, "Id");
-        asyncResp->res.result(boost::beast::http::status::bad_request);
-        return;
     }
 
     if (protocol == "Oem" || protocol == "Kafka")
@@ -2096,7 +2095,7 @@ void handleEventServiceSubscriptionPostMember(
 
     std::shared_ptr<Subscription> subValue = std::make_shared<Subscription>(
         std::make_shared<persistent_data::UserSubscription>(), *url,
-        app.ioContext());
+        getIoContext());
 
     subValue->userSub->destinationUrl = *url;
     subValue->userSub->owner = req.session->username;
@@ -2279,8 +2278,8 @@ void handleEventServiceSubscriptionPostMember(
             // Check for Message ID in each of the selected Registry
             for (const std::string& it : registryPrefix)
             {
-                const std::span<const redfish::registries::MessageEntry>
-                    registry = redfish::registries::getRegistryFromPrefix(it);
+                const redfish::registries::MessageEntries registry =
+                    redfish::registries::getRegistryMessagesFromPrefix(it);
 
                 if (std::ranges::any_of(
                         registry, [&id](const redfish::registries::MessageEntry&
@@ -2695,60 +2694,17 @@ inline void requestRoutesEventDestination(App& app)
 
             if (isSnmpEthEntry)
             {
-                std::optional<std::string> vId;
-                std::optional<std::string> name;
-                std::optional<std::string> context;
-                std::optional<std::string> eventFormatType2;
-                std::optional<std::string> subscriptionType;
-
-                if (!json_util::readJsonPatch(               //
-                        req, asyncResp->res,                 //
-                        "Destination", destination,          //
-                        "Protocol", protocol,                //
-                        "SNMP", snmpObj,                     //
-                        "Oem/Ami/UserName", smtpUserName,    //
-                        "Id", vId,                           //
-                        "Name", name,                        //
-                        "Context", context,                  //
-                        "EventFormatType", eventFormatType2, //
-                        "SubscriptionType", subscriptionType //
+                if (!json_util::readJsonPatch(           //
+                        req, asyncResp->res,             //
+                        "Destination", destination,      //
+                        "Protocol", protocol,            //
+                        "SNMP", snmpObj,                 //
+                        "Oem/Ami/UserName", smtpUserName //
                         ))
                 {
                     return;
                 }
 
-                bool hasReadOnlyError = false;
-                if (vId)
-                {
-                    messages::propertyNotWritable(asyncResp->res, "Id");
-                    hasReadOnlyError = true;
-                }
-                if (name)
-                {
-                    messages::propertyNotWritable(asyncResp->res, "Name");
-                    hasReadOnlyError = true;
-                }
-                if (context)
-                {
-                    messages::propertyNotWritable(asyncResp->res, "Context");
-                    hasReadOnlyError = true;
-                }
-                if (eventFormatType2)
-                {
-                    messages::propertyNotWritable(asyncResp->res,
-                                                  "EventFormatType");
-                    hasReadOnlyError = true;
-                }
-                if (subscriptionType)
-                {
-                    messages::propertyNotWritable(asyncResp->res,
-                                                  "SubscriptionType");
-                    hasReadOnlyError = true;
-                }
-                if (hasReadOnlyError)
-                {
-                    return;
-                }
                 withValidatedSnmpSubscriptionEntry(
                     asyncResp, param,
                     [asyncResp, param, protocol, smtpUserName, snmpObj,
@@ -2902,14 +2858,9 @@ inline void requestRoutesEventDestination(App& app)
             std::optional<uint64_t> hbIntervalMinutes;
             std::optional<bool> verifyCertificate;
             std::optional<std::vector<nlohmann::json::object_t>> headers;
-            std::optional<std::string> vId;
-            std::optional<std::string> name;
-            std::optional<std::string> eventFormatType2;
-            std::optional<std::string> subscriptionType;
 
             if (!json_util::readJsonPatch(                         //
                     req, asyncResp->res,                           //
-                    "Destination", destination,                    //
                     "Protocol", protocol,                          //
                     "SNMP", snmpObj,                               //
                     "Context", context,                            //
@@ -2917,45 +2868,8 @@ inline void requestRoutesEventDestination(App& app)
                     "HeartbeatIntervalMinutes", hbIntervalMinutes, //
                     "HttpHeaders", headers,                        //
                     "SendHeartbeat", sendHeartbeat,                //
-                    "VerifyCertificate", verifyCertificate,        //
-                    "Id", vId,                                     //
-                    "Name", name,                                  //
-                    "EventFormatType", eventFormatType2,           //
-                    "SubscriptionType", subscriptionType           //
+                    "VerifyCertificate", verifyCertificate         //
                     ))
-            {
-                return;
-            }
-
-            bool hasReadOnlyError = false;
-            if (vId)
-            {
-                messages::propertyNotWritable(asyncResp->res, "Id");
-                hasReadOnlyError = true;
-            }
-            if (name)
-            {
-                messages::propertyNotWritable(asyncResp->res, "Name");
-                hasReadOnlyError = true;
-            }
-            if (eventFormatType2)
-            {
-                messages::propertyNotWritable(asyncResp->res,
-                                              "EventFormatType");
-                hasReadOnlyError = true;
-            }
-            if (subscriptionType)
-            {
-                messages::propertyNotWritable(asyncResp->res,
-                                              "SubscriptionType");
-                hasReadOnlyError = true;
-            }
-            if (destination)
-            {
-                messages::propertyNotWritable(asyncResp->res, "Destination");
-                hasReadOnlyError = true;
-            }
-            if (hasReadOnlyError)
             {
                 return;
             }

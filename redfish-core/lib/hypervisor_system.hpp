@@ -731,23 +731,15 @@ inline void handleHypervisorEthernetInterfacePatch(
     std::optional<
         std::vector<std::variant<nlohmann::json::object_t, std::nullptr_t>>>
         ipv4StaticAddresses;
-    std::optional<std::vector<nlohmann::json::object_t>> ipv4Addresses;
     std::optional<bool> ipv4DHCPEnabled;
 
     if (!json_util::readJsonPatch(                      //
             req, asyncResp->res,                        //
             "HostName", hostName,                       //
             "IPv4StaticAddresses", ipv4StaticAddresses, //
-            "IPv4Addresses", ipv4Addresses,             //
             "DHCPv4/DHCPEnabled", ipv4DHCPEnabled       //
             ))
     {
-        return;
-    }
-
-    if (ipv4Addresses)
-    {
-        messages::propertyNotWritable(asyncResp->res, "IPv4Addresses");
         return;
     }
 

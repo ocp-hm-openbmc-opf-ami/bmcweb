@@ -67,8 +67,9 @@ struct UserSession
     int userId;
     // Use counter since one user can have multiple kvm connections
     int kvmConnections = 0;
-    // Track both proxy slots for each virtual media service.
-    std::array<bool, 4> vmNbdActive = {false, false, false, false};
+    // Indices 0,1 for VirtualMedia and 4,5 for VirtualMedia1.
+    std::array<bool, 6> vmNbdActive = {false, false, false,
+                                       false, false, false};
 
     // There are two sources of truth for isConfigureSelfOnly:
     //  1. When pamAuthenticateUser() returns PAM_NEW_AUTHTOK_REQD.
@@ -597,7 +598,9 @@ class SessionStore
                     {
                         if (session->vmNbdActive[i])
                         {
-                            const bool host1Slot = i >= 2;
+                            // Indices 0,1 belong to VirtualMedia (node0)
+                            // Indices 4,5 belong to VirtualMedia1 (node1)
+                            const bool host1Slot = i >= 4;
                             const std::string vmService =
                                 host1Slot ? "xyz.openbmc_project.VirtualMedia1"
                                           : "xyz.openbmc_project.VirtualMedia";
@@ -605,7 +608,7 @@ class SessionStore
                                 "{}/Proxy/Slot_{}",
                                 host1Slot ? "/xyz/openbmc_project/VirtualMedia1"
                                           : "/xyz/openbmc_project/VirtualMedia",
-                                host1Slot ? i - 2 : i);
+                                host1Slot ? i - 4 : i);
                             crow::connections::systemBus->async_method_call(
                                 [](const boost::system::error_code ec,
                                    bool success) {

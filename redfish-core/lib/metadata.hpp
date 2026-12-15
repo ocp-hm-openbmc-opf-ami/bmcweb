@@ -7,14 +7,23 @@
 #include "app.hpp"
 #include "async_resp.hpp"
 #include "http_request.hpp"
-#include "persistent_data.hpp"
-#include "query.hpp"
-#include "registries/privilege_registry.hpp"
-#include "utils/systemd_utils.hpp"
+#include "logging.hpp"
 
 #include <tinyxml2.h>
 
-#include <nlohmann/json.hpp>
+#include <boost/beast/http/field.hpp>
+#include <boost/beast/http/status.hpp>
+#include <boost/beast/http/verb.hpp>
+
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <functional>
+#include <iterator>
+#include <memory>
+#include <string>
+#include <system_error>
+#include <utility>
 
 namespace redfish
 {
@@ -85,6 +94,31 @@ inline void handleMetadataGet(
     xml += "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
     xml +=
         "<edmx:Edmx xmlns:edmx=\"http://docs.oasis-open.org/odata/ns/edmx\" Version=\"4.0\">\n";
+    if constexpr (BMCWEB_BMCWEB_INSTALL_DMTF_SCHEMA != "enabled")
+    {
+        std::filesystem::path dmtfReferences(
+            "/usr/share/www/redfish/v1/dmtf_metadata_references.xml");
+        std::ifstream dmtfReferenceFile(dmtfReferences);
+        if (!dmtfReferenceFile)
+        {
+            BMCWEB_LOG_ERROR("Failed to open DMTF metadata references {}",
+                             dmtfReferences.string());
+            asyncResp->res.result(
+                boost::beast::http::status::internal_server_error);
+            return;
+        }
+        xml.append(std::istreambuf_iterator<char>(dmtfReferenceFile),
+                   std::istreambuf_iterator<char>());
+        if (dmtfReferenceFile.bad())
+        {
+            BMCWEB_LOG_ERROR("Failed to read DMTF metadata references {}",
+                             dmtfReferences.string());
+            asyncResp->res.result(
+                boost::beast::http::status::internal_server_error);
+            return;
+        }
+    }
+
     for (const auto& dirEntry : iter)
     {
         std::string path = dirEntry.path().filename();

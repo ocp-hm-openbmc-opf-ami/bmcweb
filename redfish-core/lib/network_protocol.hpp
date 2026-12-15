@@ -1531,13 +1531,11 @@ inline void handleManagersNetworkProtocolPatch(
         return;
     }
 
-    std::optional<std::string> newHostName;
     std::optional<nlohmann::json> ntp;
     std::optional<nlohmann::json> ipmi;
     std::optional<nlohmann::json> bmcweb;
     std::optional<nlohmann::json> ssh;
     std::optional<nlohmann::json> snmp;
-    std::optional<std::string> vId;
     std::optional<bool> bmcwebMasked;
     std::optional<bool> bmcwebRunning;
     std::optional<bool> ipmbMasked;
@@ -1560,34 +1558,20 @@ inline void handleManagersNetworkProtocolPatch(
         communityStrings;
 
     if (!json_util::readJsonPatch(
-            req, asyncResp->res, "HostName", newHostName, "NTP", ntp, "IPMI",
-            ipmi, "HTTPS", bmcweb, "SSH", ssh, "SNMP", snmp, "Id", vId,
-            "Oem/Ami/HTTPS/Masked", bmcwebMasked, "Oem/Ami/HTTPS/Running",
-            bmcwebRunning, "Oem/Ami/IPMB/ProtocolEnabled", ipmbEnabled,
-            "Oem/Ami/IPMB/Masked", ipmbMasked, "Oem/Ami/IPMB/Running",
-            ipmbRunning, "Oem/Ami/IPMI/Running", ipmiRunning,
-            "Oem/Ami/IPMI/Masked", ipmiMasked, "Oem/Ami/SSH/Masked", sshMasked,
-            "Oem/Ami/SSH/Running", sshRunning, "Oem/Ami/SNMP/CommunityStrings",
-            oemCommunityStrings, "Oem/Ami/SNMP/SNMPTrapStatus",
-            oemSnmpTrapStatus))
+            req, asyncResp->res, "NTP", ntp, "IPMI", ipmi, "HTTPS", bmcweb,
+            "SSH", ssh, "SNMP", snmp, "Oem/Ami/HTTPS/Masked", bmcwebMasked,
+            "Oem/Ami/HTTPS/Running", bmcwebRunning,
+            "Oem/Ami/IPMB/ProtocolEnabled", ipmbEnabled, "Oem/Ami/IPMB/Masked",
+            ipmbMasked, "Oem/Ami/IPMB/Running", ipmbRunning,
+            "Oem/Ami/IPMI/Running", ipmiRunning, "Oem/Ami/IPMI/Masked",
+            ipmiMasked, "Oem/Ami/SSH/Masked", sshMasked, "Oem/Ami/SSH/Running",
+            sshRunning, "Oem/Ami/SNMP/CommunityStrings", oemCommunityStrings,
+            "Oem/Ami/SNMP/SNMPTrapStatus", oemSnmpTrapStatus))
     {
-        return;
-    }
-
-    if (vId)
-    {
-        messages::propertyNotWritable(asyncResp->res, "Id");
-        asyncResp->res.result(boost::beast::http::status::bad_request);
         return;
     }
 
     // clang-format on
-
-    if (newHostName)
-    {
-        messages::propertyNotWritable(asyncResp->res, "HostName");
-        return;
-    }
 
     if (ntp)
     {

@@ -36,6 +36,9 @@
 
 #define MAX_VLANPRIORITY 7
 
+#define MIN_VLANID 2
+#define MAX_VLANID 4094
+
 namespace redfish
 {
 
@@ -1776,9 +1779,10 @@ inline void setEthernetInterfaceBoolProperty(
                         "org.freedesktop.DBus.Error.PropertyReadOnly") ==
                     dbusError->name)
                 {
-                    BMCWEB_LOG_ERROR("D-Bus propertyNotWritable error: {}", ec);
-                    messages::propertyNotWritable(asyncResp->res,
-                                                  "InterfaceEnabled");
+                    BMCWEB_LOG_ERROR("D-Bus propertyNotApplicable error: {}",
+                                     ec);
+                    messages::propertyNotApplicable(asyncResp->res,
+                                                    "InterfaceEnabled");
                     return;
                 }
             }
@@ -2719,6 +2723,8 @@ inline void parseInterfaceData(
         jsonResponse["DHCPv6"]["UseDomainName"] = ethData.domainv6Enabled;
         jsonResponse["StatelessAddressAutoConfig"]["IPv6AutoConfigEnabled"] =
             ethData.ipv6AcceptRa;
+        jsonResponse["HostName"] = nullptr;
+        jsonResponse["FQDN"] = nullptr;
 
         if (!ethData.hostName.empty())
         {
@@ -3417,6 +3423,13 @@ inline void handleEthernetInterfacePost(
         return;
     }
 
+    if (vlanId < MIN_VLANID || vlanId > MAX_VLANID)
+    {
+        messages::propertyValueOutOfRange(
+            asyncResp->res, std::to_string(vlanId), "VLAN/VLANId");
+        return;
+    }
+
     uint32_t vlanPriorityVal = vlanPriority.value_or(0);
 
     std::string vlanInterface = parentInterface + "_" + std::to_string(vlanId);
@@ -3603,13 +3616,6 @@ inline void requestEthernetInterfacesRoutes(App& app)
             std::optional<std::string> hostname;
             std::optional<std::string> fqdn;
             std::optional<std::string> macAddress;
-            std::optional<std::string> ipv6DefaultGateway;
-            std::optional<std::string> id;
-            std::optional<std::string> name;
-            std::optional<nlohmann::json> linkStatus;
-            std::optional<std::vector<nlohmann::json::object_t>> ipv4Addresses;
-            std::optional<std::vector<nlohmann::json::object_t>> ipv6Addresses;
-            std::optional<nlohmann::json> status;
             std::optional<std::vector<
                 std::variant<nlohmann::json::object_t, std::nullptr_t>>>
                 ipv4StaticAddresses;
@@ -3639,13 +3645,6 @@ inline void requestEthernetInterfacesRoutes(App& app)
                 "FQDN", fqdn, //
                 "HostName", hostname, //
                 "IPv4StaticAddresses", ipv4StaticAddresses, //
-                "IPv6DefaultGateway", ipv6DefaultGateway, //
-                "Id", id,
-                "Name", name,
-                "LinkStatus", linkStatus,
-                "IPv4Addresses", ipv4Addresses,
-                "IPv6Addresses", ipv6Addresses,
-                "Status", status,
                 "IPv6StaticAddresses", ipv6StaticAddresses, //
                 "IPv6StaticDefaultGateways", ipv6StaticDefaultGateways, //
                 "InterfaceEnabled", interfaceEnabled, //
@@ -3669,16 +3668,6 @@ inline void requestEthernetInterfacesRoutes(App& app)
                                            macAddress = std::move(macAddress),
                                            ipv4StaticAddresses =
                                                std::move(ipv4StaticAddresses),
-                                           ipv6DefaultGateway =
-                                               std::move(ipv6DefaultGateway),
-                                           id = std::move(id),
-                                           name = std::move(name),
-                                           linkStatus = std::move(linkStatus),
-                                           ipv4Addresses =
-                                               std::move(ipv4Addresses),
-                                           ipv6Addresses =
-                                               std::move(ipv6Addresses),
-                                           status = std::move(status),
                                            ipv6StaticAddresses =
                                                std::move(ipv6StaticAddresses),
                                            ipv6StaticDefaultGateway = std::move(
@@ -3717,7 +3706,6 @@ inline void requestEthernetInterfacesRoutes(App& app)
                     (interfaceEnabled.has_value() &&
                      (hostname.has_value() || fqdn.has_value() ||
                       macAddress.has_value() ||
-                      ipv6DefaultGateway.has_value() ||
                       ipv4StaticAddresses.has_value() ||
                       ipv6StaticAddresses.has_value() ||
                       ipv6StaticDefaultGateway.has_value() ||
@@ -3755,9 +3743,9 @@ inline void requestEthernetInterfacesRoutes(App& app)
                         v6dhcpParms.useDnsServers ||
                         v6dhcpParms.useDomainName ||
                         v4dhcpParms.useNtpServers || fqdn || hostname ||
-                        ipv4StaticAddresses || ipv6DefaultGateway ||
-                        ipv6StaticAddresses || macAddress || mtuSize ||
-                        ipv6AutoConfigEnabled || staticNameServers)
+                        ipv4StaticAddresses || ipv6StaticAddresses ||
+                        macAddress || mtuSize || ipv6AutoConfigEnabled ||
+                        staticNameServers)
                     {
                         messages::interfaceDisabled(asyncResp->res,
                                                     "InterfaceEnabled");
@@ -4136,12 +4124,6 @@ inline void requestEthernetInterfacesRoutes(App& app)
                                                  asyncResp);
                 }
 
-                if (ipv6DefaultGateway)
-                {
-                    messages::propertyNotWritable(asyncResp->res,
-                                                  "IPv6DefaultGateway");
-                }
-
                 // Only proceed with IPv6 gateway D-Bus call if both IPv6
                 // address and gateway validations passed
                 if (ipv6StaticDefaultGateway && ipv6AddressValid &&
@@ -4149,38 +4131,6 @@ inline void requestEthernetInterfacesRoutes(App& app)
                 {
                     handleIPv6DefaultGateway(ifaceId, *ipv6StaticDefaultGateway,
                                              ipv6GatewayData, asyncResp);
-                }
-
-                if (id)
-                {
-                    messages::propertyNotWritable(asyncResp->res, "Id");
-                }
-
-                if (name)
-                {
-                    messages::propertyNotWritable(asyncResp->res, "Name");
-                }
-
-                if (linkStatus)
-                {
-                    messages::propertyNotWritable(asyncResp->res, "LinkStatus");
-                }
-
-                if (ipv4Addresses)
-                {
-                    messages::propertyNotWritable(asyncResp->res,
-                                                  "IPv4Addresses");
-                }
-
-                if (ipv6Addresses)
-                {
-                    messages::propertyNotWritable(asyncResp->res,
-                                                  "IPv6Addresses");
-                }
-
-                if (status)
-                {
-                    messages::propertyNotWritable(asyncResp->res, "Status");
                 }
 
                 if (mtuSize)

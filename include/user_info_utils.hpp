@@ -36,6 +36,10 @@ inline std::string getRole(const std::string& role)
     {
         return "ReadOnly";
     }
+    if (role == "priv-noaccess")
+    {
+        return "NoAccess";
+    }
     return "";
 }
 

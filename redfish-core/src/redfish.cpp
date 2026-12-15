@@ -7,8 +7,10 @@
 #include "account_service.hpp"
 #include "aggregation_service.hpp"
 #include "app.hpp"
+#include "assembly.hpp"
 #include "bios.hpp"
 #include "cable.hpp"
+#include "certificate_enrollment.hpp"
 #include "certificate_service.hpp"
 #include "chassis.hpp"
 #include "cups_service.hpp"
@@ -17,14 +19,18 @@
 #include "ethernet.hpp"
 #include "event_service.hpp"
 #include "eventservice_sse.hpp"
+#include "fabric.hpp"
 #include "fabric_adapters.hpp"
+#include "fabric_ports.hpp"
 #include "fan.hpp"
 #include "fru.hpp"
 #include "hypervisor_system.hpp"
 #include "license_control.hpp"
 #include "log_services.hpp"
 #include "manager_diagnostic_data.hpp"
+#include "manager_logservices_dbus_eventlog.hpp"
 #include "manager_logservices_journal.hpp"
+#include "manager_logservices_journal_eventlog.hpp"
 #include "managers.hpp"
 #include "memory.hpp"
 #include "message_registries.hpp"
@@ -39,6 +45,7 @@
 #include "node-manager/throttling_status.hpp"
 #include "node-manager/triggers.hpp"
 #include "odata.hpp"
+#include "openbmc/openbmc_managers.hpp"
 #include "pcie.hpp"
 #include "pcie_slots.hpp"
 #include "pef_service.hpp"
@@ -46,14 +53,20 @@
 #include "power_subsystem.hpp"
 #include "power_supply.hpp"
 #include "processor.hpp"
+#include "processor_operating_config.hpp"
 #include "redfish_sessions.hpp"
 #include "redfish_v1.hpp"
 #include "roles.hpp"
 #include "sensors.hpp"
 #include "service_root.hpp"
 #include "storage.hpp"
+#include "storage_chassis.hpp"
+#include "storage_controller.hpp"
+#include "switch_port.hpp"
 #include "systems.hpp"
+#include "systems_logservices_dbus_eventlog.hpp"
 #include "systems_logservices_hostlogger.hpp"
+#include "systems_logservices_journal_eventlog.hpp"
 #include "systems_logservices_postcodes.hpp"
 #include "task.hpp"
 #include "telemetry_service.hpp"
@@ -159,6 +172,10 @@
 #include "ext/src/psm.hpp"
 #endif
 
+#ifdef ONETREE_FABRIC
+#include "ext/src/fabrics.hpp"
+#endif
+
 #ifdef ONETREE_RPC
 #include "ext/src/rackpowercontroller.hpp"
 #endif
@@ -198,6 +215,8 @@ RedfishService::RedfishService(App& app)
     requestRoutesNodeManagerTriggers(app);
 
     requestAccountServiceRoutes(app);
+    requestRoutesAssembly(app);
+
     if constexpr (BMCWEB_REDFISH_AGGREGATION)
     {
         requestRoutesAggregationService(app);
@@ -207,18 +226,15 @@ RedfishService::RedfishService(App& app)
     requestRoutesRoles(app);
     requestRoutesRoleCollection(app);
     requestRoutesServiceRoot(app);
+#if (!defined(ONETREE_RM)) && (!defined(ONETREE_PSM))
     requestRoutesNetworkProtocol(app);
+#endif
     requestRoutesSession(app);
     requestEthernetInterfacesRoutes(app);
 #if (!defined(ONETREE_RM))
     if constexpr (BMCWEB_REDFISH_ALLOW_DEPRECATED_POWER_THERMAL)
     {
         requestRoutesThermal(app);
-        requestRoutesPower(app);
-    }
-#endif
-#ifdef ONETREE_AMD_CHALUPA
-    {
         requestRoutesPower(app);
     }
 #endif
@@ -231,36 +247,35 @@ RedfishService::RedfishService(App& app)
         requestRoutesThermalMetrics(app);
         requestRoutesThermalSubsystem(app);
         requestRoutesFan(app);
-        requestRoutesFanCollection(app);
     }
-    requestRoutesManagerCollection(app);
     requestRoutesManager(app);
     requestRoutesManagerSerialInterface(app);
     requestRoutesSerialConsoleLog(app);
     requestRoutesManagerResetAction(app);
-    requestRoutesManagerResetActionInfo(app);
-    requestRoutesManagerResetToDefaults(app);
     requestRoutesManagerDiagnosticData(app);
     requestRoutesChassisCollection(app);
     requestRoutesChassis(app);
     requestRoutesChassisResetAction(app);
     requestRoutesChassisResetActionInfo(app);
-    requestRoutesChassisDrive(app);
-    requestRoutesChassisDriveName(app);
 #if (!defined(ONETREE_RM))
     requestRoutesUpdateService(app);
 #endif
-    // requestRoutesStorageCollection(app);
-    // requestRoutesStorage(app);
 
+    // requestRoutesStorageController(app);
+    requestRoutesChassisDrive(app);
     requestRoutesCable(app);
     requestRoutesCableCollection(app);
+    requestRoutesFabrics(app);
+    requestRoutesFabricSwitchPort(app);
 
     requestRoutesFru(app);
     requestRoutesFruCollection(app);
 
-    requestRoutesSystemLogServiceCollection(app);
-    requestRoutesEventLogService(app);
+    requestRoutesPldmLog(app);
+
+    requestRoutesSystemsLogServiceCollection(app);
+    requestRoutesManagersLogServiceCollection(app);
+
     requestRoutesSystemsLogServicesPostCode(app);
     // manager SEL for getting IPMI SEL entry
 
@@ -269,6 +284,32 @@ RedfishService::RedfishService(App& app)
     requestRoutesBMCSELClear(app);
     requestRoutesBMCSELEntry(app);
     requestRoutesBMCSELEntryDownload(app);
+
+    if constexpr (BMCWEB_REDFISH_EVENTLOG_LOCATION == "systems")
+    {
+        requestRoutesSystemsEventLogService(app);
+        if constexpr (BMCWEB_REDFISH_DBUS_LOG)
+        {
+            requestRoutesSystemsDBusEventLog(app);
+        }
+        else
+        {
+            requestRoutesSystemsJournalEventLog(app);
+        }
+    }
+
+    if constexpr (BMCWEB_REDFISH_EVENTLOG_LOCATION == "managers")
+    {
+        requestRoutesManagersEventLogService(app);
+        if constexpr (BMCWEB_REDFISH_DBUS_LOG)
+        {
+            requestRoutesManagersDBusEventLog(app);
+        }
+        else
+        {
+            requestRoutesManagersJournalEventLog(app);
+        }
+    }
     if constexpr (BMCWEB_REDFISH_DUMP_LOG)
     {
         requestRoutesSystemDumpService(app);
@@ -290,8 +331,6 @@ RedfishService::RedfishService(App& app)
         requestRoutesFaultLogDumpClear(app);
     }
 
-    requestRoutesBMCLogServiceCollection(app);
-
     if constexpr (BMCWEB_REDFISH_BMC_JOURNAL)
     {
         requestRoutesBMCJournalLogService(app);
@@ -308,12 +347,8 @@ RedfishService::RedfishService(App& app)
     }
 
     requestRoutesSystemRsyslog(app);
-
-    requestRoutesProcessorCollection(app);
     requestRoutesProcessor(app);
-    requestRoutesOperatingConfigCollection(app);
     requestRoutesOperatingConfig(app);
-    requestRoutesMemoryCollection(app);
     requestRoutesMemory(app);
 
 #ifndef ONETREE_PSM
@@ -332,20 +367,6 @@ RedfishService::RedfishService(App& app)
         requestNBDVirtualMediaRoutes(app);
     }
 
-    if constexpr (BMCWEB_REDFISH_DBUS_LOG)
-    {
-        requestRoutesDBusLogServiceActionsClear(app);
-        requestRoutesDBusEventLogEntryCollection(app);
-        requestRoutesDBusEventLogEntry(app);
-        requestRoutesDBusEventLogEntryDownload(app);
-    }
-    else
-    {
-        requestRoutesJournalEventLogEntryCollection(app);
-        requestRoutesJournalEventLogEntry(app);
-        requestRoutesJournalEventLogClear(app);
-    }
-
     if constexpr (BMCWEB_REDFISH_HOST_LOGGER)
     {
         requestRoutesSystemsLogServiceHostlogger(app);
@@ -356,6 +377,7 @@ RedfishService::RedfishService(App& app)
     // requestRoutesMessageRegistry(app);
 
     requestRoutesCertificateService(app);
+    requestRoutesCertificateEnrollment(app);
     requestRoutesHTTPSCertificate(app);
     requestRoutesLDAPCertificate(app);
     requestRoutesTrustStoreCertificate(app);
@@ -366,6 +388,10 @@ RedfishService::RedfishService(App& app)
     requestRoutesSystemPCIeDevice(app);
 #ifndef ONETREE_PSM
     requestRoutesPCIeSlots(app);
+#endif
+
+#ifdef ONETREE_FABRIC
+    redfish::fabric::registerFabricRoutes(app);
 #endif
     requestRoutesSensorCollection(app);
     requestRoutesSensor(app);
@@ -387,6 +413,7 @@ RedfishService::RedfishService(App& app)
     requestRoutesEventDestination(app);
     requestRoutesFabricAdapters(app);
     requestRoutesFabricAdapterCollection(app);
+    requestRoutesFabricPort(app);
     requestRoutesSubmitTestEvent(app);
     requestRoutesSSLEvent(app);
 
@@ -457,7 +484,6 @@ RedfishService::RedfishService(App& app)
     }
 #else
     {
-        requestRoutesStorageCollection(app);
         requestRoutesStorage(app);
     }
 #endif
@@ -510,6 +536,12 @@ RedfishService::RedfishService(App& app)
 #endif
     // Note, this must be the last route registered
     requestRoutesRedfish(app);
+
+#if (!defined(ONETREE_RM)) && (!defined(ONETREE_PSM))
+    requestRoutesOpenBmcManager(*this);
+#endif
+
+    validate();
 }
 
 } // namespace redfish

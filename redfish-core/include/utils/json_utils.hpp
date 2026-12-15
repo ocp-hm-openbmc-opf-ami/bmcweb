@@ -608,7 +608,7 @@ inline bool readJsonHelperObject(nlohmann::json::object_t& obj,
 
         if (unpackIndex == toUnpack.size())
         {
-            messages::propertyUnknown(res, item.first);
+            messages::propertyNotApplicable(res, item.first);
             result = false;
         }
     }

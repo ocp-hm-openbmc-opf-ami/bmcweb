@@ -4,6 +4,7 @@
 
 #include "async_resp.hpp"
 #include "dbus_singleton.hpp"
+#include "dbus_utility.hpp"
 #include "error_messages.hpp"
 #include "logging.hpp"
 
@@ -14,6 +15,8 @@
 
 #include <memory>
 #include <string_view>
+#include <type_traits>
+#include <variant>
 
 namespace redfish
 {
@@ -31,6 +34,44 @@ struct UnpackErrorPrinter
                 reason));
     }
 };
+
+inline void populateJsonFromProperties(
+    nlohmann::json& target,
+    const dbus::utility::DBusPropertiesMap& propertiesList)
+{
+    for (const auto& [key, value] : propertiesList)
+    {
+        std::visit(
+            [&target, &key](const auto& val) {
+                using ValueType = std::decay_t<decltype(val)>;
+
+                if constexpr (std::is_same_v<ValueType,
+                                             sdbusplus::message::unix_fd>)
+                {
+                    return;
+                }
+                else
+                {
+                    if constexpr (std::is_same_v<ValueType, std::string>)
+                    {
+                        if (val.empty())
+                        {
+                            return;
+                        }
+                    }
+                    target[key] = val;
+                }
+            },
+            value);
+    }
+}
+
+inline void populateJsonFromProperties(
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const dbus::utility::DBusPropertiesMap& propertiesList)
+{
+    populateJsonFromProperties(asyncResp->res.jsonValue, propertiesList);
+}
 
 } // namespace dbus_utils
 
@@ -100,6 +141,46 @@ void setDbusPropertyAction(
                                             redfishActionParameterName, ec,
                                             msg);
         });
+}
+
+inline void populateJsonFromProperties(
+    nlohmann::json& target,
+    const dbus::utility::DBusPropertiesMap& propertiesList)
+{
+    for (const auto& [key, value] : propertiesList)
+    {
+        // _odata_id is an internal link hint, not a Redfish property
+        if (key == "_odata_id")
+        {
+            continue;
+        }
+
+        std::visit(
+            [&target, &key](const auto& val) {
+                using T = std::decay_t<decltype(val)>;
+                if constexpr (requires(nlohmann::json& j, const T& v) {
+                                  j = v;
+                              })
+                {
+                    if (key == "State" || key == "Health")
+                    {
+                        target["Status"][key] = val;
+                    }
+                    else
+                    {
+                        target[key] = val;
+                    }
+                }
+            },
+            value);
+    }
+}
+
+inline void populateJsonFromProperties(
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const dbus::utility::DBusPropertiesMap& propertiesList)
+{
+    populateJsonFromProperties(asyncResp->res.jsonValue, propertiesList);
 }
 
 } // namespace redfish

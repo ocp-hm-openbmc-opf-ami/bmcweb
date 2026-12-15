@@ -211,7 +211,20 @@ class HttpBody::value_type
         extensionMagicValidationEnabled = false;
         deferredOpenPath.clear();
         expectedExtension.clear();
+        discardBodyRequested = false;
     }
+
+    // Set by the connection layer once the method is known (GET/HEAD/DELETE).
+    // reader::put()/init() re-read this live on every call (rather than
+    // caching it once at construction) since the reader may be constructed
+    // before afterReadHeaders() runs, but body bytes only start arriving
+    // afterward.
+    void setDiscardBody(bool discard)
+    {
+        discardBodyRequested = discard;
+    }
+
+    bool discardBodyRequested = false;
 
     // Store deferred target path and extension for magic validation.
     void configureExtensionMagicValidation(const std::string& path,
@@ -451,6 +464,11 @@ class HttpBody::reader
     void init(const boost::optional<std::uint64_t>& contentLength,
               boost::beast::error_code& ec)
     {
+        if (value.discardBodyRequested)
+        {
+            ec = {};
+            return;
+        }
         if (contentLength)
         {
             if (!value.file().is_open())
@@ -469,6 +487,14 @@ class HttpBody::reader
                     boost::system::error_code& ec)
     {
         size_t extra = boost::beast::buffer_bytes(buffers);
+
+        // Checked live (not cached at construction) since body bytes only
+        // start arriving after afterReadHeaders() has set this flag.
+        if (value.discardBodyRequested)
+        {
+            ec = {};
+            return extra;
+        }
 
         if (!value.file().is_open())
         {

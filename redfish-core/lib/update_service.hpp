@@ -6,40 +6,70 @@
 #include "bmcweb_config.h"
 
 #include "app.hpp"
+#include "async_resp.hpp"
+#include "dbus_singleton.hpp"
 #include "dbus_utility.hpp"
 #include "error_messages.hpp"
+#include "generated/enums/resource.hpp"
 #include "generated/enums/update_service.hpp"
+#include "http_request.hpp"
+#include "http_response.hpp"
+#include "io_context_singleton.hpp"
+#include "logging.hpp"
 #include "multipart_parser.hpp"
 #include "ossl_random.hpp"
 #include "query.hpp"
 #include "registries/privilege_registry.hpp"
+#include "str_utility.hpp"
 #include "task.hpp"
 #include "task_messages.hpp"
+#include "update_messages.hpp"
 #include "update_service_header.hpp"
+#include "utility.hpp"
 #include "utils/collection.hpp"
 #include "utils/dbus_utils.hpp"
 #include "utils/json_utils.hpp"
 #include "utils/sw_utils.hpp"
 
 #include <sys/mman.h>
+#include <unistd.h>
 
+#include <boost/asio/error.hpp>
+#include <boost/asio/steady_timer.hpp>
+#include <boost/beast/http/fields.hpp>
+#include <boost/beast/http/status.hpp>
+#include <boost/beast/http/verb.hpp>
 #include <boost/system/error_code.hpp>
+#include <boost/system/result.hpp>
 #include <boost/url/format.hpp>
+#include <boost/url/parse.hpp>
+#include <boost/url/url.hpp>
+#include <boost/url/url_view.hpp>
+#include <boost/url/url_view_base.hpp>
 #include <sdbusplus/asio/property.hpp>
 #include <sdbusplus/bus/match.hpp>
+#include <sdbusplus/message.hpp>
+#include <sdbusplus/message/native_types.hpp>
 #include <sdbusplus/unpack_properties.hpp>
 
+#include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
+#include <cstdint>
+#include <cstdio>
 #include <filesystem>
+#include <format>
+#include <fstream>
 #include <functional>
-#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
+#include <variant>
 #include <vector>
 
 namespace redfish
@@ -75,6 +105,14 @@ inline bool isIntelservice = false;
 
 using PropertyValue = std::variant<uint8_t, uint16_t, uint64_t, std::string,
                                    std::vector<std::string>, bool>;
+
+/* @brief String that indicates the Software Update D-Bus interface */
+constexpr const char* updateInterface = "xyz.openbmc_project.Software.Update";
+
+// Image size limit: 128MB
+static constexpr size_t firmwareImageLimitBytes = 134217728;
+// Upload directory for firmware images
+static const std::string updateServiceImageLocation(BMCWEB_IMAGE_UPLOAD_DIR);
 
 struct MemoryFileDescriptor
 {
@@ -396,7 +434,8 @@ inline void activateImage(const std::string& objPath,
 #endif
 }
 
-inline bool handleCreateTask(const boost::system::error_code& ec2,
+inline bool handleCreateTask(const nlohmann::json& completionResponse,
+                             const boost::system::error_code& ec2,
                              sdbusplus::message_t& msg,
                              const std::shared_ptr<task::TaskData>& taskData)
 {
@@ -447,6 +486,7 @@ inline bool handleCreateTask(const boost::system::error_code& ec2,
             BMCWEB_LOG_DEBUG("Task state = Complete");
             taskData->messages.emplace_back(messages::taskCompletedOK(index));
             taskData->state = "Completed";
+            taskData->setTerminalOk(completionResponse);
             return task::completed;
 
 #else
@@ -467,6 +507,7 @@ inline bool handleCreateTask(const boost::system::error_code& ec2,
         {
             taskData->messages.emplace_back(messages::taskCompletedOK(index));
             taskData->state = "Completed";
+            taskData->setTerminalOk(completionResponse);
             return task::completed;
         }
     }
@@ -528,6 +569,7 @@ inline bool handleCreateTask(const boost::system::error_code& ec2,
             taskData->state = "Cancelled";
             taskData->status = "Warning";
             taskData->messages.emplace_back(messages::taskCancelled(index));
+            taskData->setTerminalError(boost::beast::http::status::bad_request);
             return task::completed;
         }
 
@@ -581,14 +623,18 @@ inline void createTask(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                        task::Payload&& payload,
                        const sdbusplus::message::object_path& objPath)
 {
+    nlohmann::json completionResponse;
+    messages::addMessageToErrorJson(
+        completionResponse,
+        messages::updateSuccessful("BMC", "firmware image"));
     std::shared_ptr<task::TaskData> task = task::TaskData::createTask(
-        std::bind_front(handleCreateTask),
+        std::bind_front(handleCreateTask, std::move(completionResponse)),
         "type='signal',interface='org.freedesktop.DBus.Properties',"
         "member='PropertiesChanged',path='" +
             objPath.str + "'");
     task->startTimer(std::chrono::minutes(5));
-    task->populateResp(asyncResp->res);
     task->payload.emplace(std::move(payload));
+    task->populateResp(asyncResp->res);
 
     if (isIntelservice)
     {
@@ -885,7 +931,7 @@ inline void afterUpdateErrorMatcher(
 inline void monitorForSoftwareAvailable(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
     const crow::Request& req, const std::string& url,
-    const std::vector<std::string>& imgUriTargets, int timeoutTimeSeconds = 40)
+    const std::vector<std::string>& imgUriTargets, int timeoutTimeSeconds = 300)
 {
     // Only allow one FW update at a time
     if (fwUpdateInProgress)
@@ -897,14 +943,8 @@ inline void monitorForSoftwareAvailable(
         return;
     }
 
-    if (req.ioService == nullptr)
-    {
-        messages::internalError(asyncResp->res);
-        return;
-    }
-
     fwAvailableTimer =
-        std::make_unique<boost::asio::steady_timer>(*req.ioService);
+        std::make_unique<boost::asio::steady_timer>(getIoContext());
 
     fwAvailableTimer->expires_after(std::chrono::seconds(timeoutTimeSeconds));
 
@@ -1161,11 +1201,14 @@ inline void setApplyTime(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                     "RequestedApplyTime", applyTimeNewVal);
 }
 
-struct MultiPartUpdateParameters
+struct MultiPartUpdate
 {
-    std::optional<std::string> applyTime;
     std::string uploadData;
-    std::vector<std::string> targets;
+    struct UpdateParameters
+    {
+        std::optional<std::string> applyTime;
+        std::optional<std::vector<std::string>> targets;
+    } params;
 };
 
 inline std::optional<std::string> processUrl(
@@ -1235,9 +1278,213 @@ inline void isValidTarget(const std::string& fwId,
         });
 }
 
+// The updater clears the root HttpPushUriTargets/Busy reservation as soon as
+// the image's version object is created, so a scheduled (maintenance window)
+// update no longer shows as busy. Before reserving targets again, make sure
+// none of them is still held by a pending version object; otherwise the second
+// image would be uploaded and extracted into tmpfs before the updater rejects
+// it. Only overlapping targets are rejected so parallel updates of other
+// targets keep working.
+inline void checkTargetsNotPending(
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::vector<std::string>& targets,
+    std::function<void(bool)>&& callback)
+{
+    if (targets.empty())
+    {
+        callback(true);
+        return;
+    }
+
+    dbus::utility::getManagedObjects(
+        "xyz.openbmc_project.Software.BMC.Updater",
+        sdbusplus::message::object_path("/xyz/openbmc_project/software"),
+        [asyncResp, targets, callback = std::move(callback)](
+            const boost::system::error_code& ec,
+            const dbus::utility::ManagedObjectType& objects) {
+            if (ec)
+            {
+                // Don't block updates if the updater can't be queried; the
+                // updater still rejects duplicate targets on its own.
+                BMCWEB_LOG_WARNING("Pending target check failed: {}", ec);
+                callback(true);
+                return;
+            }
+
+            for (const auto& [objPath, interfaces] : objects)
+            {
+                if (objPath.str == "/xyz/openbmc_project/software")
+                {
+                    continue;
+                }
+
+                const std::vector<std::string>* pendingTargets = nullptr;
+                const std::string* activation = nullptr;
+                for (const auto& [intf, props] : interfaces)
+                {
+                    if (intf ==
+                        "xyz.openbmc_project.Software.FirmwareUpdateTarget")
+                    {
+                        sdbusplus::unpackPropertiesNoThrow(
+                            dbus_utils::UnpackErrorPrinter(), props,
+                            "HttpPushUriTargets", pendingTargets);
+                    }
+                    else if (intf == "xyz.openbmc_project.Software.Activation")
+                    {
+                        sdbusplus::unpackPropertiesNoThrow(
+                            dbus_utils::UnpackErrorPrinter(), props,
+                            "Activation", activation);
+                    }
+                }
+
+                if (pendingTargets == nullptr || pendingTargets->empty() ||
+                    activation == nullptr)
+                {
+                    continue;
+                }
+                if (!activation->ends_with(".Ready") &&
+                    !activation->ends_with(".Activating") &&
+                    !activation->ends_with(".Staged"))
+                {
+                    continue;
+                }
+
+                for (const std::string& target : targets)
+                {
+                    if (std::ranges::find(*pendingTargets, target) !=
+                        pendingTargets->end())
+                    {
+                        BMCWEB_LOG_ERROR(
+                            "Target {} already has a pending update ({}); cancel it before starting a new one",
+                            target, objPath.filename());
+                        messages::resourceInUse(asyncResp->res);
+                        callback(false);
+                        return;
+                    }
+                }
+            }
+            callback(true);
+        });
+}
+
+// isValidTarget() followed by checkTargetsNotPending() for multipart updates.
+inline void isValidTargetNotPending(
+    const std::string& fwId, const std::vector<std::string>& targets,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    std::function<void(bool)> callback)
+{
+    isValidTarget(
+        fwId, asyncResp, [asyncResp, targets, callback](bool valid) mutable {
+            if (!valid)
+            {
+                callback(false);
+                return;
+            }
+            checkTargetsNotPending(asyncResp, targets, std::move(callback));
+        });
+}
+
+// checkTargetsNotPending() followed by the software Version object lookup
+// used to validate HttpPushUriTargets on PATCH.
+inline void getSwInvPathsIfNotPending(
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::vector<std::string>& targets,
+    std::function<void(const boost::system::error_code&,
+                       const std::vector<std::string>&)>
+        callback)
+{
+    checkTargetsNotPending(
+        asyncResp, targets,
+        [callback = std::move(callback)](bool notPending) mutable {
+            if (!notPending)
+            {
+                return;
+            }
+            crow::connections::systemBus->async_method_call(
+                std::move(callback), "xyz.openbmc_project.ObjectMapper",
+                "/xyz/openbmc_project/object_mapper",
+                "xyz.openbmc_project.ObjectMapper", "GetSubTreePaths", "/",
+                static_cast<int32_t>(0),
+                std::array<const char*, 1>{versionIntf});
+        });
+}
+
+inline std::optional<std::string> parseFormPartName(
+    const boost::beast::http::fields::const_iterator& contentDisposition)
+{
+    size_t semicolonPos = contentDisposition->value().find(';');
+    if (semicolonPos == std::string::npos)
+    {
+        return std::nullopt;
+    }
+
+    for (const auto& param : boost::beast::http::param_list{
+             contentDisposition->value().substr(semicolonPos)})
+    {
+        if (param.first == "name" && !param.second.empty())
+        {
+            return std::string(param.second);
+        }
+    }
+    return std::nullopt;
+}
+
+inline std::optional<MultiPartUpdate::UpdateParameters> processUpdateParameters(
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    std::string_view content)
+{
+    MultiPartUpdate::UpdateParameters multiRet;
+    std::optional<nlohmann::json> jsonContent = parseStringAsJson(content);
+    if (!jsonContent)
+    {
+        return std::nullopt;
+    }
+    nlohmann::json::object_t* obj =
+        jsonContent->get_ptr<nlohmann::json::object_t*>();
+    if (obj == nullptr)
+    {
+        messages::propertyValueTypeError(asyncResp->res, content,
+                                         "UpdateParameters");
+        return std::nullopt;
+    }
+
+    if (!json_util::readJsonObject(                            //
+            *obj, asyncResp->res,                              //
+            "@Redfish.OperationApplyTime", multiRet.applyTime, //
+            "Targets", multiRet.targets                        //
+            ))
+    {
+        return std::nullopt;
+    }
+
+    if (multiRet.targets)
+    {
+        if (multiRet.targets->empty())
+        {
+            messages::propertyMissing(asyncResp->res, "Targets");
+            return std::nullopt;
+        }
+
+        for (auto& target : *multiRet.targets)
+        {
+            boost::system::result<boost::urls::url_view> url =
+                boost::urls::parse_origin_form(target);
+            auto res = processUrl(url);
+            if (!res.has_value())
+            {
+                messages::propertyValueFormatError(asyncResp->res, target,
+                                                   "Targets");
+                return std::nullopt;
+            }
+            target = res.value();
+        }
+    }
+
+    return multiRet;
+}
 inline void extractMultipartUpdateParameters(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp, MultipartParser parser,
-    std::function<void(std::optional<MultiPartUpdateParameters>)> callback)
+    std::function<void(std::optional<MultiPartUpdate>)> callback)
 {
     // Check if another firmware update is already in progress
     if (httpPushUriTargetBusy)
@@ -1248,8 +1495,8 @@ inline void extractMultipartUpdateParameters(
         callback(std::nullopt);
         return;
     }
-    MultiPartUpdateParameters multiRet;
-    std::string fwId;
+
+    MultiPartUpdate multiRet;
     for (FormPart& formpart : parser.mime_fields)
     {
         boost::beast::http::fields::const_iterator it =
@@ -1262,81 +1509,28 @@ inline void extractMultipartUpdateParameters(
         }
         BMCWEB_LOG_INFO("Parsing value {}", it->value());
 
-        // The construction parameters of param_list must start with `;`
-        size_t index = it->value().find(';');
-        if (index == std::string::npos)
+        auto formFieldNameOpt = parseFormPartName(it);
+        if (!formFieldNameOpt.has_value())
         {
             continue;
         }
 
-        for (const auto& param :
-             boost::beast::http::param_list{it->value().substr(index)})
+        const std::string& formFieldName = formFieldNameOpt.value();
+
+        if (formFieldName == "UpdateParameters")
         {
-            if (param.first != "name" || param.second.empty())
+            std::optional<MultiPartUpdate::UpdateParameters> params =
+                processUpdateParameters(asyncResp, formpart.content);
+            if (!params)
             {
-                continue;
+                callback(std::nullopt);
+                return;
             }
-
-            if (param.second == "UpdateParameters")
-            {
-                std::vector<std::string> tempTargets;
-                nlohmann::json content =
-                    nlohmann::json::parse(formpart.content, nullptr, false);
-                if (content.is_discarded())
-                {
-                    callback(std::nullopt);
-                    return;
-                }
-                nlohmann::json::object_t* obj =
-                    content.get_ptr<nlohmann::json::object_t*>();
-                if (obj == nullptr)
-                {
-                    messages::propertyValueTypeError(
-                        asyncResp->res, formpart.content, "UpdateParameters");
-                    callback(std::nullopt);
-                    return;
-                }
-
-                if (!json_util::readJsonObject(                           //
-                        *obj, asyncResp->res,                             //
-                        "Targets", tempTargets,                           //
-                        "@Redfish.OperationApplyTime", multiRet.applyTime //
-                        ))
-                {
-                    callback(std::nullopt);
-                    return;
-                }
-
-                for (size_t urlIndex = 0; urlIndex < tempTargets.size();
-                     urlIndex++)
-                {
-                    const std::string& target = tempTargets[urlIndex];
-                    boost::system::result<boost::urls::url_view> url =
-                        boost::urls::parse_origin_form(target);
-                    auto res = processUrl(url);
-                    if (!res.has_value())
-                    {
-                        messages::propertyValueFormatError(
-                            asyncResp->res, target,
-                            std::format("Targets/{}", urlIndex));
-                        callback(std::nullopt);
-                        return;
-                    }
-                    fwId = res.value();
-                    multiRet.targets.emplace_back(res.value());
-                }
-                if (multiRet.targets.size() != 1)
-                {
-                    messages::propertyValueFormatError(
-                        asyncResp->res, multiRet.targets, "Targets");
-                    callback(std::nullopt);
-                    return;
-                }
-            }
-            else if (param.second == "UpdateFile")
-            {
-                multiRet.uploadData = std::move(formpart.content);
-            }
+            multiRet.params = std::move(*params);
+        }
+        else if (formFieldName == "UpdateFile")
+        {
+            multiRet.uploadData = std::move(formpart.content);
         }
     }
 
@@ -1347,21 +1541,20 @@ inline void extractMultipartUpdateParameters(
         callback(std::nullopt);
         return;
     }
-    if (multiRet.targets.empty())
+    if (!multiRet.params.targets || multiRet.params.targets->empty())
     {
-        messages::propertyMissing(asyncResp->res, "Targets");
-        callback(std::nullopt);
+        // No targets specified — allow auto-discovery in processUpdateRequest
+        callback(std::move(multiRet));
         return;
     }
-    const std::string fwIdToCheck = multiRet.targets[0];
+    const std::string fwIdToCheck = (*multiRet.params.targets)[0];
 
     // Move multiRet into a heap object so it can be captured by the async
     // callback safely.
-    auto multiRetPtr =
-        std::make_shared<MultiPartUpdateParameters>(std::move(multiRet));
+    auto multiRetPtr = std::make_shared<MultiPartUpdate>(std::move(multiRet));
 
-    isValidTarget(
-        fwIdToCheck, asyncResp,
+    isValidTargetNotPending(
+        fwIdToCheck, *multiRetPtr->params.targets, asyncResp,
         [callback, asyncResp, multiRetPtr](bool valid) mutable {
             if (!valid)
             {
@@ -1381,7 +1574,7 @@ inline void extractMultipartUpdateParameters(
                 "xyz.openbmc_project.Software.BMC.Updater",
                 "/xyz/openbmc_project/software",
                 "xyz.openbmc_project.Software.FirmwareUpdateTarget",
-                "HttpPushUriTargets", multiRetPtr->targets,
+                "HttpPushUriTargets", *multiRetPtr->params.targets,
                 [callback, asyncResp,
                  multiRetPtr](const boost::system::error_code& ec) {
                     if (ec)
@@ -1395,7 +1588,7 @@ inline void extractMultipartUpdateParameters(
 
                     BMCWEB_LOG_DEBUG(
                         "HttpPushUriTargets property set successfully");
-                    httpPushUriTargets = multiRetPtr->targets;
+                    httpPushUriTargets = *multiRetPtr->params.targets;
 
                     // Now set HttpPushUriTargetsBusy to true
                     sdbusplus::asio::setProperty(
@@ -1423,9 +1616,8 @@ inline void extractMultipartUpdateParameters(
 
                             // Valid target and has upload data — return the
                             // parsed parameters.
-                            callback(
-                                std::make_optional<MultiPartUpdateParameters>(
-                                    std::move(*multiRetPtr)));
+                            callback(std::make_optional<MultiPartUpdate>(
+                                std::move(*multiRetPtr)));
                         });
                 });
         });
@@ -1455,15 +1647,16 @@ inline void startUpdate(
     const MemoryFileDescriptor& memfd, const std::string& applyTime,
     const std::string& objectPath, const std::string& serviceName)
 {
-    crow::connections::systemBus->async_method_call(
+    dbus::utility::async_method_call(
+        asyncResp,
         [asyncResp, payload = std::move(payload),
          objectPath](const boost::system::error_code& ec1,
                      const sdbusplus::message::object_path& retPath) mutable {
             handleStartUpdate(asyncResp, std::move(payload), objectPath, ec1,
                               retPath);
         },
-        serviceName, objectPath, "xyz.openbmc_project.Software.Update",
-        "StartUpdate", sdbusplus::message::unix_fd(memfd.fd), applyTime);
+        serviceName, objectPath, updateInterface, "StartUpdate",
+        sdbusplus::message::unix_fd(memfd.fd), applyTime);
 }
 
 inline void getSwInfo(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
@@ -1530,10 +1723,47 @@ inline void handleBMCUpdate(
                 functionalSoftware[0], "xyz.openbmc_project.Software.Manager");
 }
 
+inline void handleMultipartManagerUpdate(
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp, task::Payload payload,
+    const MemoryFileDescriptor& memfd, const std::string& applyTime,
+    const boost::system::error_code& ec,
+    const dbus::utility::MapperGetSubTreeResponse& subtree)
+{
+    if (ec)
+    {
+        BMCWEB_LOG_ERROR("error_code = {}", ec);
+        BMCWEB_LOG_ERROR("error msg = {}", ec.message());
+        messages::internalError(asyncResp->res);
+        return;
+    }
+    if (subtree.size() != 1)
+    {
+        BMCWEB_LOG_ERROR("Found {} MultipartUpdate objects, expected exactly 1",
+                         subtree.size());
+        messages::internalError(asyncResp->res);
+        return;
+    }
+
+    const auto& [objectPath, services] = subtree[0];
+    for (const auto& [serviceName, ifaces] : services)
+    {
+        if (std::ranges::find(ifaces, updateInterface) != ifaces.end())
+        {
+            startUpdate(asyncResp, std::move(payload), memfd, applyTime,
+                        objectPath, serviceName);
+            return;
+        }
+    }
+    BMCWEB_LOG_ERROR(
+        "MultipartUpdate object at {} does not implement {} interface",
+        objectPath, updateInterface);
+    messages::internalError(asyncResp->res);
+}
+
 inline void processUpdateRequest(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
     task::Payload&& payload, std::string_view body,
-    const std::string& applyTime, std::vector<std::string>& targets)
+    const std::string& applyTime, const std::vector<std::string>& targets)
 {
     MemoryFileDescriptor memfd("update-image");
     if (memfd.fd == -1)
@@ -1555,7 +1785,23 @@ inline void processUpdateRequest(
         return;
     }
 
-    if (!targets.empty() && targets[0] == BMCWEB_REDFISH_MANAGER_URI_NAME)
+    if (targets.empty())
+    {
+        constexpr std::array<std::string_view, 1> interfaces = {
+            "xyz.openbmc_project.Software.MultipartUpdate"};
+        dbus::utility::getSubTree(
+            "/xyz/openbmc_project/software", 1, interfaces,
+            [asyncResp, payload = std::move(payload), memfd = std::move(memfd),
+             applyTime](const boost::system::error_code& ec,
+                        const dbus::utility::MapperGetSubTreeResponse&
+                            subtree) mutable {
+                handleMultipartManagerUpdate(asyncResp, std::move(payload),
+                                             memfd, applyTime, ec, subtree);
+            });
+        return;
+    }
+
+    if (targets[0] == BMCWEB_REDFISH_MANAGER_URI_NAME)
     {
         dbus::utility::getAssociationEndPoints(
             "/xyz/openbmc_project/software/bmc/updateable",
@@ -1571,16 +1817,83 @@ inline void processUpdateRequest(
     {
         constexpr std::array<std::string_view, 1> interfaces = {
             "xyz.openbmc_project.Software.Version"};
+        // For multi-component updates: process all targets sequentially
+        auto targetIndex = std::make_shared<size_t>(0);
+        auto totalTargets = targets.size();
+
         dbus::utility::getSubTree(
             "/xyz/openbmc_project/software", 1, interfaces,
-            [asyncResp, payload = std::move(payload), memfd = std::move(memfd),
-             applyTime, targets](const boost::system::error_code& ec,
-                                 const dbus::utility::MapperGetSubTreeResponse&
-                                     subtree) mutable {
-                getSwInfo(asyncResp, std::move(payload), memfd, applyTime,
-                          targets[0], ec, subtree);
+            [asyncResp, payload, memfd = std::move(memfd), applyTime, targets,
+             targetIndex,
+             totalTargets](const boost::system::error_code& ec,
+                           const dbus::utility::MapperGetSubTreeResponse&
+                               subtree) mutable {
+                // Process each target sequentially
+                if (ec)
+                {
+                    BMCWEB_LOG_ERROR("D-Bus GetSubTree error: {}", ec);
+                    messages::internalError(asyncResp->res);
+                    return;
+                }
+
+                if (*targetIndex < totalTargets)
+                {
+                    // Rewind memfd for next target
+                    if (!memfd.rewind())
+                    {
+                        BMCWEB_LOG_ERROR("Failed to rewind memfd for target {}",
+                                         *targetIndex);
+                        messages::internalError(asyncResp->res);
+                        return;
+                    }
+
+                    // Process current target
+                    getSwInfo(asyncResp, std::move(payload), memfd, applyTime,
+                              targets[*targetIndex], ec, subtree);
+                    ++(*targetIndex);
+                }
             });
     }
+}
+
+// Validates preconditions for multipart firmware update
+inline bool preCheckMultipartUpdateServiceReq(
+    const crow::Request& req,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
+{
+    // Check image size limit (128MB)
+    if (req.body().size() > firmwareImageLimitBytes)
+    {
+        BMCWEB_LOG_ERROR("Large image size: {}", req.body().size());
+        messages::payloadTooLarge(asyncResp->res);
+        return false;
+    }
+
+    // Only allow one concurrent FW update at a time
+    if (fwUpdateInProgress)
+    {
+        BMCWEB_LOG_WARNING("Firmware update already in progress.");
+        messages::serviceTemporarilyUnavailable(asyncResp->res, "30");
+        return false;
+    }
+
+    // Check available disk space
+    std::error_code spaceInfoError;
+    const std::filesystem::space_info spaceInfo =
+        std::filesystem::space(updateServiceImageLocation, spaceInfoError);
+    if (!spaceInfoError)
+    {
+        if (spaceInfo.free < req.body().size())
+        {
+            BMCWEB_LOG_ERROR(
+                "Insufficient storage space. Required: {} Available: {}",
+                req.body().size(), spaceInfo.free);
+            messages::insufficientStorage(asyncResp->res);
+            return false;
+        }
+    }
+
+    return true;
 }
 
 inline void updateMultipartContext(
@@ -1589,16 +1902,16 @@ inline void updateMultipartContext(
 {
     extractMultipartUpdateParameters(
         asyncResp, std::move(parser),
-        [asyncResp, &req](std::optional<MultiPartUpdateParameters> multipart) {
+        [asyncResp, &req](std::optional<MultiPartUpdate> multipart) {
             if (!multipart)
             {
                 return;
             }
 
             // Ensure applyTime defaults
-            if (!multipart->applyTime)
+            if (!multipart->params.applyTime)
             {
-                multipart->applyTime = "OnReset";
+                multipart->params.applyTime = "OnReset";
             }
 
             // For DBus flow create a payload and continue; extractor already
@@ -1606,7 +1919,8 @@ inline void updateMultipartContext(
             if constexpr (BMCWEB_REDFISH_UPDATESERVICE_USE_DBUS)
             {
                 std::string applyTimeNewVal;
-                if (!convertApplyTime(asyncResp->res, *multipart->applyTime,
+                if (!convertApplyTime(asyncResp->res,
+                                      *multipart->params.applyTime,
                                       applyTimeNewVal))
                 {
                     return;
@@ -1615,16 +1929,18 @@ inline void updateMultipartContext(
 
                 processUpdateRequest(asyncResp, std::move(payload),
                                      multipart->uploadData, applyTimeNewVal,
-                                     multipart->targets);
+                                     multipart->params.targets.value_or(
+                                         std::vector<std::string>{}));
             }
             else
             {
-                setApplyTime(asyncResp, *multipart->applyTime);
+                setApplyTime(asyncResp, *multipart->params.applyTime);
 
                 // Setup callback for when new software detected
-                monitorForSoftwareAvailable(asyncResp, req,
-                                            "/redfish/v1/UpdateService",
-                                            httpPushUriTargets);
+                monitorForSoftwareAvailable(
+                    asyncResp, req, "/redfish/v1/UpdateService",
+                    multipart->params.targets.value_or(
+                        std::vector<std::string>{}));
 
                 uploadImageFile(asyncResp->res, multipart->uploadData);
             }
@@ -1748,18 +2064,41 @@ inline void handleUpdateServicePost(
 
     BMCWEB_LOG_DEBUG("doPost: contentType={}", contentType);
 
-    // Make sure that content type is application/octet-stream or
-    // multipart/form-data
+    // Make sure that content type is application/octet-stream
     if (bmcweb::asciiIEquals(contentType, "application/octet-stream") ||
         bmcweb::asciiIEquals(contentType, "application/x-tar"))
     {
         doHTTPUpdate(asyncResp, req);
     }
-    else if (contentType.starts_with("multipart/form-data"))
+    else
     {
+        BMCWEB_LOG_DEBUG("Bad content type specified:{}", contentType);
+        asyncResp->res.result(
+            boost::beast::http::status::unsupported_media_type);
+    }
+}
+
+inline void handleUpdateServiceMultipartUpdatePost(
+    App& app, const crow::Request& req,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
+{
+    if (!redfish::setUpRedfishRoute(app, req, asyncResp))
+    {
+        return;
+    }
+
+    std::string_view contentType = req.getHeaderValue("Content-Type");
+    // Make sure that content type is multipart/form-data
+    if (contentType.starts_with("multipart/form-data"))
+    {
+        // Validate preconditions before processing multipart data
+        if (!preCheckMultipartUpdateServiceReq(req, asyncResp))
+        {
+            return;
+        }
         MultipartParser parser;
 
-        ParserError ec = parser.parse(req);
+        ParserError ec = parser.parse(contentType, req.body());
         if (ec != ParserError::PARSER_SUCCESS)
         {
             // handle error
@@ -1781,90 +2120,117 @@ inline void handleUpdateServicePost(
 
 inline void getpreserveProperties(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
-    std::string objectPaths, std::string uri)
+    const std::string& objectPath, const std::string& uri, bool isEnabled)
 {
-    std::string propertyname;
-    size_t lastPosition = objectPaths.find_last_of('/');
-    if (lastPosition != std::string::npos)
-    {
-        propertyname = objectPaths.substr(lastPosition + 1);
-    }
+    const std::size_t lastPosition = objectPath.find_last_of('/');
+    const std::string propertyName = lastPosition == std::string::npos
+                                         ? std::string{}
+                                         : objectPath.substr(lastPosition + 1);
 
 #if ONETREE_RM
     // When Rack Manager is enabled, hide KVM and Boot_Override from response
-    if (propertyname == "KVM" || propertyname == "Boot_Override")
+    if (propertyName == "KVM" || propertyName == "Boot_Override")
     {
         return;
     }
 #endif
 
-    dbus::utility::getProperty<bool>(
-        *crow::connections::systemBus, "xyz.openbmc_project.EntityManager",
-        objectPaths, "xyz.openbmc_project.Configuration.Preserve", "isEnable",
-        [asyncResp, propertyname,
-         uri](const boost::system::error_code ec1, bool Enable) {
-            if (ec1)
-            {
-                messages::internalError(asyncResp->res);
-                return;
-            }
-            if (uri == "UpdateService")
-            {
-                asyncResp->res.jsonValue["Oem"]["Ami"]["PreserveConfiguration"]
-                                        [propertyname] = Enable;
-            }
-            else
-            {
-                asyncResp->res
-                    .jsonValue["PreserveConfiguration"][propertyname] = Enable;
-            }
-        });
+    if (uri == "UpdateService")
+    {
+        asyncResp->res
+            .jsonValue["Oem"]["Ami"]["PreserveConfiguration"][propertyName] =
+            isEnabled;
+    }
+    else
+    {
+        asyncResp->res.jsonValue["PreserveConfiguration"][propertyName] =
+            isEnabled;
+    }
 }
 
 inline void getPreserveConfig(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp, std::string uri)
 {
-    auto bus = sdbusplus::bus::new_default();
-    auto getpreserveobjectpaths = bus.new_method_call(
-        "xyz.openbmc_project.ObjectMapper",
-        "/xyz/openbmc_project/object_mapper",
-        "xyz.openbmc_project.ObjectMapper", "GetSubTreePaths");
-    getpreserveobjectpaths.append(
-        "/", 0,
-        std::vector<std::string>{"xyz.openbmc_project.Configuration.Preserve"});
-
-    auto getpreserveobjects = bus.call(getpreserveobjectpaths);
-    std::vector<std::string> configList;
-    getpreserveobjects.read(configList);
-
-    for (const auto& configObj : configList)
-    {
-        try
-        {
-            auto isOptionalCall = bus.new_method_call(
-                "xyz.openbmc_project.EntityManager", configObj.c_str(),
-                "org.freedesktop.DBus.Properties", "Get");
-            isOptionalCall.append("xyz.openbmc_project.Configuration.Preserve",
-                                  "isOptional");
-
-            auto isOptionalReply = bus.call(isOptionalCall);
-            std::variant<bool> isOptionalVariant;
-            isOptionalReply.read(isOptionalVariant);
-            bool isOptional = std::get<bool>(isOptionalVariant);
-
-            if (!isOptional)
+    crow::connections::systemBus->async_method_call(
+        [asyncResp, uri](const boost::system::error_code& ec,
+                         const std::vector<std::string>& configList) {
+            if (ec)
             {
-                continue;
+                BMCWEB_LOG_ERROR("Failed to enumerate preserve properties: {}",
+                                 ec);
+                messages::internalError(asyncResp->res);
+                return;
             }
 
-            getpreserveProperties(asyncResp, configObj, uri);
-        }
-        catch (const sdbusplus::exception::SdBusError& e)
-        {
-            messages::internalError(asyncResp->res);
-            return;
-        }
-    }
+            for (const std::string& configObject : configList)
+            {
+                dbus::utility::getAllProperties(
+                    "xyz.openbmc_project.EntityManager", configObject,
+                    "xyz.openbmc_project.Configuration.Preserve",
+                    [asyncResp, uri, configObject](
+                        const boost::system::error_code& ecProps,
+                        const dbus::utility::DBusPropertiesMap& properties) {
+                        // Another object already failed; do not report the
+                        // error again or add data to an error response.
+                        if (asyncResp->res.result() !=
+                            boost::beast::http::status::ok)
+                        {
+                            return;
+                        }
+
+                        if (ecProps)
+                        {
+                            BMCWEB_LOG_ERROR(
+                                "Failed to read preserve properties: {}",
+                                ecProps);
+                            messages::internalError(asyncResp->res);
+                            return;
+                        }
+
+                        const bool* optional = nullptr;
+                        const bool* isEnabled = nullptr;
+                        for (const auto& [name, value] : properties)
+                        {
+                            if (name == "isOptional")
+                            {
+                                optional = std::get_if<bool>(&value);
+                            }
+                            else if (name == "isEnable")
+                            {
+                                isEnabled = std::get_if<bool>(&value);
+                            }
+                        }
+
+                        if (optional == nullptr)
+                        {
+                            BMCWEB_LOG_ERROR(
+                                "Invalid preserve optional flag type");
+                            messages::internalError(asyncResp->res);
+                            return;
+                        }
+
+                        if (!*optional)
+                        {
+                            return;
+                        }
+
+                        if (isEnabled == nullptr)
+                        {
+                            BMCWEB_LOG_ERROR(
+                                "Failed to read preserve property");
+                            messages::internalError(asyncResp->res);
+                            return;
+                        }
+
+                        getpreserveProperties(asyncResp, configObject, uri,
+                                              *isEnabled);
+                    });
+            }
+        },
+        "xyz.openbmc_project.ObjectMapper",
+        "/xyz/openbmc_project/object_mapper",
+        "xyz.openbmc_project.ObjectMapper", "GetSubTreePaths", "/", 0,
+        std::vector<std::string>{"xyz.openbmc_project.Configuration.Preserve"});
 }
 
 inline void handleUpdateServiceGet(
@@ -1885,7 +2251,7 @@ inline void handleUpdateServiceGet(
     asyncResp->res.jsonValue["HttpPushUri"] =
         "/redfish/v1/UpdateService/update";
     asyncResp->res.jsonValue["MultipartHttpPushUri"] =
-        "/redfish/v1/UpdateService/update";
+        "/redfish/v1/UpdateService/update-multipart";
     // asyncResp->res.jsonValue["HttpPushUriTargets"] = httpPushUriTargets;
     // asyncResp->res.jsonValue["HttpPushUriTargetsBusy"] =
     // httpPushUriTargetBusy;
@@ -2282,7 +2648,8 @@ inline void handleUpdateServicePatch(
                             return;
                         }
 
-                        crow::connections::systemBus->async_method_call(
+                        getSwInvPathsIfNotPending(
+                            asyncResp, *imgTargets,
                             [asyncResp, uriTargets{*imgTargets},
                              targetBusy{*imgTargetBusy}, uniqueTargets](
                                 const boost::system::error_code ec,
@@ -2372,12 +2739,7 @@ inline void handleUpdateServicePatch(
                                     });
                                 // httpPushUriTargetBusy = targetBusy;
                                 // httpPushUriTargets = uriTargets;
-                            },
-                            "xyz.openbmc_project.ObjectMapper",
-                            "/xyz/openbmc_project/object_mapper",
-                            "xyz.openbmc_project.ObjectMapper",
-                            "GetSubTreePaths", "/", static_cast<int32_t>(0),
-                            std::array<const char*, 1>{versionIntf});
+                            });
                     }
                     else
                     {
@@ -2701,34 +3063,92 @@ inline void handleUpdateServiceFirmwareInventoryCollectionGet(
         "/xyz/openbmc_project/software");
 }
 
+inline void addRelatedItem(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+                           const boost::urls::url& url)
+{
+    nlohmann::json& relatedItem = asyncResp->res.jsonValue["RelatedItem"];
+    nlohmann::json::object_t item;
+    item["@odata.id"] = url;
+    relatedItem.emplace_back(std::move(item));
+    asyncResp->res.jsonValue["RelatedItem@odata.count"] = relatedItem.size();
+}
+
 /* Fill related item links (i.e. bmc, bios) in for inventory */
 inline void getRelatedItems(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                             const std::string& purpose)
 {
     if (purpose == sw_util::bmcPurpose)
     {
-        nlohmann::json& relatedItem = asyncResp->res.jsonValue["RelatedItem"];
-        nlohmann::json::object_t item;
-        item["@odata.id"] = boost::urls::format(
-            "/redfish/v1/Managers/{}", BMCWEB_REDFISH_MANAGER_URI_NAME);
-        relatedItem.emplace_back(std::move(item));
-        asyncResp->res.jsonValue["RelatedItem@odata.count"] =
-            relatedItem.size();
+        auto url = boost::urls::format("/redfish/v1/Managers/{}",
+                                       BMCWEB_REDFISH_MANAGER_URI_NAME);
+        addRelatedItem(asyncResp, url);
     }
     else if (purpose == sw_util::biosPurpose)
     {
-        nlohmann::json& relatedItem = asyncResp->res.jsonValue["RelatedItem"];
-        nlohmann::json::object_t item;
-        item["@odata.id"] = std::format("/redfish/v1/Systems/{}/Bios",
-                                        BMCWEB_REDFISH_SYSTEM_URI_NAME);
-        relatedItem.emplace_back(std::move(item));
-        asyncResp->res.jsonValue["RelatedItem@odata.count"] =
-            relatedItem.size();
+        auto url = boost::urls::format("/redfish/v1/Systems/{}/Bios",
+                                       BMCWEB_REDFISH_SYSTEM_URI_NAME);
+
+        addRelatedItem(asyncResp, url);
     }
     else
     {
         BMCWEB_LOG_DEBUG("Unknown software purpose {}", purpose);
     }
+}
+
+inline void getSoftwareVersionCallback(
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& swId, const boost::system::error_code& ec,
+    const dbus::utility::DBusPropertiesMap& propertiesList)
+{
+    if (ec)
+    {
+        messages::internalError(asyncResp->res);
+        return;
+    }
+    const std::string* swInvPurpose = nullptr;
+    const std::string* version = nullptr;
+    const bool success = sdbusplus::unpackPropertiesNoThrow(
+        dbus_utils::UnpackErrorPrinter(), propertiesList, "Purpose",
+        swInvPurpose, "Version", version);
+    if (!success)
+    {
+        messages::internalError(asyncResp->res);
+        return;
+    }
+    if (swInvPurpose == nullptr)
+    {
+        BMCWEB_LOG_DEBUG("Can't find property \"Purpose\"!");
+        messages::internalError(asyncResp->res);
+        return;
+    }
+    BMCWEB_LOG_DEBUG("swInvPurpose = {}", *swInvPurpose);
+    if (version == nullptr)
+    {
+        BMCWEB_LOG_DEBUG("Can't find property \"Version\"!");
+        messages::internalError(asyncResp->res);
+        return;
+    }
+    asyncResp->res.jsonValue["Version"] = *version;
+    asyncResp->res.jsonValue["Id"] = swId;
+    // swInvPurpose is of format:
+    // xyz.openbmc_project.Software.Version.VersionPurpose.ABC
+    // Translate this to "ABC image"
+    size_t endDesc = swInvPurpose->rfind('.');
+    if (endDesc == std::string::npos)
+    {
+        messages::internalError(asyncResp->res);
+        return;
+    }
+    endDesc++;
+    if (endDesc >= swInvPurpose->size())
+    {
+        messages::internalError(asyncResp->res);
+        return;
+    }
+    std::string formatDesc = swInvPurpose->substr(endDesc);
+    asyncResp->res.jsonValue["Description"] = formatDesc + " image";
+    getRelatedItems(asyncResp, *swInvPurpose);
 }
 
 inline void getSoftwareVersion(
@@ -2738,66 +3158,69 @@ inline void getSoftwareVersion(
 {
     dbus::utility::getAllProperties(
         service, path, "xyz.openbmc_project.Software.Version",
-        [asyncResp,
-         swId](const boost::system::error_code& ec,
-               const dbus::utility::DBusPropertiesMap& propertiesList) {
-            if (ec)
-            {
-                messages::internalError(asyncResp->res);
-                return;
-            }
+        std::bind_front(getSoftwareVersionCallback, asyncResp, swId));
+}
 
-            const std::string* swInvPurpose = nullptr;
-            const std::string* version = nullptr;
+inline void handleUpdateServiceFirmwareInventoryGetCallback(
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::shared_ptr<std::string>& swId,
+    const boost::system::error_code& ec,
+    const dbus::utility::MapperGetSubTreeResponse& subtree)
+{
+    BMCWEB_LOG_DEBUG("doGet callback...");
+    if (ec)
+    {
+        messages::internalError(asyncResp->res);
+        return;
+    }
 
-            const bool success = sdbusplus::unpackPropertiesNoThrow(
-                dbus_utils::UnpackErrorPrinter(), propertiesList, "Purpose",
-                swInvPurpose, "Version", version);
+    // Ensure we find our input swId, otherwise return an error
+    bool found = false;
+    for (const std::pair<
+             std::string,
+             std::vector<std::pair<std::string, std::vector<std::string>>>>&
+             obj : subtree)
+    {
+        sdbusplus::message::object_path path(obj.first);
+        std::string id = path.filename();
+        if (id.empty())
+        {
+            BMCWEB_LOG_DEBUG("Failed to find software id in {}", obj.first);
+            continue;
+        }
+        if (id != *swId)
+        {
+            continue;
+        }
 
-            if (!success)
-            {
-                messages::internalError(asyncResp->res);
-                return;
-            }
+        if (obj.second.empty())
+        {
+            continue;
+        }
 
-            if (swInvPurpose == nullptr)
-            {
-                BMCWEB_LOG_DEBUG("Can't find property \"Purpose\"!");
-                messages::internalError(asyncResp->res);
-                return;
-            }
+        found = true;
+        sw_util::getSwStatus(asyncResp, swId, obj.second[0].first);
+        sw_util::getSwMinimumVersion(asyncResp, swId, obj.second[0].first);
+        getSoftwareVersion(asyncResp, obj.second[0].first, obj.first, *swId);
+    }
+    if (!found)
+    {
+        BMCWEB_LOG_WARNING("Input swID {} not found!", *swId);
+        messages::resourceMissingAtURI(
+            asyncResp->res,
+            boost::urls::format(
+                "/redfish/v1/UpdateService/FirmwareInventory/{}", *swId));
+        return;
+    }
+    asyncResp->res.jsonValue["@odata.id"] = boost::urls::format(
+        "/redfish/v1/UpdateService/FirmwareInventory/{}", *swId);
+    asyncResp->res.jsonValue["@odata.type"] =
+        json_util::odataType("SoftwareInventory");
+    asyncResp->res.jsonValue["Name"] = "Software Inventory";
+    asyncResp->res.jsonValue["Status"]["HealthRollup"] = resource::Health::OK;
 
-            BMCWEB_LOG_DEBUG("swInvPurpose = {}", *swInvPurpose);
-
-            if (version == nullptr)
-            {
-                BMCWEB_LOG_DEBUG("Can't find property \"Version\"!");
-                messages::internalError(asyncResp->res);
-                return;
-            }
-            asyncResp->res.jsonValue["Version"] = *version;
-            asyncResp->res.jsonValue["Id"] = swId;
-
-            // swInvPurpose is of format:
-            // xyz.openbmc_project.Software.Version.VersionPurpose.ABC
-            // Translate this to "ABC image"
-            size_t endDesc = swInvPurpose->rfind('.');
-            if (endDesc == std::string::npos)
-            {
-                messages::internalError(asyncResp->res);
-                return;
-            }
-            endDesc++;
-            if (endDesc >= swInvPurpose->size())
-            {
-                messages::internalError(asyncResp->res);
-                return;
-            }
-
-            std::string formatDesc = swInvPurpose->substr(endDesc);
-            asyncResp->res.jsonValue["Description"] = formatDesc + " image";
-            getRelatedItems(asyncResp, *swInvPurpose);
-        });
+    asyncResp->res.jsonValue["Updateable"] = false;
+    sw_util::getSwUpdatableStatus(asyncResp, swId);
 }
 
 inline void handleUpdateServiceFirmwareInventoryGet(
@@ -2820,60 +3243,9 @@ inline void handleUpdateServiceFirmwareInventoryGet(
     constexpr std::array<std::string_view, 1> interfaces = {
         "xyz.openbmc_project.Software.Version"};
     dbus::utility::getSubTree(
-        "/", 0, interfaces,
-        [asyncResp,
-         swId](const boost::system::error_code& ec,
-               const dbus::utility::MapperGetSubTreeResponse& subtree) {
-            BMCWEB_LOG_DEBUG("doGet callback...");
-            if (ec)
-            {
-                messages::internalError(asyncResp->res);
-                return;
-            }
-
-            // Ensure we find our input swId, otherwise return an error
-            bool found = false;
-            for (const std::pair<std::string,
-                                 std::vector<std::pair<
-                                     std::string, std::vector<std::string>>>>&
-                     obj : subtree)
-            {
-                if (!obj.first.ends_with(*swId))
-                {
-                    continue;
-                }
-
-                if (obj.second.empty())
-                {
-                    continue;
-                }
-
-                found = true;
-                sw_util::getSwStatus(asyncResp, swId, obj.second[0].first);
-                getSoftwareVersion(asyncResp, obj.second[0].first, obj.first,
-                                   *swId);
-            }
-            if (!found)
-            {
-                BMCWEB_LOG_WARNING("Input swID {} not found!", *swId);
-                messages::resourceMissingAtURI(
-                    asyncResp->res,
-                    boost::urls::format(
-                        "/redfish/v1/UpdateService/FirmwareInventory/{}",
-                        *swId));
-                return;
-            }
-            asyncResp->res.jsonValue["@odata.id"] = boost::urls::format(
-                "/redfish/v1/UpdateService/FirmwareInventory/{}", *swId);
-            asyncResp->res.jsonValue["@odata.type"] =
-                json_util::odataType("SoftwareInventory");
-            asyncResp->res.jsonValue["Name"] = "Software Inventory";
-            asyncResp->res.jsonValue["Status"]["HealthRollup"] =
-                resource::Health::OK;
-
-            asyncResp->res.jsonValue["Updateable"] = false;
-            sw_util::getSwUpdatableStatus(asyncResp, swId);
-        });
+        "/xyz/openbmc_project/software/", 0, interfaces,
+        std::bind_front(handleUpdateServiceFirmwareInventoryGetCallback,
+                        asyncResp, swId));
 }
 
 inline void requestRoutesUpdateService(App& app)
@@ -2906,6 +3278,11 @@ inline void requestRoutesUpdateService(App& app)
         .privileges(redfish::privileges::postUpdateService)
         .methods(boost::beast::http::verb::post)(
             std::bind_front(handleUpdateServicePost, std::ref(app)));
+
+    BMCWEB_ROUTE(app, "/redfish/v1/UpdateService/update-multipart/")
+        .privileges(redfish::privileges::postUpdateService)
+        .methods(boost::beast::http::verb::post)(std::bind_front(
+            handleUpdateServiceMultipartUpdatePost, std::ref(app)));
 
     BMCWEB_ROUTE(app, "/redfish/v1/UpdateService/FirmwareInventory/")
         .privileges(redfish::privileges::getSoftwareInventoryCollection)

@@ -2,14 +2,23 @@
 // SPDX-FileCopyrightText: Copyright OpenBMC Authors
 #pragma once
 
-#include "filter_expr_executor.hpp"
-#include "privileges.hpp"
+#include "filter_expr_parser_ast.hpp"
+#include "filter_expr_printer.hpp"
+#include "generated/enums/event.hpp"
+#include "http_request.hpp"
+#include "logging.hpp"
 #include "registries/privilege_registry.hpp"
+#include "server_sent_event.hpp"
+#include "subscription.hpp"
 
 #include <app.hpp>
+#include <boost/url/param.hpp>
+#include <boost/url/params_base.hpp>
 #include <event_service_manager.hpp>
 
+#include <format>
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace redfish
@@ -20,8 +29,7 @@ inline void createSubscription(
     const crow::Request& req,
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
 {
-    EventServiceManager& manager =
-        EventServiceManager::getInstance(&conn->getIoContext());
+    EventServiceManager& manager = EventServiceManager::getInstance();
     if ((manager.getNumberOfSubscriptions() >= maxNoOfSubscriptions) ||
         manager.getNumberOfSSESubscriptions() >= maxNoOfSSESubscriptions)
     {
@@ -30,24 +38,16 @@ inline void createSubscription(
         return;
     }
 
-    std::string url = (std::string)req.target();
     BMCWEB_LOG_DEBUG("target : {}", req.target());
-    if (url.find("$filter") != std::string::npos)
-    {
-        messages::queryNotSupportedOnResource(asyncResp->res);
-        return;
-    }
 
-    std::optional<filter_ast::LogicalAnd> filter;
     boost::urls::params_base::iterator filterIt =
         req.url().params().find("$filter");
     if (filterIt != req.url().params().end())
     {
-        std::string_view filterValue = (*filterIt).value;
-        filter = parseFilter(filterValue);
-        if (!filter)
+        const boost::urls::param& filterParam = *filterIt;
+        if (!parseFilter(filterParam.value))
         {
-            // conn.close(std::format("Bad $filter param: {}", filterValue));
+            messages::invalidQueryFilter(asyncResp->res);
             return;
         }
     }
@@ -82,16 +82,36 @@ inline void createSubscription(
     std::vector<std::string> msgIds;
     std::vector<std::string> regPrefixes;
     std::vector<std::string> mrdsArray;
+    std::vector<std::string> eventTypes;
 
     if (!queryFilters.empty())
     {
         // Reading from query params.
         bool status = readSSEQueryParams(queryFilters, evtFormatType, msgIds,
-                                         regPrefixes, mrdsArray);
+                                         regPrefixes, mrdsArray, eventTypes);
         if (!status)
         {
             messages::invalidQueryFilter(asyncResp->res);
             return;
+        }
+
+        if (!eventTypes.empty())
+        {
+            if (eventTypes.size() != 1 || !evtFormatType.empty() ||
+                !msgIds.empty() || !regPrefixes.empty() || !mrdsArray.empty())
+            {
+                messages::invalidQueryFilter(asyncResp->res);
+                return;
+            }
+
+            event::EventType parsedEventType = event::EventType::Invalid;
+            nlohmann::json(eventTypes.front()).get_to(parsedEventType);
+            if (parsedEventType == event::EventType::Invalid)
+            {
+                messages::propertyValueNotInList(
+                    asyncResp->res, eventTypes.front(), "EventType");
+                return;
+            }
         }
 
         // RegsitryPrefix and messageIds are mutuly exclusive as per redfish
@@ -158,9 +178,8 @@ inline void createSubscription(
                 // Check for Message ID in each of the selected Registry
                 for (const std::string& it : registryPrefix)
                 {
-                    const std::span<const redfish::registries::MessageEntry>
-                        registry =
-                            redfish::registries::getRegistryFromPrefix(it);
+                    const redfish::registries::MessageEntries registry =
+                        redfish::registries::getRegistryMessagesFromPrefix(it);
 
                     if (std::any_of(
                             registry.begin(), registry.end(),
@@ -204,6 +223,10 @@ inline void createSubscription(
     subValue->userSub->registryMsgIds = msgIds;
     subValue->userSub->registryPrefixes = regPrefixes;
     subValue->userSub->metricReportDefinitions = mrdsArray;
+    if (!eventTypes.empty())
+    {
+        subValue->eventTypeFilter = std::move(eventTypes.front());
+    }
 
     std::string id;
     manager.addSSESubscription(subValue, lastEventId, id);
@@ -225,15 +248,14 @@ inline void createSubscription(
 inline void deleteSubscription(
     std::shared_ptr<crow::sse_socket::Connection>& conn)
 {
-    redfish::EventServiceManager::getInstance(&conn->getIoContext())
-        .deleteSseSubscription(conn);
+    EventServiceManager::getInstance().deleteSseSubscription(conn);
 }
 
 inline void requestRoutesEventServiceSse(App& app)
 {
     // Note, this endpoint is given the same privilege level as creating a
     // subscription, because functionally, that's the operation being done
-    BMCWEB_ROUTE(app, "/redfish/v1/EventService/SSE")
+    BMCWEB_ROUTE(app, "/redfish/v1/EventService/SSE/")
         .serverSentEvent()
         .privileges(redfish::privileges::postEventDestinationCollection)
         .onopen(createSubscription)
