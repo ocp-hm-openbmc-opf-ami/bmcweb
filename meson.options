@@ -1,3 +1,20 @@
+option('experimental-bmcweb-user', type: 'feature', value: 'disabled')
+option('http-zstd', type: 'feature', value: 'enabled')
+option('http2', type: 'feature', value: 'disabled')
+option('redfish-allow-rotational-fans', type: 'feature', value: 'enabled')
+option(
+    'redfish-eventlog-location',
+    type: 'combo',
+    choices: ['systems', 'managers'],
+    value: 'systems',
+)
+option('redfish-fabric-uri-name', type: 'string', value: 'fabric')
+option('vendor-name', type: 'string', value: 'Ami')
+option('watchdog-timeout-seconds', type: 'integer', min: 0, max: 600, value: 120)
+option('additional-auth', type: 'array', value: [])
+option('additional-bind-to-device', type: 'array', value: [])
+option('additional-ports', type: 'array', value: [])
+
 # BMCWEB_KVM
 option(
     'kvm',
