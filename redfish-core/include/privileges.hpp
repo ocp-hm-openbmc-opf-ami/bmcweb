@@ -243,6 +243,11 @@ inline Privileges getUserPrivileges(const persistent_data::UserSession& session)
         privs.setSinglePrivilege("Login");
         privs.setSinglePrivilege("ConfigureSelf");
     }
+    else if (session.userRole == "priv-noaccess")
+    {
+        // Redfish privilege : NoAccess
+        // No privileges to set
+    }
 
     return privs;
 }

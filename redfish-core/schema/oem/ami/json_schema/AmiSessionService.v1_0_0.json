@@ -38,6 +38,14 @@
                         "null"
                     ]
                 },
+                "KVMPort1": {
+                    "description": "Kvm Port for node 1.",
+                    "longDescription": "The value indicates Kvm port for the second KVM service.",
+                    "type": [
+                        "number",
+                        "null"
+                    ]
+                },
                 "KVMSessionTimeout": {
                     "description": "Kvm session timeout.",
                     "longDescription": "if Kvm session timeout reached Kvm session will close.",
@@ -46,9 +54,25 @@
                         "null"
                     ]
                 },
+                "KVMSessionTimeout1": {
+                    "description": "Kvm session timeout for node 1.",
+                    "longDescription": "If the second Kvm session timeout is reached the Kvm session will close.",
+                    "type": [
+                        "number",
+                        "null"
+                    ]
+                },
                 "KvmMaxSession": {
                     "description": "Kvm MaxSession.",
                     "longDescription": "The value indicates Maximum kvm sessions user can access.",
+                    "type": [
+                        "integer",
+                        "null"
+                    ]
+                },
+                "KvmMaxSession1": {
+                    "description": "Kvm MaxSession for node 1.",
+                    "longDescription": "The value indicates Maximum kvm sessions user can access for the second KVM service.",
                     "type": [
                         "integer",
                         "null"

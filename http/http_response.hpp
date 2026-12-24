@@ -91,6 +91,8 @@ struct Response
     Response() = default;
     Response(Response&& res) noexcept :
         response(std::move(res.response)), jsonValue(std::move(res.jsonValue)),
+        expectedHash(std::move(res.expectedHash)),
+        currentOverrideEtag(std::move(res.currentOverrideEtag)),
         completed(res.completed)
     {
         // See note in operator= move handler for why this is needed.
@@ -117,6 +119,7 @@ struct Response
         response = std::move(r.response);
         jsonValue = std::move(r.jsonValue);
         expectedHash = std::move(r.expectedHash);
+        currentOverrideEtag = std::move(r.currentOverrideEtag);
 
         // Only need to move completion handler if not already completed
         // Note, there are cases where we might move out of a Response object
@@ -252,6 +255,16 @@ struct Response
         jsonValue = nullptr;
         completed = false;
         expectedHash = std::nullopt;
+        currentOverrideEtag = std::nullopt;
+    }
+
+    void setCurrentOverrideEtag(std::string_view etag)
+    {
+        if (currentOverrideEtag)
+        {
+            BMCWEB_LOG_WARNING("Response override etag was set twice");
+        }
+        currentOverrideEtag = etag;
     }
 
     std::string computeEtag() const
@@ -265,6 +278,10 @@ struct Response
         if (jsonValue.empty())
         {
             return "";
+        }
+        if (currentOverrideEtag)
+        {
+            return *currentOverrideEtag;
         }
         size_t hashval = std::hash<nlohmann::json>{}(jsonValue);
         return "\"" + intToHexString(hashval, 8) + "\"";
@@ -376,8 +393,7 @@ struct Response
         {
             return;
         }
-        size_t hashval = std::hash<nlohmann::json>{}(jsonValue);
-        std::string hexVal = "\"" + intToHexString(hashval, 8) + "\"";
+        std::string hexVal = computeEtag();
         clearHeader(http::field::etag);
         addHeader(http::field::etag, hexVal);
         if (expectedHash && hexVal == *expectedHash)
@@ -432,6 +448,7 @@ struct Response
 
   private:
     std::optional<std::string> expectedHash;
+    std::optional<std::string> currentOverrideEtag;
     bool completed = false;
     std::function<void(Response&)> completeRequestHandler;
 };

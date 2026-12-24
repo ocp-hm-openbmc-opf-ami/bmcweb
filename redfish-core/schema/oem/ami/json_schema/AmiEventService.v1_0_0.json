@@ -208,18 +208,6 @@
                         "null"
                     ]
                 },
-                "Recipient": {
-                    "description": "This indicates Receiver email address.",
-                    "items": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
-                    },
-                    "longDescription": "The value of this property indicates Receiver email address.",
-                    "readonly": false,
-                    "type": "array"
-                },
                 "Sender": {
                     "description": "Email address of a receiver sent to.",
                     "longDescription": "Email address of a receiver sent to.",
@@ -415,18 +403,6 @@
                         "number",
                         "null"
                     ]
-                },
-                "Recipient": {
-                    "description": "This indicates Receiver email address.",
-                    "items": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
-                    },
-                    "longDescription": "The value of this property indicates Receiver email address.",
-                    "readonly": false,
-                    "type": "array"
                 },
                 "Sender": {
                     "description": "Email address of a receiver sent to.",

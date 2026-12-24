@@ -17,14 +17,21 @@ limitations under the License.
 #include "event_logs_object_type.hpp"
 #include "event_service_store.hpp"
 #include "filter_expr_parser_ast.hpp"
-#include "metric_report.hpp"
+#include "http_client.hpp"
+#include "http_response.hpp"
 #include "server_sent_event.hpp"
+#include "telemetry_readings.hpp"
 
 #include <boost/asio/io_context.hpp>
+#include <boost/asio/steady_timer.hpp>
 #include <boost/url/url_view_base.hpp>
 
+#include <cstdint>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace redfish
 {
@@ -39,6 +46,7 @@ struct TestEvent
     std::optional<int64_t> eventGroupId;
     std::optional<std::string> eventId;
     std::optional<std::string> eventTimestamp;
+    std::optional<std::string> eventType;
     std::optional<std::string> message;
     std::optional<std::vector<std::string>> messageArgs;
     std::optional<std::string> messageId;
@@ -77,7 +85,8 @@ class Subscription : public std::enable_shared_from_this<Subscription>
     ~Subscription() = default;
 
     // callback for subscription sendData
-    void resHandler(const crow::Response& res);
+    void resHandler(const std::shared_ptr<Subscription>& self,
+                    const crow::Response& res);
 
     void sendHeartbeatEvent();
     void scheduleNextHeartbeatEvent();
@@ -88,20 +97,20 @@ class Subscription : public std::enable_shared_from_this<Subscription>
     void getSseConnection(
         std::shared_ptr<crow::sse_socket::Connection>& connPtr);
 
-    bool sendEventToSubscriber(std::string&& msg);
+    bool sendEventToSubscriber(uint64_t eventId, std::string&& msg);
 
     bool sendSNMPTrap(uint32_t eventId, std::string timestamp, std::string sev,
                       std::string& msg);
     void filterAndsendSNMPTrap(
-        const std::vector<EventLogObjectsType>& eventRecords);
+        uint64_t eventId, const std::vector<EventLogObjectsType>& eventRecords);
 
     bool sendTestEventLog(TestEvent& testEvent);
-    bool sendTestSNMPTrap();
+    bool sendTestSNMPTrap(uint64_t eventId);
 
     void filterAndSendEventLogs(
-        const std::vector<EventLogObjectsType>& eventRecords);
+        uint64_t eventId, const std::vector<EventLogObjectsType>& eventRecords);
 
-    void filterAndSendReports(const std::string& reportId,
+    void filterAndSendReports(uint64_t eventId, const std::string& reportId,
                               const telemetry::TimestampReadings& var);
 
     void updateRetryConfig(uint32_t retryAttempts,
@@ -132,6 +141,7 @@ class Subscription : public std::enable_shared_from_this<Subscription>
 
   public:
     std::optional<filter_ast::LogicalAnd> filter;
+    std::optional<std::string> eventTypeFilter;
 };
 
 } // namespace redfish

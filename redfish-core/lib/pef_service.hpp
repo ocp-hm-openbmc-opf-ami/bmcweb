@@ -1224,7 +1224,6 @@ inline void handleEventFilterTableEntryPatch(
             std::optional<uint8_t> eventData3AndMask;
             std::optional<uint8_t> eventData3Cmp1;
             std::optional<uint8_t> eventData3Cmp2;
-            std::optional<uint8_t> eventFilterTableEntry;
             std::optional<std::string> eventSeverityString;
             std::optional<uint8_t> eventSeverity;
             std::optional<uint8_t> eventTrigger;
@@ -1244,7 +1243,6 @@ inline void handleEventFilterTableEntryPatch(
                     eventData2Cmp1, "EventData2Cmp2", eventData2Cmp2,
                     "EventData3ANDMask", eventData3AndMask, "EventData3Cmp1",
                     eventData3Cmp1, "EventData3Cmp2", eventData3Cmp2,
-                    "EventFilterTableEntry", eventFilterTableEntry,
                     "EventSeverity", eventSeverityString, "EventTrigger",
                     eventTrigger, "EvtFilterAction", evtFilterAction,
                     "FilterConfig", filterConfig, "GenIDByte1", genIdByte1,
@@ -1286,8 +1284,6 @@ inline void handleEventFilterTableEntryPatch(
                                         "EventData3Cmp1");
             valid &= validatePatchRange(asyncResp, eventData3Cmp2, 255,
                                         "EventData3Cmp2");
-            valid &= validatePatchRange(asyncResp, eventFilterTableEntry, 40,
-                                        "EventFilterTableEntry");
             valid &= validatePatchRange(asyncResp, eventTrigger, 255,
                                         "EventTrigger");
             valid &= validatePatchRange(asyncResp, evtFilterAction, 127,
@@ -1328,7 +1324,6 @@ inline void handleEventFilterTableEntryPatch(
             propertyCount += eventData3AndMask.has_value() ? 1U : 0U;
             propertyCount += eventData3Cmp1.has_value() ? 1U : 0U;
             propertyCount += eventData3Cmp2.has_value() ? 1U : 0U;
-            propertyCount += eventFilterTableEntry.has_value() ? 1U : 0U;
             propertyCount += eventSeverity.has_value() ? 1U : 0U;
             propertyCount += eventTrigger.has_value() ? 1U : 0U;
             propertyCount += evtFilterAction.has_value() ? 1U : 0U;
@@ -1455,13 +1450,6 @@ inline void handleEventFilterTableEntryPatch(
                     asyncResp, pefAlertManagerService, objectPath,
                     pefEventFilterTableIface, "EventData3Cmp2", *eventData3Cmp2,
                     entryIndex, onComplete);
-            }
-            if (eventFilterTableEntry)
-            {
-                setIndexedDbusPropertyValue<uint8_t>(
-                    asyncResp, pefAlertManagerService, objectPath,
-                    pefEventFilterTableIface, "EventFilterTableEntry",
-                    *eventFilterTableEntry, entryIndex, onComplete);
             }
             if (eventSeverity)
             {
@@ -1777,7 +1765,7 @@ inline void handleEventFilterTableEntryDelete(
             const std::string objectPath =
                 std::string(pefEventFilterTablePath) + listName;
 
-            auto pending = std::make_shared<size_t>(20);
+            auto pending = std::make_shared<size_t>(19);
             auto done = std::make_shared<bool>(false);
 
             auto onComplete = std::make_shared<std::function<void(bool)>>(
@@ -1850,10 +1838,6 @@ inline void handleEventFilterTableEntryDelete(
                 asyncResp, pefAlertManagerService, objectPath,
                 pefEventFilterTableIface, "EventData3Cmp2", 0, entryIndex,
                 onComplete);
-            setIndexedDbusPropertyValue<uint8_t>(
-                asyncResp, pefAlertManagerService, objectPath,
-                pefEventFilterTableIface, "EventFilterTableEntry", 1,
-                entryIndex, onComplete);
             setIndexedDbusPropertyValue<uint8_t>(
                 asyncResp, pefAlertManagerService, objectPath,
                 pefEventFilterTableIface, "EventSeverity", 2, entryIndex,
@@ -2163,7 +2147,7 @@ inline void requestRoutesPefService(App& app)
                    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                    const std::string& entryId) {
                 asyncResp->res.clearHeader(boost::beast::http::field::allow);
-                asyncResp->res.addHeader("Allow", "GET, PATCH, DELETE");
+                asyncResp->res.addHeader("Allow", "GET, HEAD, PATCH, DELETE");
 
                 if (!redfish::setUpRedfishRoute(app, req, asyncResp))
                 {
@@ -2179,7 +2163,7 @@ inline void requestRoutesPefService(App& app)
                    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                    const std::string& entryId) {
                 asyncResp->res.clearHeader(boost::beast::http::field::allow);
-                asyncResp->res.addHeader("Allow", "GET, PATCH, DELETE");
+                asyncResp->res.addHeader("Allow", "GET, HEAD, PATCH, DELETE");
                 handleEventFilterTableEntryPatch(asyncResp, req, entryId);
             });
 
@@ -2190,7 +2174,7 @@ inline void requestRoutesPefService(App& app)
                    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                    const std::string& entryId) {
                 asyncResp->res.clearHeader(boost::beast::http::field::allow);
-                asyncResp->res.addHeader("Allow", "GET, PATCH, DELETE");
+                asyncResp->res.addHeader("Allow", "GET, HEAD, PATCH, DELETE");
 
                 if (!redfish::setUpRedfishRoute(app, req, asyncResp))
                 {
@@ -2219,7 +2203,7 @@ inline void requestRoutesPefService(App& app)
                    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                    const std::string& entryId) {
                 asyncResp->res.clearHeader(boost::beast::http::field::allow);
-                asyncResp->res.addHeader("Allow", "GET, PATCH, DELETE");
+                asyncResp->res.addHeader("Allow", "GET, HEAD, PATCH, DELETE");
 
                 if (!redfish::setUpRedfishRoute(app, req, asyncResp))
                 {
@@ -2235,7 +2219,7 @@ inline void requestRoutesPefService(App& app)
                    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                    const std::string& entryId) {
                 asyncResp->res.clearHeader(boost::beast::http::field::allow);
-                asyncResp->res.addHeader("Allow", "GET, PATCH, DELETE");
+                asyncResp->res.addHeader("Allow", "GET, HEAD, PATCH, DELETE");
 
                 if (!redfish::setUpRedfishRoute(app, req, asyncResp))
                 {
@@ -2252,7 +2236,7 @@ inline void requestRoutesPefService(App& app)
                    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
                    const std::string& entryId) {
                 asyncResp->res.clearHeader(boost::beast::http::field::allow);
-                asyncResp->res.addHeader("Allow", "GET, PATCH, DELETE");
+                asyncResp->res.addHeader("Allow", "GET, HEAD, PATCH, DELETE");
 
                 if (!redfish::setUpRedfishRoute(app, req, asyncResp))
                 {

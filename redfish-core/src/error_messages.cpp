@@ -27,14 +27,16 @@
 
 #include <array>
 #include <cstddef>
-#include <cstdint>
 #include <source_location>
 #include <span>
-#include <string>
 #include <string_view>
 
 // Clang can't seem to decide whether this header needs to be included or not,
 // and is inconsistent.  Include it for now
+// NOLINTNEXTLINE(misc-include-cleaner)
+#include <cstdint>
+// NOLINTNEXTLINE(misc-include-cleaner)
+#include <string>
 // NOLINTNEXTLINE(misc-include-cleaner)
 #include <utility>
 
@@ -45,7 +47,7 @@ namespace messages
 {
 
 static nlohmann::json getLog(redfish::registries::base::Index name,
-                             std::span<const std::string_view> args)
+                                       std::span<const std::string_view> args)
 {
     size_t index = static_cast<size_t>(name);
     if (index >= redfish::registries::base::registry.size())
@@ -56,8 +58,9 @@ static nlohmann::json getLog(redfish::registries::base::Index name,
                               redfish::registries::base::registry, index, args);
 }
 
-static nlohmann::json getLog(redfish::registries::certificate::Index name,
-                             std::span<const std::string_view> args)
+static nlohmann::json getLog(
+    redfish::registries::certificate::Index name,
+    std::span<const std::string_view> args)
 {
     size_t index = static_cast<size_t>(name);
     if (index >= redfish::registries::certificate::registry.size())
@@ -65,12 +68,12 @@ static nlohmann::json getLog(redfish::registries::certificate::Index name,
         return {};
     }
     return getLogFromRegistry(redfish::registries::certificate::header,
-                              redfish::registries::certificate::registry, index,
-                              args);
+                              redfish::registries::certificate::registry,
+                              index, args);
 }
 
 static nlohmann::json getLog(redfish::registries::openbmc::Index name,
-                             std::span<const std::string_view> args)
+                                       std::span<const std::string_view> args)
 {
     size_t index = static_cast<size_t>(name);
     if (index >= redfish::registries::openbmc::registry.size())
@@ -83,7 +86,7 @@ static nlohmann::json getLog(redfish::registries::openbmc::Index name,
 }
 
 static nlohmann::json getLog(redfish::registries::license::Index name,
-                             std::span<const std::string_view> args)
+                                       std::span<const std::string_view> args)
 {
     size_t index = static_cast<size_t>(name);
     if (index >= redfish::registries::license::registry.size())
@@ -95,8 +98,9 @@ static nlohmann::json getLog(redfish::registries::license::Index name,
                               args);
 }
 
-static nlohmann::json getLog(redfish::registries::amionetree::Index name,
-                             std::span<const std::string_view> args)
+static nlohmann::json getLog(
+    redfish::registries::amionetree::Index name,
+    std::span<const std::string_view> args)
 {
     size_t index = static_cast<size_t>(name);
     if (index >= redfish::registries::amionetree::registry.size())
@@ -215,7 +219,26 @@ nlohmann::json propertyDuplicate(std::string_view arg1)
 void propertyDuplicate(crow::Response& res, std::string_view arg1)
 {
     res.result(boost::beast::http::status::bad_request);
-    addMessageToJson(res.jsonValue, propertyDuplicate(arg1), arg1);
+    addMessageToErrorJson(res.jsonValue, propertyDuplicate(arg1));
+}
+
+/**
+ * @internal
+ * @brief Formats PropertyNotApplicable message into JSON
+ *
+ * See header file for more information
+ * @endinternal
+ */
+nlohmann::json propertyNotApplicable(std::string_view arg1)
+{
+    return getLog(redfish::registries::base::Index::propertyNotApplicable,
+                  std::to_array({arg1}));
+}
+
+void propertyNotApplicable(crow::Response& res, std::string_view arg1)
+{
+    res.result(boost::beast::http::status::bad_request);
+    addMessageToErrorJson(res.jsonValue, propertyNotApplicable(arg1));
 }
 
 /**
@@ -245,7 +268,7 @@ void propertyUnknown(crow::Response& res, std::string_view arg1)
  * @endinternal
  */
 nlohmann::json propertyValueTypeError(const nlohmann::json& arg1,
-                                      std::string_view arg2)
+                                                std::string_view arg2)
 {
     std::string arg1Str =
         arg1.dump(-1, ' ', true, nlohmann::json::error_handler_t::replace);
@@ -268,7 +291,7 @@ void propertyValueTypeError(crow::Response& res, const nlohmann::json& arg1,
  * @endinternal
  */
 nlohmann::json propertyValueFormatError(const nlohmann::json& arg1,
-                                        std::string_view arg2)
+                                                  std::string_view arg2)
 {
     std::string arg1Str =
         arg1.dump(-1, ' ', true, nlohmann::json::error_handler_t::replace);
@@ -291,7 +314,7 @@ void propertyValueFormatError(crow::Response& res, const nlohmann::json& arg1,
  * @endinternal
  */
 nlohmann::json propertyValueNotInList(const nlohmann::json& arg1,
-                                      std::string_view arg2)
+                                                std::string_view arg2)
 {
     std::string arg1Str =
         arg1.dump(-1, ' ', true, nlohmann::json::error_handler_t::replace);
@@ -314,7 +337,7 @@ void propertyValueNotInList(crow::Response& res, const nlohmann::json& arg1,
  * @endinternal
  */
 nlohmann::json propertyValueOutOfRange(const nlohmann::json& arg1,
-                                       std::string_view arg2)
+                                                 std::string_view arg2)
 {
     std::string arg1Str =
         arg1.dump(-1, ' ', true, nlohmann::json::error_handler_t::replace);
@@ -442,6 +465,19 @@ void invalidJSON(crow::Response& res, std::string_view arg1)
     addMessageToErrorJson(res.jsonValue, invalidJSON(arg1));
 }
 
+nlohmann::json invalidJSON(uint64_t arg1)
+{
+    std::string arg1Str = std::to_string(arg1);
+    return getLog(redfish::registries::base::Index::invalidJSON,
+                  std::to_array<std::string_view>({arg1Str}));
+}
+
+void invalidJSON(crow::Response& res, uint64_t arg1)
+{
+    res.result(boost::beast::http::status::bad_request);
+    addMessageToErrorJson(res.jsonValue, invalidJSON(arg1));
+}
+
 /**
  * @internal
  * @brief Formats EmptyJSON message into JSON
@@ -487,7 +523,7 @@ void actionNotSupported(crow::Response& res, std::string_view arg1)
  * @endinternal
  */
 nlohmann::json actionParameterMissing(std::string_view arg1,
-                                      std::string_view arg2)
+                                                std::string_view arg2)
 {
     return getLog(redfish::registries::base::Index::actionParameterMissing,
                   std::to_array({arg1, arg2}));
@@ -508,7 +544,7 @@ void actionParameterMissing(crow::Response& res, std::string_view arg1,
  * @endinternal
  */
 nlohmann::json actionParameterDuplicate(std::string_view arg1,
-                                        std::string_view arg2)
+                                                  std::string_view arg2)
 {
     return getLog(redfish::registries::base::Index::actionParameterDuplicate,
                   std::to_array({arg1, arg2}));
@@ -529,7 +565,7 @@ void actionParameterDuplicate(crow::Response& res, std::string_view arg1,
  * @endinternal
  */
 nlohmann::json actionParameterUnknown(std::string_view arg1,
-                                      std::string_view arg2)
+                                                std::string_view arg2)
 {
     return getLog(redfish::registries::base::Index::actionParameterUnknown,
                   std::to_array({arg1, arg2}));
@@ -649,7 +685,7 @@ void actionParameterValueOutOfRange(crow::Response& res, std::string_view arg1,
  * @endinternal
  */
 nlohmann::json actionParameterValueError(const nlohmann::json& arg1,
-                                         std::string_view arg2)
+                                                   std::string_view arg2)
 {
     std::string arg1Str =
         arg1.dump(-1, ' ', true, nlohmann::json::error_handler_t::replace);
@@ -672,7 +708,7 @@ void actionParameterValueError(crow::Response& res, const nlohmann::json& arg1,
  * @endinternal
  */
 nlohmann::json actionParameterNotSupported(std::string_view arg1,
-                                           std::string_view arg2)
+                                                     std::string_view arg2)
 {
     return getLog(redfish::registries::base::Index::actionParameterNotSupported,
                   std::to_array({arg1, arg2}));
@@ -734,8 +770,8 @@ void arraySizeTooShort(crow::Response& res, std::string_view arg1,
  * See header file for more information
  * @endinternal
  */
-nlohmann::json queryParameterValueTypeError(const nlohmann::json& arg1,
-                                            std::string_view arg2)
+nlohmann::json queryParameterValueTypeError(
+    const nlohmann::json& arg1, std::string_view arg2)
 {
     std::string arg1Str =
         arg1.dump(-1, ' ', true, nlohmann::json::error_handler_t::replace);
@@ -759,8 +795,8 @@ void queryParameterValueTypeError(
  * See header file for more information
  * @endinternal
  */
-nlohmann::json queryParameterValueFormatError(const nlohmann::json& arg1,
-                                              std::string_view arg2)
+nlohmann::json queryParameterValueFormatError(
+    const nlohmann::json& arg1, std::string_view arg2)
 {
     std::string arg1Str =
         arg1.dump(-1, ' ', true, nlohmann::json::error_handler_t::replace);
@@ -1021,7 +1057,7 @@ nlohmann::json resourceAlreadyExists(
 void resourceAlreadyExists(crow::Response& res, std::string_view arg1,
                            std::string_view arg2, std::string_view arg3)
 {
-    res.result(boost::beast::http::status::bad_request);
+    res.result(boost::beast::http::status::conflict);
     addMessageToErrorJson(res.jsonValue,
                           resourceAlreadyExists(arg1, arg2, arg3));
 }
@@ -1033,7 +1069,8 @@ void resourceAlreadyExists(crow::Response& res, std::string_view arg1,
  * See header file for more information
  * @endinternal
  */
-nlohmann::json resourceNotFound(std::string_view arg1, std::string_view arg2)
+nlohmann::json resourceNotFound(std::string_view arg1,
+                                          std::string_view arg2)
 {
     return getLog(redfish::registries::base::Index::resourceNotFound,
                   std::to_array({arg1, arg2}));
@@ -1371,7 +1408,8 @@ void unrecognizedRequestBody(crow::Response& res)
  * See header file for more information
  * @endinternal
  */
-nlohmann::json resourceMissingAtURI(const boost::urls::url_view_base& arg1)
+nlohmann::json resourceMissingAtURI(
+    const boost::urls::url_view_base& arg1)
 {
     return getLog(redfish::registries::base::Index::resourceMissingAtURI,
                   std::to_array<std::string_view>({arg1.buffer()}));
@@ -1413,8 +1451,8 @@ void resourceAtUriInUnknownFormat(crow::Response& res,
  * See header file for more information
  * @endinternal
  */
-nlohmann::json resourceAtUriUnauthorized(const boost::urls::url_view_base& arg1,
-                                         std::string_view arg2)
+nlohmann::json resourceAtUriUnauthorized(
+    const boost::urls::url_view_base& arg1, std::string_view arg2)
 {
     return getLog(redfish::registries::base::Index::resourceAtUriUnauthorized,
                   std::to_array<std::string_view>({arg1.buffer(), arg2}));
@@ -1541,7 +1579,7 @@ void invalidIndex(crow::Response& res, uint64_t arg1)
  * @endinternal
  */
 nlohmann::json propertyValueModified(std::string_view arg1,
-                                     const nlohmann::json& arg2)
+                                               const nlohmann::json& arg2)
 {
     std::string arg2Str =
         arg2.dump(-1, ' ', true, nlohmann::json::error_handler_t::replace);
@@ -1600,7 +1638,8 @@ void resourceExhaustion(crow::Response& res, std::string_view arg1)
  * See header file for more information
  * @endinternal
  */
-nlohmann::json stringValueTooLong(std::string_view arg1, uint64_t arg2)
+nlohmann::json stringValueTooLong(std::string_view arg1,
+                                            uint64_t arg2)
 {
     std::string arg2Str = std::to_string(arg2);
     return getLog(redfish::registries::base::Index::stringValueTooLong,
@@ -1621,7 +1660,8 @@ void stringValueTooLong(crow::Response& res, std::string_view arg1,
  * See header file for more information
  * @endinternal
  */
-nlohmann::json stringValueTooShort(std::string_view arg1, std::string_view arg2)
+nlohmann::json stringValueTooShort(std::string_view arg1,
+                                   std::string_view arg2)
 {
     return getLog(redfish::registries::base::Index::stringValueTooShort,
                   std::to_array({arg1, arg2}));
@@ -1629,6 +1669,20 @@ nlohmann::json stringValueTooShort(std::string_view arg1, std::string_view arg2)
 
 void stringValueTooShort(crow::Response& res, std::string_view arg1,
                          std::string_view arg2)
+{
+    res.result(boost::beast::http::status::bad_request);
+    addMessageToErrorJson(res.jsonValue, stringValueTooShort(arg1, arg2));
+}
+
+nlohmann::json stringValueTooShort(std::string_view arg1, uint64_t arg2)
+{
+    std::string arg2Str = std::to_string(arg2);
+    return getLog(redfish::registries::base::Index::stringValueTooShort,
+                  std::to_array<std::string_view>({arg1, arg2Str}));
+}
+
+void stringValueTooShort(crow::Response& res, std::string_view arg1,
+                         uint64_t arg2)
 {
     res.result(boost::beast::http::status::bad_request);
     addMessageToErrorJson(res.jsonValue, stringValueTooShort(arg1, arg2));
@@ -1678,7 +1732,7 @@ void subscriptionTerminated(crow::Response& res)
  * @endinternal
  */
 nlohmann::json resourceTypeIncompatible(std::string_view arg1,
-                                        std::string_view arg2)
+                                                  std::string_view arg2)
 {
     return getLog(redfish::registries::base::Index::resourceTypeIncompatible,
                   std::to_array({arg1, arg2}));
@@ -1698,7 +1752,8 @@ void resourceTypeIncompatible(crow::Response& res, std::string_view arg1,
  * See header file for more information
  * @endinternal
  */
-nlohmann::json passwordChangeRequired(const boost::urls::url_view_base& arg1)
+nlohmann::json passwordChangeRequired(
+    const boost::urls::url_view_base& arg1)
 {
     return getLog(redfish::registries::base::Index::passwordChangeRequired,
                   std::to_array<std::string_view>({arg1.buffer()}));
@@ -1718,7 +1773,7 @@ void passwordChangeRequired(crow::Response& res,
  * @endinternal
  */
 nlohmann::json resetRequired(const boost::urls::url_view_base& arg1,
-                             std::string_view arg2)
+                                       std::string_view arg2)
 {
     return getLog(redfish::registries::base::Index::resetRequired,
                   std::to_array<std::string_view>({arg1.buffer(), arg2}));
@@ -1738,7 +1793,8 @@ void resetRequired(crow::Response& res, const boost::urls::url_view_base& arg1,
  * See header file for more information
  * @endinternal
  */
-nlohmann::json resetRecommended(std::string_view arg1, std::string_view arg2)
+nlohmann::json resetRecommended(std::string_view arg1,
+                                          std::string_view arg2)
 {
     return getLog(redfish::registries::base::Index::resetRecommended,
                   std::to_array({arg1, arg2}));
@@ -1798,7 +1854,7 @@ void chassisPowerStateOffRequired(crow::Response& res, std::string_view arg1)
  * @endinternal
  */
 nlohmann::json propertyValueConflict(std::string_view arg1,
-                                     std::string_view arg2)
+                                               std::string_view arg2)
 {
     return getLog(redfish::registries::base::Index::propertyValueConflict,
                   std::to_array({arg1, arg2}));
@@ -1845,8 +1901,8 @@ void propertyValueResourceConflict(crow::Response& res, std::string_view arg1,
  * See header file for more information
  * @endinternal
  */
-nlohmann::json propertyValueExternalConflict(std::string_view arg1,
-                                             const nlohmann::json& arg2)
+nlohmann::json propertyValueExternalConflict(
+    std::string_view arg1, const nlohmann::json& arg2)
 {
     std::string arg2Str =
         arg2.dump(-1, ' ', true, nlohmann::json::error_handler_t::replace);
@@ -1888,7 +1944,7 @@ void conflictOnPropertyPatch(crow::Response& res, std::string_view arg1,
  * @endinternal
  */
 nlohmann::json propertyValueIncorrect(std::string_view arg1,
-                                      const nlohmann::json& arg2)
+                                                const nlohmann::json& arg2)
 {
     std::string arg2Str =
         arg2.dump(-1, ' ', true, nlohmann::json::error_handler_t::replace);
@@ -1910,7 +1966,8 @@ void propertyValueIncorrect(crow::Response& res, std::string_view arg1,
  * See header file for more information
  * @endinternal
  */
-nlohmann::json resourceCreationConflict(const boost::urls::url_view_base& arg1)
+nlohmann::json resourceCreationConflict(
+    const boost::urls::url_view_base& arg1)
 {
     return getLog(redfish::registries::base::Index::resourceCreationConflict,
                   std::to_array<std::string_view>({arg1.buffer()}));
@@ -1919,7 +1976,7 @@ nlohmann::json resourceCreationConflict(const boost::urls::url_view_base& arg1)
 void resourceCreationConflict(crow::Response& res,
                               const boost::urls::url_view_base& arg1)
 {
-    res.result(boost::beast::http::status::bad_request);
+    res.result(boost::beast::http::status::conflict);
     addMessageToErrorJson(res.jsonValue, resourceCreationConflict(arg1));
 }
 
@@ -1930,8 +1987,8 @@ void resourceCreationConflict(crow::Response& res,
  * See header file for more information
  * @endinternal
  */
-nlohmann::json actionParameterValueConflict(std::string_view arg1,
-                                            const nlohmann::json& arg2)
+nlohmann::json actionParameterValueConflict(
+    std::string_view arg1, const nlohmann::json& arg2)
 {
     std::string arg2Str =
         arg2.dump(-1, ' ', true, nlohmann::json::error_handler_t::replace);
@@ -2147,7 +2204,7 @@ nlohmann::json restrictedRole(std::string_view arg1)
 
 void restrictedRole(crow::Response& res, std::string_view arg1)
 {
-    res.result(boost::beast::http::status::bad_request);
+    res.result(boost::beast::http::status::forbidden);
     addMessageToErrorJson(res.jsonValue, restrictedRole(arg1));
 }
 
@@ -2235,7 +2292,7 @@ void resourceDeprecated(crow::Response& res, std::string_view arg1)
  * @endinternal
  */
 nlohmann::json propertyValueDeprecated(std::string_view arg1,
-                                       std::string_view arg2)
+                                                 std::string_view arg2)
 {
     return getLog(redfish::registries::base::Index::propertyValueDeprecated,
                   std::to_array({arg1, arg2}));
@@ -2426,7 +2483,8 @@ void propertyModified(crow::Response& res)
  * See header file for more information
  * @endinternal
  */
-nlohmann::json generateSecretKeyRequired(const boost::urls::url_view_base& arg1)
+nlohmann::json generateSecretKeyRequired(
+    const boost::urls::url_view_base& arg1)
 {
     return getLog(redfish::registries::base::Index::generateSecretKeyRequired,
                   std::to_array<std::string_view>({arg1.buffer()}));
@@ -2632,6 +2690,12 @@ nlohmann::json factoryDefaultResetActionConflict(std::string_view arg1,
         std::to_array({arg1, arg2}));
 }
 
+nlohmann::json FactoryDefaultResetActionConflict(std::string_view arg1,
+                                                  std::string_view arg2)
+{
+    return factoryDefaultResetActionConflict(arg1, arg2);
+}
+
 void factoryDefaultResetActionConflict(
     crow::Response& res, std::string_view arg1, std::string_view arg2)
 {
@@ -2650,7 +2714,8 @@ void factoryDefaultResetActionConflict(
 nlohmann::json certificateFileExpired(void)
 {
     return getLog(
-        redfish::registries::certificate::Index::certificateFileExpired, {});
+        redfish::registries::certificate::Index::certificateFileExpired,
+        {});
 }
 
 void certificateFileExpired(crow::Response& res)
@@ -2668,8 +2733,9 @@ void certificateFileExpired(crow::Response& res)
  */
 nlohmann::json certificateFileUntrusted(void)
 {
-    return getLog(
-        redfish::registries::certificate::Index::certificateFileUntrusted, {});
+    return getLog(redfish::registries::certificate::Index::
+                      certificateFileUntrusted,
+                  {});
 }
 
 void certificateFileUntrusted(crow::Response& res)
@@ -2688,7 +2754,8 @@ void certificateFileUntrusted(crow::Response& res)
 nlohmann::json privateKeyFileEncrypted(void)
 {
     return getLog(
-        redfish::registries::certificate::Index::privateKeyFileEncrypted, {});
+        redfish::registries::certificate::Index::privateKeyFileEncrypted,
+        {});
 }
 
 void privateKeyFileEncrypted(crow::Response& res)
@@ -2726,9 +2793,9 @@ void privateKeyCertificateFileNotMatch(crow::Response& res)
  */
 nlohmann::json verifyCertificateFileFailed(void)
 {
-    return getLog(
-        redfish::registries::certificate::Index::verifyCertificateFileFailed,
-        {});
+    return getLog(redfish::registries::certificate::Index::
+                      verifyCertificateFileFailed,
+                  {});
 }
 
 void verifyCertificateFileFailed(crow::Response& res)
@@ -2746,9 +2813,9 @@ void verifyCertificateFileFailed(crow::Response& res)
  */
 nlohmann::json certificateFileSizeExceeded(void)
 {
-    return getLog(
-        redfish::registries::certificate::Index::certificateFileSizeExceeded,
-        {});
+    return getLog(redfish::registries::certificate::Index::
+                      certificateFileSizeExceeded,
+                  {});
 }
 
 void certificateFileSizeExceeded(crow::Response& res)
@@ -2766,9 +2833,9 @@ void certificateFileSizeExceeded(crow::Response& res)
  */
 nlohmann::json privateKeyFileSizeExceeded(void)
 {
-    return getLog(
-        redfish::registries::certificate::Index::privateKeyFileSizeExceeded,
-        {});
+    return getLog(redfish::registries::certificate::Index::
+                      privateKeyFileSizeExceeded,
+                  {});
 }
 
 void privateKeyFileSizeExceeded(crow::Response& res)
@@ -2786,9 +2853,9 @@ void privateKeyFileSizeExceeded(crow::Response& res)
  */
 nlohmann::json certificateKeyLengthTooSmall(void)
 {
-    return getLog(
-        redfish::registries::certificate::Index::certificateKeyLengthTooSmall,
-        {});
+    return getLog(redfish::registries::certificate::Index::
+                      certificateKeyLengthTooSmall,
+                  {});
 }
 
 void certificateKeyLengthTooSmall(crow::Response& res)
@@ -2826,8 +2893,8 @@ void invalidTypeForCertificateString(crow::Response& res, std::string_view arg1)
  */
 nlohmann::json privateKeyNotFound(void)
 {
-    return getLog(redfish::registries::certificate::Index::privateKeyNotFound,
-                  {});
+    return getLog(
+        redfish::registries::certificate::Index::privateKeyNotFound, {});
 }
 
 void privateKeyNotFound(crow::Response& res)

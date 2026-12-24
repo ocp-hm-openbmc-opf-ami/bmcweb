@@ -50,12 +50,13 @@
             <ComplexType Name="OpenBmc" BaseType="Resource.OemObject">
                 <Annotation Term="OData.AdditionalProperties" Bool="true" />
                 <Annotation Term="OData.Description" String="Oem properties for OpenBmc." />
+                <Property Name="FirmwareProvisioning" Type="OpenBMCComputerSystem.v1_0_0.FirmwareProvisioning"/>
                 <Annotation Term="Redfish.DynamicPropertyPatterns">
                     <Collection>
-                        <NavigationProperty Type="OpenBMCComputerSystem.FirmwareProvisioning">
+                        <NavigationProperty Type="OpenBMCComputerSystem.v1_0_0.FirmwareProvisioning">
                             <Annotation Term="OData.AutoExpand"/>
                             <PropertyValue Property="Pattern" String="[A-Za-z0-9_.:]+" />
-                            <PropertyValue Property="Type" String="OpenBMCComputerSystem.FirmwareProvisioning" />
+                            <PropertyValue Property="Type" String="OpenBMCComputerSystem.v1_0_0.FirmwareProvisioning" />
                         </NavigationProperty>
                     </Collection>
                 </Annotation>
@@ -63,11 +64,19 @@
             <ComplexType Name="FirmwareProvisioning" BaseType="Resource.OemObject">
                 <Annotation Term="OData.AdditionalProperties" Bool="false" />
                 <Annotation Term="OData.Description" String="Configuration data for platform firmware provisioning." />
-                <Property Name="ProvisioningStatus" Type="OpenBMCComputerSystem.FirmwareProvisioningStatus">
+                <Property Name="Status" Type="OpenBMCComputerSystem.v1_0_0.PlatformFirmwareState"/>
+                <Property Name="ProvisioningStatus" Type="OpenBMCComputerSystem.v1_0_0.FirmwareProvisioningStatus">
                     <Annotation Term="OData.Permissions" EnumMember="OData.Permission/Read"/>
                     <Annotation Term="OData.Description" String="This indicates platform firmware provisioning state."/>
                     <Annotation Term="OData.LongDescription" String="The value of this property indicating provisioning status of platform firmware."/>
                 </Property>
+            </ComplexType>
+            <ComplexType Name="PlatformFirmwareState" BaseType="Resource.OemObject">
+                <Property Name="Data" Type="Edm.Int64">
+                    <Annotation Term="Validation.Minimum" Int="0"/>
+                    <Annotation Term="Validation.Maximum" Int="255"/>
+                </Property>
+                <Property Name="PlatformState" Type="Edm.String"/>
             </ComplexType>
 
             <EnumType Name="FirmwareProvisioningStatus">
@@ -87,3 +96,4 @@
         </Schema>
     </edmx:DataServices>
 </edmx:Edmx>
+

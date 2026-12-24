@@ -78,36 +78,40 @@ Copyright American Megatrends, Inc. (AMI).                                      
           <Annotation Term="OData.Description" String="Kvm Port." />
           <Annotation Term="OData.LongDescription" String="The value indicates Kvm port ." />
         </Property>
+          <Property Name="KVMPort1" Type="Edm.Decimal">
+                  <Annotation Term="OData.Description" String="Kvm Port for node 1."/>
+                  <Annotation Term="OData.LongDescription" String="The value indicates Kvm port for the second KVM service."/>
+                </Property>
 
-        <Property Name="KvmMaxSession" Type="Edm.Int32">
-          <Annotation Term="OData.Description" String="Kvm MaxSession." />
-          <Annotation Term="OData.LongDescription"
-            String="The value indicates Maximum kvm sessions user can access." />
-        </Property>
-        <Property Name="RedfishMaxSession" Type="Edm.Int32">
-          <Annotation Term="OData.Description" String="Redfish MaxSession." />
-          <Annotation Term="OData.LongDescription"
-            String="The value indicates Maximum Redfish sessions user can access." />
-        </Property>
-        <Property Name="SshMaxSession" Type="Edm.Int32">
-          <Annotation Term="OData.Description" String="SSH MaxSession." />
-          <Annotation Term="OData.LongDescription"
-            String="The value indicates Maximum SSH sessions user can access." />
-        </Property>
-        <Property Name="VmMaxSession" Type="Edm.Int32">
-          <Annotation Term="OData.Description" String="VirtualMedia MaxSession." />
-          <Annotation Term="OData.LongDescription"
-            String="The value indicates Maximum VM sessions user can access." />
-        </Property>
-        <Property Name="WebMaxSession" Type="Edm.Int32">
-          <Annotation Term="OData.Description" String="Web MaxSession." />
-          <Annotation Term="OData.LongDescription"
-            String="The value indicates Maximum Web Sessions user can access." />
-        </Property>
-        <Property Name="ActiveSessions" Type="Edm.Int32">
-          <Annotation Term="OData.Description" String="Active sessions." />
-          <Annotation Term="OData.LongDescription" String="current active sessions." />
-        </Property>
+          <Property Name="KVMSessionTimeout1" Type="Edm.Decimal">
+              <Annotation Term="OData.Description" String="Kvm session timeout for node 1."/>
+              <Annotation Term="OData.LongDescription" String="If the second Kvm session timeout is reached the Kvm session will close."/>
+            </Property>
+
+          <Property Name="KvmMaxSession" Type="Edm.Int32">
+                  <Annotation Term="OData.Description" String="Kvm MaxSession."/>
+                  <Annotation Term="OData.LongDescription" String="The value indicates Maximum kvm sessions user can access."/>
+                </Property>
+          <Property Name="KvmMaxSession1" Type="Edm.Int32">
+                  <Annotation Term="OData.Description" String="Kvm MaxSession for node 1."/>
+                  <Annotation Term="OData.LongDescription" String="The value indicates Maximum kvm sessions user can access for the second KVM service."/>
+                </Property>
+          <Property Name="RedfishMaxSession" Type="Edm.Int32">
+                  <Annotation Term="OData.Description" String="Redfish MaxSession."/>
+                  <Annotation Term="OData.LongDescription" String="The value indicates Maximum Redfish sessions user can access."/>
+                </Property>
+          <Property Name="SshMaxSession" Type="Edm.Int32">
+                  <Annotation Term="OData.Description" String="SSH MaxSession."/>
+                  <Annotation Term="OData.LongDescription" String="The value indicates Maximum SSH sessions user can access."/>
+                </Property>
+          <Property Name="VmMaxSession" Type="Edm.Int32">
+                  <Annotation Term="OData.Description" String="VirtualMedia MaxSession."/>
+                  <Annotation Term="OData.LongDescription" String="The value indicates Maximum VM sessions user can access."/>
+                </Property>
+          <Property Name="WebMaxSession" Type="Edm.Int32">
+                  <Annotation Term="OData.Description" String="Web MaxSession."/>
+                  <Annotation Term="OData.LongDescription" String="The value indicates Maximum Web Sessions user can access."/>
+                </Property>
 
       </ComplexType>
     </Schema>

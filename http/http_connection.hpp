@@ -30,16 +30,27 @@
 #include <boost/beast/http/read.hpp>
 #include <boost/beast/http/write.hpp>
 #include <boost/beast/websocket.hpp>
+#include <boost/none.hpp>
+#include <boost/optional/optional.hpp>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <bit>
 #include <cctype>
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <memory>
 #include <regex>
 #include <string>
+#include <string_view>
+#include <system_error>
+#include <tuple>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace crow
@@ -57,6 +68,13 @@ constexpr uint64_t peciCmdsReqBodyLimit = smallPayloadLimit * 2; // 2 MiB
 constexpr uint64_t telemetryBodyLimit = 1024UL * 128UL;
 constexpr uint64_t localMediaUploadLimit =
     1024UL * 1024UL * BMCWEB_LOCAL_MEDIA_UPLOAD_LIMIT;
+constexpr std::string_view localMediaEmmcDirectory = "/tmp/lmedia";
+constexpr std::string_view localMediaSdDirectory = "/tmp/sdmedia";
+
+inline std::string_view getLocalMediaDirectory(std::string_view medium)
+{
+    return medium == "SD" ? localMediaSdDirectory : localMediaEmmcDirectory;
+}
 
 inline bool isLocalMediaUploadPath(std::string_view target)
 {
@@ -253,7 +271,7 @@ class Connection :
     void afterSslHandshake()
     {
         // If http2 is enabled, negotiate the protocol
-        if constexpr (BMCWEB_EXPERIMENTAL_HTTP2)
+        if constexpr (BMCWEB_HTTP2)
         {
             const unsigned char* alpn = nullptr;
             unsigned int alpnlen = 0;
@@ -531,7 +549,8 @@ class Connection :
     static constexpr std::uint64_t minDiskHeadroom =
         1024UL * 1024UL; // minimun disk space
     uint64_t getMaxRequestBodySize(boost::beast::http::verb method,
-                                   std::string_view target)
+                                   std::string_view target,
+                                   std::string_view mediaType)
     {
         uint64_t maxBodySize = httpReqBodyLimit;
 
@@ -545,14 +564,16 @@ class Connection :
                 {
                     std::error_code ec;
 
-                    // Get available disk space on /tmp/lmedia
+                    std::string_view mediaDirectory =
+                        getLocalMediaDirectory(mediaType);
                     std::filesystem::space_info spaceInfo =
-                        std::filesystem::space("/tmp/lmedia", ec);
+                        std::filesystem::space(
+                            std::filesystem::path(mediaDirectory), ec);
                     if (ec)
                     {
-                        BMCWEB_LOG_ERROR(
-                            "Failed to get space info for /tmp/lmedia: {}",
-                            ec.message());
+                        BMCWEB_LOG_ERROR("Failed to get space info for {}: {}",
+                                         mediaDirectory, ec.message());
+                        return 0;
                     }
                     if (spaceInfo.available > minDiskHeadroom)
                     {
@@ -564,8 +585,8 @@ class Connection :
                         // Without this, maxBodySize would stay at the default
                         // (e.g. 30MB) and the upload would crash the
                         // filesystem.
-                        BMCWEB_LOG_WARNING(
-                            "Insufficient disk space on /tmp/lmedia");
+                        BMCWEB_LOG_WARNING("Insufficient disk space on {}",
+                                           mediaDirectory);
                         maxBodySize = 0;
                     }
                 }
@@ -578,7 +599,8 @@ class Connection :
     }
 
     uint64_t getContentLengthLimit(boost::beast::http::verb method,
-                                   std::string_view target)
+                                   std::string_view target,
+                                   std::string_view mediaType)
     {
         if constexpr (!BMCWEB_INSECURE_DISABLE_AUTH)
         {
@@ -588,7 +610,7 @@ class Connection :
             }
         }
 
-        return getMaxRequestBodySize(method, target);
+        return getMaxRequestBodySize(method, target, mediaType);
     }
 
     // Returns true if content length was within limits
@@ -608,8 +630,16 @@ class Connection :
             return true;
         }
 
+        boost::beast::http::verb method = parser->get().method();
+        if (method == boost::beast::http::verb::get ||
+            method == boost::beast::http::verb::head ||
+            method == boost::beast::http::verb::delete_)
+        {
+            return true;
+        }
+
         uint64_t maxAllowedContentLength = getContentLengthLimit(
-            parser->get().method(), parser->get().target());
+            method, parser->get().target(), parser->get()["LocalMediaType"]);
 
         if (*contentLength > maxAllowedContentLength)
         {
@@ -693,13 +723,20 @@ class Connection :
                 mtlsSession);
         }
 
-        std::string_view expect =
-            parser->get()[boost::beast::http::field::expect];
-        if (bmcweb::asciiIEquals(expect, "100-continue"))
+        boost::beast::http::verb method = parser->get().method();
+        std::string_view target = parser->get().target();
+        std::string_view mediaHeader = parser->get()["LocalMediaType"];
+        if (method == boost::beast::http::verb::get ||
+            method == boost::beast::http::verb::head ||
+            method == boost::beast::http::verb::delete_)
         {
-            res.result(boost::beast::http::status::continue_);
-            doWrite();
-            return;
+            parser->get().body().setDiscardBody(true);
+            parser->body_limit(boost::none);
+        }
+        else
+        {
+            parser->body_limit(
+                getContentLengthLimit(method, target, mediaHeader));
         }
 
         if (!handleContentLengthError())
@@ -707,14 +744,54 @@ class Connection :
             return;
         }
 
-        boost::beast::http::verb method = parser->get().method();
-        std::string_view target = parser->get().target();
-
-        parser->body_limit(getContentLengthLimit(method, target));
-
         if (isLocalMediaUploadPath(target) &&
             method == boost::beast::http::verb::post)
         {
+            if (mediaHeader.empty())
+            {
+                redfish::messages::actionParameterMissing(
+                    res, "LocalMediaUpload", "LocalMediaType");
+                res.result(boost::beast::http::status::bad_request);
+                completeResponseFields(accept, res);
+                res.addHeader(boost::beast::http::field::date,
+                              getCachedDateStr());
+                keepAlive = false;
+                doWrite();
+                return;
+            }
+            if (mediaHeader != "Emmc" && mediaHeader != "SD")
+            {
+                redfish::messages::propertyValueNotInList(
+                    res, std::string(mediaHeader),
+                    "LocalMediaType will only accept 'Emmc' or 'SD'");
+                res.result(boost::beast::http::status::bad_request);
+                completeResponseFields(accept, res);
+                res.addHeader(boost::beast::http::field::date,
+                              getCachedDateStr());
+                keepAlive = false;
+                BMCWEB_LOG_WARNING(
+                    "Rejecting upload due to invalid LocalMediaType: {}",
+                    mediaHeader);
+                doWrite();
+                return;
+            }
+            BMCWEB_LOG_INFO("Uploading to valid media: {}", mediaHeader);
+            const std::string mediaDir(getLocalMediaDirectory(mediaHeader));
+            std::error_code dirCheckEc;
+            if (!std::filesystem::is_directory(mediaDir, dirCheckEc))
+            {
+                redfish::messages::resourceNotFound(res, "Directory", mediaDir);
+                completeResponseFields(accept, res);
+                res.addHeader(boost::beast::http::field::date,
+                              getCachedDateStr());
+                keepAlive = false;
+                BMCWEB_LOG_WARNING(
+                    "Rejecting upload, media not available: {} {}", mediaDir,
+                    dirCheckEc.message());
+                doWrite();
+                return;
+            }
+
             // Resolve destination filename before body streaming begins
             std::string_view fileNameHeader = parser->get()["X-File-Name"];
             std::string finalFileName = "uploaded_image.img";
@@ -742,7 +819,7 @@ class Connection :
             }
             const std::vector<std::string> allowedExtensions{".nrg", ".img",
                                                              ".iso", ".ima"};
-            std::filesystem::path destPath("/tmp/lmedia");
+            std::filesystem::path destPath(getLocalMediaDirectory(mediaHeader));
             destPath /= finalFileName;
 
             std::string extension = destPath.extension().string();
@@ -808,6 +885,15 @@ class Connection :
                 BMCWEB_LOG_INFO("Large File Streaming Enabled for {} -> {}",
                                 target, uploadFilePatheMMC);
             }
+        }
+
+        std::string_view expect =
+            parser->get()[boost::beast::http::field::expect];
+        if (bmcweb::asciiIEquals(expect, "100-continue"))
+        {
+            res.result(boost::beast::http::status::continue_);
+            doWrite();
+            return;
         }
 
         if (parser->is_done())

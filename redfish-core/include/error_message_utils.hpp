@@ -1,3 +1,5 @@
+#pragma once
+
 #include <nlohmann/json.hpp>
 
 #include <string_view>
@@ -8,7 +10,7 @@ namespace redfish
 namespace messages
 {
 
-constexpr const char* messageVersionPrefix = "Base.1.19.0.";
+constexpr const char* messageVersionPrefix = "Base.1.24.";
 constexpr const char* messageAnnotation = "@Message.ExtendedInfo";
 
 #if defined(ONETREE_RTP) || defined(ONETREE_NIC)

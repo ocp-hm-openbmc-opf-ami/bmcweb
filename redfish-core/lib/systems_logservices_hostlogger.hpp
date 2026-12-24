@@ -4,20 +4,79 @@
 
 #include "app.hpp"
 #include "generated/enums/log_entry.hpp"
+#include "gzfile.hpp"
+#include "human_sort.hpp"
 #include "query.hpp"
 #include "registries/openbmc_message_registry.hpp"
 #include "registries/privilege_registry.hpp"
 #include "system_utils.hpp"
 #include "utils/time_utils.hpp"
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
+#include <ranges>
+#include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
 namespace redfish
 {
+constexpr const char* hostLoggerFolderPath = "/var/log/console";
+
+inline bool getHostLoggerFiles(
+    const std::string& hostLoggerFilePath,
+    std::vector<std::filesystem::path>& hostLoggerFiles)
+{
+    std::error_code ec;
+    std::filesystem::directory_iterator logPath(hostLoggerFilePath, ec);
+    if (ec)
+    {
+        BMCWEB_LOG_WARNING("{}", ec.message());
+        return false;
+    }
+    for (const std::filesystem::directory_entry& entry : logPath)
+    {
+        std::string filename = entry.path().filename();
+        if (filename.starts_with("log"))
+        {
+            hostLoggerFiles.emplace_back(entry.path());
+        }
+    }
+    std::ranges::sort(std::ranges::reverse_view(hostLoggerFiles),
+                      AlphanumLess<std::string>());
+    return true;
+}
+
+inline bool getHostLoggerEntries(
+    const std::vector<std::filesystem::path>& hostLoggerFiles, uint64_t skip,
+    uint64_t top, std::vector<std::string>& logEntries, size_t& logCount)
+{
+    GzFileReader logFile;
+    for (const std::filesystem::path& path : hostLoggerFiles)
+    {
+        if (!logFile.gzGetLines(path.string(), skip, top, logEntries, logCount))
+        {
+            BMCWEB_LOG_ERROR("fail to expose host logs");
+            return false;
+        }
+    }
+    std::string lastMessage = logFile.getLastMessage();
+    if (!lastMessage.empty())
+    {
+        logCount++;
+        if (logCount > skip && logCount <= (skip + top))
+        {
+            logEntries.push_back(lastMessage);
+        }
+    }
+    return true;
+}
+
 inline void fillHostLoggerEntryJson(std::string_view logEntryID,
                                     std::string_view msg,
                                     nlohmann::json::object_t& logEntryJson)

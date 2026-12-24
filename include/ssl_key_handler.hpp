@@ -4,6 +4,7 @@
 
 #include <boost/asio/ssl/context.hpp>
 #include <boost/system/error_code.hpp>
+#include <sdbusplus/bus.hpp>
 
 #include <optional>
 #include <string>
@@ -26,6 +27,8 @@ X509* loadCert(const std::string& filePath);
 
 int addExt(X509* cert, int nid, const char* value);
 
+EVP_PKEY* createEcKey();
+
 std::string generateSslCertificate(const std::string& cn);
 
 void writeCertificateToFile(const std::string& filepath,
@@ -36,5 +39,10 @@ std::shared_ptr<boost::asio::ssl::context> getSslServerContext();
 
 std::optional<boost::asio::ssl::context> getSSLClientContext(
     VerifyCertificate verifyCertificate);
+
+X509* createRootCACertificate(EVP_PKEY* caPrivateKey);
+void signCertificate(X509* certificate, EVP_PKEY* caPrivateKey,
+                     X509* caCertificate, const std::string& filepath);
+void generateDynamicSslCertificate(const std::string& filepath);
 
 } // namespace ensuressl

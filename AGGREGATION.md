@@ -18,10 +18,9 @@ add the following to your local.conf.
 EXTRA_OEMESON:pn-bmcweb:append = "-Dredfish-aggregation='enabled'"
 ```
 
-In addition to the compiler option, bmcweb requires a satellite config to be
-present on D-Bus. The config contains the necessary information to connect to a
-satellite BMC. The following is an example entity-manager json config for a
-satellite located at 160.80.40.20:80
+Entity Manager can provide a satellite config on D-Bus. The config contains the
+necessary information to connect to a satellite BMC. The following is an example
+entity-manager json config for a satellite located at 160.80.40.20:80:
 
 ```bash
 {
@@ -40,11 +39,19 @@ Note that the satellite config must specify a hostname, port, and authentication
 type. Currently the only type of supported authentication is "None". Bmcweb will
 reject satellite configs that do not comply with these requirements.
 
+Additional sources can be created through
+`/redfish/v1/AggregationService/AggregationSources`. Their `HostName` is an
+HTTP or HTTPS URL; sources with a `Password` require HTTPS. The optional
+`UserName` and `Password` are used for HTTP Basic authentication when both are
+present. These writable sources are held in memory and are lost when bmcweb
+restarts. Source discovery also queries Entity Manager; a D-Bus error is
+reported rather than silently ignored.
+
 ## Satellite BMC Restrictions
 
-- Can only aggregate a single satellite BMC
-- HTTP only connection to satellite BMC
-- No authentication on satellite BMC
+- Entity Manager supports one configured satellite, using HTTP without
+  authentication.
+- Writable sources can use HTTP or HTTPS; passwords require HTTPS.
 
 ## Supported Resources
 
@@ -89,8 +96,8 @@ The general URI format for aggregated resources is
 /redfish/v1/<resource_collection>/<prefix>_<resource_id>
 ```
 
-When support is added for aggregating more than one satellite BMC, then each
-satellite will be assigned its own unique satellite prefix.
+Each writable source is assigned its own prefix. Entity Manager sources retain
+the OCP prefix behavior.
 
 ### Aggregating Collections
 
@@ -180,8 +187,8 @@ are some features that must still be implemented before that can happen.
 1. Add links to satellite only collections in responses from service root and
    other appropriate locations
 2. Generate aggregation prefix from uuid
-3. Aggregate more than one satellite BMC
-4. Support HTTPS connection to satellite BMC
+3. Support more than one Entity Manager satellite BMC
+4. Support HTTPS for Entity Manager satellite configurations
 
 Support for the following items should be added as well. However, their
 implementation is not a requirement to being able to enable Redfish aggregation
@@ -189,4 +196,4 @@ by default.
 
 1. Support adding a Contains/ContainedBy relationship between local and
    aggregated Chassis.
-2. Support Authentication with satellite BMCs
+2. Support authentication for Entity Manager satellite configurations

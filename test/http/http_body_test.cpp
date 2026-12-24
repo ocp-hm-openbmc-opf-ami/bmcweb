@@ -3,7 +3,10 @@
 #include "file_test_utilities.hpp"
 #include "http_body.hpp"
 
+#include <boost/asio/buffer.hpp>
 #include <boost/beast/core/file_base.hpp>
+#include <boost/beast/http/message.hpp>
+#include <boost/optional.hpp>
 #include <boost/system/error_code.hpp>
 
 #include <array>
@@ -131,6 +134,64 @@ TEST(HttpFileBodyValueType, SetFd)
     EXPECT_THAT(std::span(buffer.data(), out),
                 ElementsAre('t', 'e', 's', 't', 's', 't', 'r', 'i', 'n', 'g'));
     EXPECT_EQ(value.payloadSize(), 16);
+}
+
+TEST(HttpHttpBodyReader, DiscardFlagDropsBytesWithoutBuffering)
+{
+    HttpBody::value_type value;
+    value.setDiscardBody(true);
+
+    boost::beast::http::header<true> header;
+    HttpBody::reader reader(header, value);
+
+    boost::system::error_code ec;
+    reader.init(boost::optional<std::uint64_t>(1000), ec);
+    EXPECT_FALSE(ec);
+    EXPECT_TRUE(value.str().empty());
+
+    std::string chunk(1024, 'A');
+    std::size_t consumed = reader.put(boost::asio::buffer(chunk), ec);
+    EXPECT_FALSE(ec);
+    EXPECT_EQ(consumed, chunk.size());
+    // The reader reported the bytes as consumed, but never stored them.
+    EXPECT_TRUE(value.str().empty());
+}
+
+TEST(HttpHttpBodyReader, WithoutDiscardFlagBuffersNormally)
+{
+    HttpBody::value_type value;
+
+    boost::beast::http::header<true> header;
+    HttpBody::reader reader(header, value);
+
+    boost::system::error_code ec;
+    reader.init(boost::optional<std::uint64_t>(11), ec);
+    EXPECT_FALSE(ec);
+
+    std::string chunk = "teststring1";
+    std::size_t consumed = reader.put(boost::asio::buffer(chunk), ec);
+    EXPECT_FALSE(ec);
+    EXPECT_EQ(consumed, chunk.size());
+    EXPECT_EQ(value.str(), "teststring1");
+}
+
+TEST(HttpHttpBodyReader, DiscardFlagCanBeToggledLiveBetweenCalls)
+{
+    // Mirrors the real afterReadHeaders() sequencing: the reader may exist
+    // before the flag is set, but must observe it by the time put() runs.
+    HttpBody::value_type value;
+
+    boost::beast::http::header<true> header;
+    HttpBody::reader reader(header, value);
+
+    value.setDiscardBody(true);
+
+    boost::system::error_code ec;
+    std::string chunk = "dropped-bytes";
+    std::size_t consumed = reader.put(boost::asio::buffer(chunk), ec);
+    EXPECT_FALSE(ec);
+    EXPECT_EQ(consumed, chunk.size());
+    EXPECT_TRUE(value.str().empty());
 }
 
 } // namespace

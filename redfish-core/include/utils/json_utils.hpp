@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <map>
 #include <optional>
@@ -40,6 +41,21 @@ namespace redfish
 
 namespace json_util
 {
+
+inline std::optional<nlohmann::json::json_pointer>
+    createJsonPointerFromFragment(std::string_view input)
+{
+    auto hashPos = input.find('#');
+    if (hashPos == std::string_view::npos || hashPos + 1 >= input.size())
+    {
+        BMCWEB_LOG_ERROR(
+            "createJsonPointerFromFragment() No fragment found after #");
+        return std::nullopt;
+    }
+
+    std::string_view fragment = input.substr(hashPos + 1);
+    return nlohmann::json::json_pointer(std::string(fragment));
+}
 
 /**
  * @brief Processes request to extract JSON from its body. If it fails, adds
@@ -442,6 +458,11 @@ bool unpackValue(nlohmann::json& jsonValue, std::string_view key, Type& value)
 
     return ret;
 }
+inline std::size_t combine(std::size_t seed, std::size_t h) noexcept
+{
+    seed ^= h + 0x9e3779b9 + (seed << 6U) + (seed >> 2U);
+    return seed;
+}
 } // namespace details
 
 // clang-format off
@@ -608,7 +629,7 @@ inline bool readJsonHelperObject(nlohmann::json::object_t& obj,
 
         if (unpackIndex == toUnpack.size())
         {
-            messages::propertyUnknown(res, item.first);
+            messages::propertyNotApplicable(res, item.first);
             result = false;
         }
     }
@@ -1005,6 +1026,31 @@ inline std::string odataType(std::string_view schema, std::string_view entity,
                            entity2);
     }
     return std::format("#{}.{}.{}", schema, entity, entity2);
+}
+
+inline size_t hashJsonWithoutKey(const nlohmann::json& jsonValue,
+                                 std::string_view keyToIgnore)
+{
+    const nlohmann::json::object_t* obj =
+        jsonValue.get_ptr<const nlohmann::json::object_t*>();
+    if (obj == nullptr)
+    {
+        return std::hash<nlohmann::json>{}(jsonValue);
+    }
+
+    const size_t type = static_cast<std::size_t>(jsonValue.type());
+    size_t seed = details::combine(type, jsonValue.size());
+    for (const auto& element : *obj)
+    {
+        const size_t h = std::hash<std::string>{}(element.first);
+        seed = details::combine(seed, h);
+        if (element.first != keyToIgnore)
+        {
+            seed = details::combine(
+                seed, std::hash<nlohmann::json>{}(element.second));
+        }
+    }
+    return seed;
 }
 
 } // namespace json_util

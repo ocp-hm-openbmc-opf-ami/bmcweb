@@ -12,6 +12,7 @@
 #include "hostname_monitor.hpp"
 #include "ibm/management_console_rest.hpp"
 #include "image_upload.hpp"
+#include "io_context_singleton.hpp"
 #include "kvm_websocket.hpp"
 #include "logging.hpp"
 #include "login_routes.hpp"
@@ -47,7 +48,9 @@ static void setLogLevel(const std::string& logLevel)
 
 int run()
 {
-    auto io = std::make_shared<boost::asio::io_context>();
+    // The shared context is owned by getIoContext(), not by the application.
+    auto io = std::shared_ptr<boost::asio::io_context>(
+        &getIoContext(), [](boost::asio::io_context*) {});
     App app(io);
 
     std::shared_ptr<sdbusplus::asio::connection> systemBus =
@@ -90,7 +93,7 @@ int run()
 
         // Create EventServiceManager instance and initialize Config after
         // loading data from bmcweb_persistent_data.json
-        redfish::EventServiceManager::getInstance(&*io);
+        redfish::EventServiceManager::getInstance();
 
         if constexpr (BMCWEB_REDFISH_AGGREGATION)
         {
@@ -131,9 +134,7 @@ int run()
 
     if constexpr (BMCWEB_REDFISH_DBUS_LOG)
     {
-        auto eventServiceManager =
-            std::make_unique<redfish::EventServiceManager>(*io);
-        eventServiceManager->startdbusEventLogMonitor();
+        redfish::EventServiceManager::getInstance().startdbusEventLogMonitor();
     }
 
     if constexpr (!BMCWEB_INSECURE_DISABLE_SSL)

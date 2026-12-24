@@ -5,29 +5,48 @@
 
 #include "account_service.hpp"
 #include "app.hpp"
+#include "async_resp.hpp"
 #include "cookies.hpp"
+#include "dbus_privileges.hpp"
 #include "error_messages.hpp"
 #include "generated/enums/session.hpp"
 #include "http/utility.hpp"
+#include "http_request.hpp"
+#include "http_response.hpp"
+#include "pam_authenticate.hpp"
 #include "persistent_data.hpp"
+#include "privileges.hpp"
 #include "query.hpp"
 #include "registries/privilege_registry.hpp"
 #include "sdbusplus/unpack_properties.hpp"
+#include "system_utils.hpp"
 #include "user_info_utils.hpp"
 #include "utils/json_utils.hpp"
 
+#include <security/_pam_types.h>
+
+#include <boost/beast/http/field.hpp>
+#include <boost/beast/http/status.hpp>
+#include <boost/beast/http/verb.hpp>
 #include <boost/url/format.hpp>
 
 #include <charconv>
+#include <chrono>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace redfish
 {
-
 constexpr const char* SessionManagerService =
     "xyz.openbmc_project.SessionManager";
 constexpr const char* SessionManagerObj = "/xyz/openbmc_project/SessionManager";
+constexpr uint64_t kMinSessionTimeoutSeconds = 30;
+constexpr uint64_t kMaxSessionTimeoutSeconds = 86400;
 std::vector<std::string> SessionManagerObjpath = {
     "/xyz/openbmc_project/SessionManager/kvm",
     "/xyz/openbmc_project/SessionManager/web",
@@ -38,7 +57,6 @@ std::vector<std::string> SessionInterfaces = {
     "xyz.openbmc_project.SessionManager.WebSessionInfo",
     "xyz.openbmc_project.SessionManager.VmediaSessionInfo",
     "xyz.openbmc_project.SessionManager.SshSessionInfo"};
-
 std::vector<std::string> SessionProperties = {
     "KvmSessionInfo", "WebSessionInfo", "VmediaSessionInfo", "SshSessionInfo"};
 constexpr const char* DBUS_PROPERTY_IFACE = "org.freedesktop.DBus.Properties";
@@ -79,86 +97,123 @@ const propertyValue getSessiondata(const std::string& interface,
     reply.read(value);
     return value;
 }
-uint16_t getBmcwebPort()
+
+uint16_t getControlServicePort(const std::string& serviceName)
 {
     PropertyValue property;
-    uint16_t portNumber;
+    uint16_t portNumber = 0;
     try
     {
-        // Create a D-Bus connection
         auto bus = sdbusplus::bus::new_default_system();
+        std::string objectPath =
+            "/xyz/openbmc_project/control/service/" + serviceName;
 
-        // Prepare the D-Bus method call
-        auto method =
-            bus.new_method_call("xyz.openbmc_project.Control.Service.Manager",
-                                "/xyz/openbmc_project/control/service/bmcweb",
-                                "org.freedesktop.DBus.Properties", "Get");
+        auto method = bus.new_method_call(
+            "xyz.openbmc_project.Control.Service.Manager", objectPath.c_str(),
+            "org.freedesktop.DBus.Properties", "Get");
 
-        // Append interface and property name to the method call
         method.append("xyz.openbmc_project.Control.Service.SocketAttributes",
                       "Port");
 
         auto reply = bus.call(method);
-
         reply.read(property);
-
         if (auto val = std::get_if<uint16_t>(&property))
         {
             portNumber = *val;
         }
         else
         {
-            std::cerr << "Property is not of type uint16_t" << std::endl;
+            BMCWEB_LOG_DEBUG("Property is not of type uint16_t");
         }
     }
     catch (const std::exception& e)
     {
-        std::cerr << "Error retrieving port number from D-Bus: " << e.what()
-                  << std::endl;
+        BMCWEB_LOG_DEBUG("Error retrieving port number from D-Bus for {}: {}",
+                         serviceName, e.what());
     }
 
     return portNumber;
 }
 
-uint16_t getkvmPort()
+uint16_t getBmcwebPort()
 {
-    PropertyValue property;
-    uint16_t portNumber;
-    try
+    return getControlServicePort("bmcweb");
+}
+
+uint16_t getkvmPort(const std::string& serviceName)
+{
+    return getControlServicePort(serviceName);
+}
+
+inline void requestKvmSessionServiceValue(
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& serviceName, const char* dbusInterface,
+    const char* dbusProperty, const char* jsonPropertyName)
+{
+    const std::string servicePath =
+        "/xyz/openbmc_project/control/service/" + serviceName;
+    crow::connections::systemBus->async_method_call(
+        [asyncResp,
+         jsonPropertyName](const boost::system::error_code ec,
+                           const std::variant<uint64_t, uint16_t>& value) {
+            if (ec)
+            {
+                BMCWEB_LOG_DEBUG("failed to get property Value  ", ec);
+                return;
+            }
+
+            asyncResp->res.jsonValue["Oem"]["Ami"]["@odata.id"] =
+                "/redfish/v1/SessionService#/Oem/Ami";
+            asyncResp->res.jsonValue["Oem"]["Ami"]["@odata.type"] =
+                json_util::odataType("AmiSessionService", "AmiSessionService");
+            if (const uint64_t* timeout = std::get_if<uint64_t>(&value))
+            {
+                asyncResp->res.jsonValue["Oem"]["Ami"][jsonPropertyName] =
+                    *timeout;
+                return;
+            }
+
+            if (const uint16_t* port = std::get_if<uint16_t>(&value))
+            {
+                asyncResp->res.jsonValue["Oem"]["Ami"][jsonPropertyName] =
+                    *port;
+            }
+        },
+        "xyz.openbmc_project.Control.Service.Manager", servicePath,
+        "org.freedesktop.DBus.Properties", "Get", dbusInterface, dbusProperty);
+}
+
+template <typename ValueType>
+inline void setControlServiceProperty(
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& serviceName, const char* dbusInterface,
+    const char* dbusProperty, ValueType value)
+{
+    const std::string servicePath =
+        "/xyz/openbmc_project/control/service/" + serviceName;
+    crow::connections::systemBus->async_method_call(
+        [asyncResp](const boost::system::error_code ec) {
+            if (ec)
+            {
+                BMCWEB_LOG_ERROR("Error patching {}", ec);
+                messages::internalError(asyncResp->res);
+                return;
+            }
+            messages::success(asyncResp->res);
+        },
+        "xyz.openbmc_project.Control.Service.Manager", servicePath,
+        "org.freedesktop.DBus.Properties", "Set", dbusInterface, dbusProperty,
+        std::variant<ValueType>(value));
+}
+
+inline bool isKvmPortConflict(uint16_t port)
+{
+    if (port == getkvmPort("start_2dipkvm"))
     {
-        // Create a D-Bus connection
-        auto bus = sdbusplus::bus::new_default_system();
-
-        // Prepare the D-Bus method call
-        auto method = bus.new_method_call(
-            "xyz.openbmc_project.Control.Service.Manager",
-            "/xyz/openbmc_project/control/service/start_2dipkvm",
-            "org.freedesktop.DBus.Properties", "Get");
-
-        // Append interface and property name to the method call
-        method.append("xyz.openbmc_project.Control.Service.SocketAttributes",
-                      "Port");
-
-        auto reply = bus.call(method);
-
-        reply.read(property);
-
-        if (auto val = std::get_if<uint16_t>(&property))
-        {
-            portNumber = *val;
-        }
-        else
-        {
-            std::cerr << "Property is not of type uint16_t" << std::endl;
-        }
+        return true;
     }
-    catch (const std::exception& e)
-    {
-        std::cerr << "Error retrieving port number from D-Bus: " << e.what()
-                  << std::endl;
-    }
-
-    return portNumber;
+    return system_utils::isDualHostEnabled() &&
+           port == getkvmPort("start_2dipkvm1");
 }
 
 inline void fillSessionObject(
@@ -214,8 +269,8 @@ inline std::string getprivilege(int priv)
     if (priv == 1)
         return "Callback";
     else if (priv == 2)
-        return "ReadOnly"; // As per the IPMI specification, the User privilege
-                           // level maps to ReadOnly.
+        return "ReadOnly"; // As per the IPMI specification, the User
+                           // privilege level maps to ReadOnly.
     else if (priv == 3)
         return "Operator";
     else if (priv == 4)
@@ -678,8 +733,8 @@ inline void handleSessionDelete(
 
         // Unregister session
         crow::connections::systemBus->async_method_call(
-            [asyncResp, sessType, SessId,
-             req](const boost::system::error_code& ec, bool value) {
+            [asyncResp, sessType, SessId, currentSession = req.session](
+                const boost::system::error_code& ec, bool value) {
                 if (ec)
                 {
                     BMCWEB_LOG_DEBUG("Failed to unRegister: {}", ec);
@@ -698,8 +753,8 @@ inline void handleSessionDelete(
                         // If session type is Web, clear the session cookies
                         if (session)
                         {
-                            if (req.session != nullptr &&
-                                req.session->uniqueId ==
+                            if (currentSession != nullptr &&
+                                currentSession->uniqueId ==
                                     (persistent_data::getUniqueIdFromSessionID(
                                         static_cast<uint8_t>(SessId))) &&
                                 session->cookieAuth)
@@ -1131,17 +1186,6 @@ inline void handleActiveSessionCollectionGet(
     asyncResp->res.jsonValue["Members@odata.count"] = members.size();
 }
 
-inline void handleSessionCollectionMembersGet(
-    crow::App& app, const crow::Request& req,
-    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
-{
-    if (!redfish::setUpRedfishRoute(app, req, asyncResp))
-    {
-        return;
-    }
-    asyncResp->res.jsonValue = getSessionCollectionMembers();
-}
-
 inline void processAfterSessionCreation(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
     const crow::Request& req, const std::string& username,
@@ -1164,19 +1208,18 @@ inline void processAfterSessionCreation(
     if (session->isConfigureSelfOnly)
     {
         asyncResp->res.result(boost::beast::http::status::forbidden);
-        messages::passwordChangeRequired(
-            asyncResp->res,
-            boost::urls::format("/redfish/v1/AccountService/Accounts/{}",
-                                session->username));
+        boost::urls::url url = boost::urls::format(
+            "/redfish/v1/AccountService/Accounts/{}", session->username);
+        messages::addMessageToJsonRoot(asyncResp->res.jsonValue,
+                                       messages::passwordChangeRequired(url));
         return;
     }
     asyncResp->res.result(boost::beast::http::status::created);
     session->AMIsessionType = "Redfish";
+    std::string ipStr =
+        redfish::ip_util::extractIPv4FromMappedIPv6(req.serverIPAddress);
     crow::getUserInfo(asyncResp, username, session, req.serverIPAddress,
-                      [asyncResp, session, req]() {
-                          std::string ipStr =
-                              redfish::ip_util::extractIPv4FromMappedIPv6(
-                                  req.serverIPAddress);
+                      [asyncResp, session, ipStr]() {
                           fillSessionObject(asyncResp, *session, ipStr);
                       });
 }
@@ -1328,46 +1371,33 @@ inline void getSessionServiceInfo(
     }
 
 #if !defined(ONETREE_RM)
-    crow::connections::systemBus->async_method_call(
-        [asyncResp](const boost::system::error_code ec,
-                    const std::variant<uint64_t>& value) {
-            if (ec)
-            {
-                BMCWEB_LOG_DEBUG("failed to get property Value  ", ec);
-                return;
-            }
-
-            const uint64_t* s = std::get_if<uint64_t>(&value);
-            asyncResp->res.jsonValue["Oem"]["Ami"]["@odata.id"] =
-                "/redfish/v1/SessionService#/Oem/Ami";
-            asyncResp->res.jsonValue["Oem"]["Ami"]["@odata.type"] =
-                json_util::odataType("AmiSessionService");
-            asyncResp->res.jsonValue["Oem"]["Ami"]["KVMSessionTimeout"] = *s;
-        },
-        "xyz.openbmc_project.Control.Service.Manager",
-        "/xyz/openbmc_project/control/service/start_2dipkvm",
-        "org.freedesktop.DBus.Properties", "Get",
-        "xyz.openbmc_project.Control.Service.Attributes", "SessionTimeOut");
-
-    crow::connections::systemBus->async_method_call(
-        [asyncResp](const boost::system::error_code ec,
-                    const std::variant<uint16_t>& value) {
-            if (ec)
-            {
-                BMCWEB_LOG_DEBUG("failed to get property Value  ", ec);
-                return;
-            }
-            const uint16_t* s = std::get_if<uint16_t>(&value);
-            asyncResp->res.jsonValue["Oem"]["Ami"]["@odata.id"] =
-                "/redfish/v1/SessionService#/Oem/Ami";
-            asyncResp->res.jsonValue["Oem"]["Ami"]["@odata.type"] =
-                json_util::odataType("AmiSessionService", "AmiSessionService");
-            asyncResp->res.jsonValue["Oem"]["Ami"]["KVMPort"] = *s;
-        },
-        "xyz.openbmc_project.Control.Service.Manager",
-        "/xyz/openbmc_project/control/service/start_2dipkvm",
-        "org.freedesktop.DBus.Properties", "Get",
-        "xyz.openbmc_project.Control.Service.SocketAttributes", "Port");
+    requestKvmSessionServiceValue(
+        asyncResp, "start_2dipkvm",
+        "xyz.openbmc_project.Control.Service.Attributes", "SessionTimeOut",
+        "KVMSessionTimeout");
+    requestKvmSessionServiceValue(
+        asyncResp, "start_2dipkvm",
+        "xyz.openbmc_project.Control.Service.SocketAttributes", "Port",
+        "KVMPort");
+    if (system_utils::isDualHostEnabled())
+    {
+        requestKvmSessionServiceValue(
+            asyncResp, "start_2dipkvm1",
+            "xyz.openbmc_project.Control.Service.Attributes", "SessionTimeOut",
+            "KVMSessionTimeout1");
+        requestKvmSessionServiceValue(
+            asyncResp, "start_2dipkvm1",
+            "xyz.openbmc_project.Control.Service.SocketAttributes", "Port",
+            "KVMPort1");
+        requestKvmSessionServiceValue(
+            asyncResp, "start_2dipkvm1",
+            "xyz.openbmc_project.Control.Service.Attributes", "MaxSession",
+            "KvmMaxSession1");
+        requestKvmSessionServiceValue(
+            asyncResp, "xyz_2eopenbmc_project_2eVirtualMedia1",
+            "xyz.openbmc_project.Control.Service.Attributes", "MaxSession",
+            "VmMaxSession1");
+    }
 #endif
 }
 
@@ -1405,11 +1435,13 @@ inline void handleSessionServicePatch(
     if (sessionTimeout)
     {
         // The minimum & maximum allowed values for session timeout
-        // are 30 seconds and 86400 seconds respectively as per the
+        // are kMinSessionTimeoutSeconds and kMaxSessionTimeoutSeconds
+        // respectively as per the
         // session service schema mentioned at
         // https://redfish.dmtf.org/schemas/v1/SessionService.v1_1_7.json
 
-        if (*sessionTimeout <= 86400 && *sessionTimeout >= 30)
+        if ((*sessionTimeout <= kMaxSessionTimeoutSeconds) &&
+            (*sessionTimeout >= kMinSessionTimeoutSeconds))
         {
             crow::connections::systemBus->async_method_call(
                 [asyncResp,
@@ -1448,14 +1480,17 @@ inline void handleSessionServicePatch(
         if (ami)
         {
             std::optional<uint64_t> kvmSessionTimeout;
+            std::optional<uint64_t> kvmSessionTimeout1;
             std::optional<uint16_t> bmcwebPort;
             std::optional<uint16_t> kvmPort;
+            std::optional<uint16_t> kvmPort1;
             std::optional<uint16_t> redfishMaxSession;
             std::optional<uint16_t> kvmMaxSession;
             if (!json_util::readJson(
                     *ami, asyncResp->res, "KVMSessionTimeout",
-                    kvmSessionTimeout, "BMCwebPort", bmcwebPort, "KVMPort",
-                    kvmPort, "RedfishMaxSession", redfishMaxSession,
+                    kvmSessionTimeout, "KVMSessionTimeout1", kvmSessionTimeout1,
+                    "BMCwebPort", bmcwebPort, "KVMPort", kvmPort, "KVMPort1",
+                    kvmPort1, "RedfishMaxSession", redfishMaxSession,
                     "KvmMaxSession", kvmMaxSession))
             {
                 return;
@@ -1472,27 +1507,31 @@ inline void handleSessionServicePatch(
                 return;
             }
 
+            const bool dualHostEnabled = system_utils::isDualHostEnabled();
+            if (!dualHostEnabled)
+            {
+                if (kvmSessionTimeout1)
+                {
+                    messages::propertyUnknown(asyncResp->res,
+                                              "KVMSessionTimeout1");
+                    return;
+                }
+                if (kvmPort1)
+                {
+                    messages::propertyUnknown(asyncResp->res, "KVMPort1");
+                    return;
+                }
+            }
+
             if (kvmSessionTimeout)
             {
-                if (*kvmSessionTimeout <= 86400 && *kvmSessionTimeout >= 30)
+                if ((*kvmSessionTimeout <= kMaxSessionTimeoutSeconds) &&
+                    (*kvmSessionTimeout >= kMinSessionTimeoutSeconds))
                 {
-                    crow::connections::systemBus->async_method_call(
-                        [asyncResp, kvmSessionTimeout](
-                            const boost::system::error_code ec) {
-                            if (ec)
-                            {
-                                BMCWEB_LOG_ERROR("Error patching {}", ec);
-                                messages::internalError(asyncResp->res);
-                                return;
-                            }
-                            messages::success(asyncResp->res);
-                        },
-                        "xyz.openbmc_project.Control.Service.Manager",
-                        "/xyz/openbmc_project/control/service/start_2dipkvm",
-                        "org.freedesktop.DBus.Properties", "Set",
+                    setControlServiceProperty(
+                        asyncResp, "start_2dipkvm",
                         "xyz.openbmc_project.Control.Service.Attributes",
-                        "SessionTimeOut",
-                        std::variant<uint64_t>(*kvmSessionTimeout));
+                        "SessionTimeOut", *kvmSessionTimeout);
                 }
                 else
                 {
@@ -1502,31 +1541,37 @@ inline void handleSessionServicePatch(
                 }
             }
 
+            if (kvmSessionTimeout1)
+            {
+                if ((*kvmSessionTimeout1 <= kMaxSessionTimeoutSeconds) &&
+                    (*kvmSessionTimeout1 >= kMinSessionTimeoutSeconds))
+                {
+                    setControlServiceProperty(
+                        asyncResp, "start_2dipkvm1",
+                        "xyz.openbmc_project.Control.Service.Attributes",
+                        "SessionTimeOut", *kvmSessionTimeout1);
+                }
+                else
+                {
+                    messages::propertyValueNotInList(
+                        asyncResp->res, std::to_string(*kvmSessionTimeout1),
+                        "KVMSessionTimeout1");
+                }
+            }
+
             if (bmcwebPort)
             {
-                uint16_t kvm_Port = getkvmPort();
-                if (bmcwebPort == kvm_Port)
+                if (isKvmPortConflict(*bmcwebPort))
                 {
                     messages::propertyValueConflict(asyncResp->res,
                                                     "BMCwebPort", "KVMPort");
                     return;
                 }
 
-                crow::connections::systemBus->async_method_call(
-                    [asyncResp](const boost::system::error_code ec) {
-                        if (ec)
-                        {
-                            BMCWEB_LOG_ERROR("Error patching {}", ec);
-                            messages::internalError(asyncResp->res);
-                            return;
-                        }
-                        messages::success(asyncResp->res);
-                    },
-                    "xyz.openbmc_project.Control.Service.Manager",
-                    "/xyz/openbmc_project/control/service/bmcweb",
-                    "org.freedesktop.DBus.Properties", "Set",
+                setControlServiceProperty(
+                    asyncResp, "bmcweb",
                     "xyz.openbmc_project.Control.Service.SocketAttributes",
-                    "Port", std::variant<uint16_t>(*bmcwebPort));
+                    "Port", *bmcwebPort);
             }
 
             if (kvmPort)
@@ -1534,25 +1579,32 @@ inline void handleSessionServicePatch(
                 uint16_t bmcweb_Port = getBmcwebPort();
                 if (kvmPort != bmcweb_Port)
                 {
-                    crow::connections::systemBus->async_method_call(
-                        [asyncResp](const boost::system::error_code ec) {
-                            if (ec)
-                            {
-                                BMCWEB_LOG_ERROR("Error patching {}", ec);
-                                messages::internalError(asyncResp->res);
-                                return;
-                            }
-                            messages::success(asyncResp->res);
-                        },
-                        "xyz.openbmc_project.Control.Service.Manager",
-                        "/xyz/openbmc_project/control/service/start_2dipkvm",
-                        "org.freedesktop.DBus.Properties", "Set",
+                    setControlServiceProperty(
+                        asyncResp, "start_2dipkvm",
                         "xyz.openbmc_project.Control.Service.SocketAttributes",
-                        "Port", std::variant<uint16_t>(*kvmPort));
+                        "Port", *kvmPort);
                 }
                 else
                 {
                     messages::propertyValueConflict(asyncResp->res, "KVMPort",
+                                                    "BMCwebPort");
+                    return;
+                }
+            }
+
+            if (kvmPort1)
+            {
+                uint16_t bmcweb_Port = getBmcwebPort();
+                if (*kvmPort1 != bmcweb_Port)
+                {
+                    setControlServiceProperty(
+                        asyncResp, "start_2dipkvm1",
+                        "xyz.openbmc_project.Control.Service.SocketAttributes",
+                        "Port", *kvmPort1);
+                }
+                else
+                {
+                    messages::propertyValueConflict(asyncResp->res, "KVMPort1",
                                                     "BMCwebPort");
                     return;
                 }
@@ -1665,9 +1717,10 @@ inline void requestRoutesSession(App& app)
 
     // Note, the next two routes technically don't match the privilege
     // registry given the way login mechanisms work.  The base privilege
-    // registry lists this endpoint as requiring login privilege, but because
-    // this is the endpoint responsible for giving the login privilege, and it
-    // is itself its own route, it needs to not require Login
+    // registry lists this endpoint as requiring login privilege, but
+    // because this is the endpoint responsible for giving the login
+    // privilege, and it is itself its own route, it needs to not require
+    // Login
     BMCWEB_ROUTE(app, "/redfish/v1/SessionService/Sessions/")
         .privileges({})
         .methods(boost::beast::http::verb::post)(

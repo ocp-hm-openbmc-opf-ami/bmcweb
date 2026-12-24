@@ -80,11 +80,13 @@ inline void doPowerSupplyCollection(
             const dbus::utility::MapperGetSubTreePathsResponse& subtreePaths) {
             if (ec)
             {
-                if (ec.value() != EBADR)
+                if (ec.value() != EBADR && ec.value() != EIO)
                 {
                     BMCWEB_LOG_ERROR("DBUS response error{}", ec.value());
                     messages::internalError(asyncResp->res);
+                    return;
                 }
+                updatePowerSupplyList(asyncResp, chassisId, {});
                 return;
             }
 

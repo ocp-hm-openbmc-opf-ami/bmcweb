@@ -104,6 +104,20 @@ class ConfigFile
                             systemUuid = *jSystemUuid;
                         }
                     }
+                    else if (item.first == "service_identification")
+                    {
+                        const std::string* value =
+                            item.second.get_ptr<const std::string*>();
+                        if (value == nullptr)
+                        {
+                            BMCWEB_LOG_ERROR(
+                                "Failed to read service identification");
+                        }
+                        else
+                        {
+                            serviceIdentification = *value;
+                        }
+                    }
                     else if (item.first == "auth_config")
                     {
                         SessionStore::getInstance()
@@ -309,6 +323,7 @@ class ConfigFile
             eventServiceConfig.retryTimeoutInterval;
 
         data["system_uuid"] = systemUuid;
+        data["service_identification"] = serviceIdentification;
         data["revision"] = jsonRevision;
         data["timeout"] = SessionStore::getInstance().getTimeoutInSeconds();
 
@@ -396,6 +411,7 @@ class ConfigFile
     }
 
     std::string systemUuid;
+    std::string serviceIdentification;
 };
 
 inline ConfigFile& getConfig()

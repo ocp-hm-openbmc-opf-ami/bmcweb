@@ -1,0 +1,193 @@
+{
+    "$id": "/redfish/v1/JsonSchemas/AmiCertificateEnrollment/AmiCertificateEnrollment.v1_0_0.json",
+    "$ref": "#/definitions/AmiCertificateEnrollment",
+    "$schema": "http://redfish.dmtf.org/schemas/v1/redfish-schema-v1.json",
+    "copyright": "Copyright American Megatrends, Inc. (AMI).",
+    "definitions": {
+        "Actions": {
+            "additionalProperties": false,
+            "patternProperties": {
+                "^([a-zA-Z_][a-zA-Z0-9_]*)?@(odata|Redfish|Message)\\.[a-zA-Z_][a-zA-Z0-9_]*$": {
+                    "description": "This property shall specify a valid odata or Redfish property.",
+                    "type": [
+                        "array",
+                        "boolean",
+                        "integer",
+                        "number",
+                        "null",
+                        "object",
+                        "string"
+                    ]
+                }
+            },
+            "properties": {
+                "#AmiCertificateEnrollment.TriggerEnroll": {
+                    "$ref": "#/definitions/TriggerEnroll"
+                }
+            },
+            "type": "object"
+        },
+        "AmiCertificateEnrollment": {
+            "additionalProperties": true,
+            "description": "Oem properties for AmiCertificateEnrollment.",
+            "longDescription": "Oem properties for AmiCertificateEnrollment.",
+            "patternProperties": {
+                "^([a-zA-Z_][a-zA-Z0-9_]*)?@(odata|Redfish|Message)\\.[a-zA-Z_][a-zA-Z0-9_]*$": {
+                    "description": "This property shall specify a valid odata or Redfish property.",
+                    "type": [
+                        "array",
+                        "boolean",
+                        "integer",
+                        "number",
+                        "null",
+                        "object",
+                        "string"
+                    ]
+                }
+            },
+            "properties": {},
+            "type": "object"
+        },
+        "AmiCertificateEnrollmentResource": {
+            "additionalProperties": false,
+            "description": "An AMI certificate enrollment configuration for EST.",
+            "longDescription": "This resource shall extend the standard certificate enrollment resource with EST server and authentication configuration.",
+            "patternProperties": {
+                "^([a-zA-Z_][a-zA-Z0-9_]*)?@(odata|Redfish|Message)\\.[a-zA-Z_][a-zA-Z0-9_]*$": {
+                    "type": [
+                        "array",
+                        "boolean",
+                        "integer",
+                        "number",
+                        "null",
+                        "object",
+                        "string"
+                    ]
+                }
+            },
+            "properties": {
+                "@odata.context": {
+                    "$ref": "http://redfish.dmtf.org/schemas/v1/CertificateEnrollment.v1_0_1.json#/definitions/CertificateEnrollment/properties/@odata.context"
+                },
+                "@odata.etag": {
+                    "$ref": "http://redfish.dmtf.org/schemas/v1/CertificateEnrollment.v1_0_1.json#/definitions/CertificateEnrollment/properties/@odata.etag"
+                },
+                "@odata.id": {
+                    "$ref": "http://redfish.dmtf.org/schemas/v1/CertificateEnrollment.v1_0_1.json#/definitions/CertificateEnrollment/properties/@odata.id"
+                },
+                "@odata.type": {
+                    "$ref": "http://redfish.dmtf.org/schemas/v1/CertificateEnrollment.v1_0_1.json#/definitions/CertificateEnrollment/properties/@odata.type"
+                },
+                "ACME": {
+                    "$ref": "http://redfish.dmtf.org/schemas/v1/CertificateEnrollment.v1_0_1.json#/definitions/CertificateEnrollment/properties/ACME"
+                },
+                "Actions": {
+                    "$ref": "http://redfish.dmtf.org/schemas/v1/CertificateEnrollment.v1_0_1.json#/definitions/CertificateEnrollment/properties/Actions"
+                },
+                "CSRParameters": {
+                    "$ref": "http://redfish.dmtf.org/schemas/v1/CertificateEnrollment.v1_0_1.json#/definitions/CertificateEnrollment/properties/CSRParameters"
+                },
+                "Description": {
+                    "$ref": "http://redfish.dmtf.org/schemas/v1/CertificateEnrollment.v1_0_1.json#/definitions/CertificateEnrollment/properties/Description"
+                },
+                "Enabled": {
+                    "$ref": "http://redfish.dmtf.org/schemas/v1/CertificateEnrollment.v1_0_1.json#/definitions/CertificateEnrollment/properties/Enabled"
+                },
+                "EnrollmentState": {
+                    "$ref": "http://redfish.dmtf.org/schemas/v1/CertificateEnrollment.v1_0_1.json#/definitions/CertificateEnrollment/properties/EnrollmentState"
+                },
+                "EnrollmentType": {
+                    "$ref": "http://redfish.dmtf.org/schemas/v1/CertificateEnrollment.v1_0_1.json#/definitions/CertificateEnrollment/properties/EnrollmentType"
+                },
+                "Id": {
+                    "$ref": "http://redfish.dmtf.org/schemas/v1/CertificateEnrollment.v1_0_1.json#/definitions/CertificateEnrollment/properties/Id"
+                },
+                "Links": {
+                    "$ref": "http://redfish.dmtf.org/schemas/v1/CertificateEnrollment.v1_0_1.json#/definitions/CertificateEnrollment/properties/Links"
+                },
+                "Name": {
+                    "$ref": "http://redfish.dmtf.org/schemas/v1/CertificateEnrollment.v1_0_1.json#/definitions/CertificateEnrollment/properties/Name"
+                },
+                "Oem": {
+                    "$ref": "http://redfish.dmtf.org/schemas/v1/CertificateEnrollment.v1_0_1.json#/definitions/CertificateEnrollment/properties/Oem"
+                },
+                "Port": {
+                    "description": "The port used to connect to the EST enrollment server.",
+                    "longDescription": "This property shall contain the port used to connect to the EST enrollment server, represented as a string.",
+                    "readonly": false,
+                    "type": "string"
+                },
+                "RenewBeforeExpiryDays": {
+                    "$ref": "http://redfish.dmtf.org/schemas/v1/CertificateEnrollment.v1_0_1.json#/definitions/CertificateEnrollment/properties/RenewBeforeExpiryDays"
+                },
+                "SCEP": {
+                    "$ref": "http://redfish.dmtf.org/schemas/v1/CertificateEnrollment.v1_0_1.json#/definitions/CertificateEnrollment/properties/SCEP"
+                },
+                "Server": {
+                    "description": "The host name or IP address of the EST enrollment server.",
+                    "longDescription": "This property shall contain the host name or IP address of the EST enrollment server.",
+                    "readonly": false,
+                    "type": "string"
+                },
+                "ServerURI": {
+                    "$ref": "http://redfish.dmtf.org/schemas/v1/CertificateEnrollment.v1_0_1.json#/definitions/CertificateEnrollment/properties/ServerURI"
+                },
+                "Username": {
+                    "description": "The username used to authenticate with the EST enrollment server.",
+                    "longDescription": "This property shall contain the username used to authenticate with the EST enrollment server.",
+                    "readonly": false,
+                    "type": "string"
+                },
+                "VerifyCertificate": {
+                    "$ref": "http://redfish.dmtf.org/schemas/v1/CertificateEnrollment.v1_0_1.json#/definitions/CertificateEnrollment/properties/VerifyCertificate"
+                }
+            },
+            "required": [
+                "@odata.id",
+                "@odata.type",
+                "Id",
+                "Name"
+            ],
+            "requiredOnCreate": [
+                "EnrollmentType",
+                "ServerURI"
+            ],
+            "type": "object"
+        },
+        "TriggerEnroll": {
+            "additionalProperties": false,
+            "description": "This action triggers an EST certificate enrollment for the certificate enrollment configuration.",
+            "longDescription": "This action shall initiate an EST (Enrollment over Secure Transport) certificate enrollment using the configured server, port, and credentials. The action takes no parameters and uses the current enrollment configuration.",
+            "parameters": {},
+            "patternProperties": {
+                "^([a-zA-Z_][a-zA-Z0-9_]*)?@(odata|Redfish|Message)\\.[a-zA-Z_][a-zA-Z0-9_]*$": {
+                    "description": "This property shall specify a valid odata or Redfish property.",
+                    "type": [
+                        "array",
+                        "boolean",
+                        "integer",
+                        "number",
+                        "null",
+                        "object",
+                        "string"
+                    ]
+                }
+            },
+            "properties": {
+                "target": {
+                    "description": "Link to invoke action",
+                    "format": "uri-reference",
+                    "type": "string"
+                },
+                "title": {
+                    "description": "Friendly action name",
+                    "type": "string"
+                }
+            },
+            "type": "object"
+        }
+    },
+    "owningEntity": "Ami",
+    "release": "1.0",
+    "title": "#AmiCertificateEnrollment.v1_0_0"
+}

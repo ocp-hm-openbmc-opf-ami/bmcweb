@@ -6,6 +6,7 @@
 #include "app.hpp"
 #include "query.hpp"
 #include "registries.hpp"
+#include "registries/ami_message_registry.hpp"
 #include "registries/base_message_registry.hpp"
 #include "registries/certificate_service_message_registry.hpp"
 #include "registries/heartbeat_event_message_registry.hpp"

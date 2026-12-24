@@ -3,6 +3,7 @@
 #include "app.hpp"
 #include "query.hpp"
 #include "registries/privilege_registry.hpp"
+#include "utils/chassis_utils.hpp"
 #include "utils/json_utils.hpp"
 
 #include <boost/url/format.hpp>
@@ -13,11 +14,6 @@
 
 namespace redfish
 {
-
-// Chassis interfaces
-constexpr const std::array<std::string_view, 2> chassisInterfaces = {
-    "xyz.openbmc_project.Inventory.Item.Board",
-    "xyz.openbmc_project.Inventory.Item.Chassis"};
 
 // FRU interfaces
 constexpr const std::array<std::string_view, 1> fruInterfaces = {
@@ -242,7 +238,7 @@ inline void postFru(
                 }
                 else
                 {
-                    asyncResp->res.addHeader("Allow", "GET");
+                    asyncResp->res.addHeader("Allow", "GET, HEAD");
                     messages::operationNotAllowed(asyncResp->res);
                     return;
                 }
@@ -260,7 +256,7 @@ inline void handleFruCollectionOperationNotAllowed(
         return;
     }
     asyncResp->res.clearHeader(boost::beast::http::field::allow);
-    asyncResp->res.addHeader("Allow", "GET");
+    asyncResp->res.addHeader("Allow", "GET, HEAD");
     messages::operationNotAllowed(asyncResp->res);
 }
 
@@ -270,7 +266,7 @@ inline void handleFruCollectionGet(
     const std::string& chassisId)
 {
     asyncResp->res.clearHeader(boost::beast::http::field::allow);
-    asyncResp->res.addHeader("Allow", "GET");
+    asyncResp->res.addHeader("Allow", "GET, HEAD");
 
     if (!redfish::setUpRedfishRoute(app, req, asyncResp))
     {
@@ -299,7 +295,7 @@ inline void handleFruGet(App& app, const crow::Request& req,
     {
         return;
     }
-    asyncResp->res.addHeader("Allow", "GET");
+    asyncResp->res.addHeader("Allow", "GET, HEAD");
 
     dbus::utility::getSubTreePaths(
         "/xyz/openbmc_project/inventory", 0, chassisInterfaces,
