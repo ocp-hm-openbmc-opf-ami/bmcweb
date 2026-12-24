@@ -8,11 +8,11 @@
 #include "error_messages.hpp"
 #include "io_context_singleton.hpp"
 #include "logging.hpp"
-#include "redfish.hpp"
+#include "redfishoemrule.hpp"
 #include "sub_request.hpp"
 #include "utils/dbus_utils.hpp"
 #include "utils/json_utils.hpp"
-#include "verb.hpp"
+#include "utils/query_param.hpp"
 
 #include <boost/asio/post.hpp>
 #include <boost/beast/http/status.hpp>
@@ -1633,13 +1633,57 @@ inline void handlePatchManagerOpenBmc(
     }
 }
 
-inline void requestRoutesOpenBmcManager(RedfishService& service)
+inline void handleManagerOpenBmcSubRoute(
+    const crow::Request& req,
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& managerId)
 {
-    REDFISH_SUB_ROUTE<"/redfish/v1/Managers/<str>/#/Oem/OpenBmc">(
-        service, HttpVerb::Get)(handleGetManagerOpenBmc);
+    auto subReq = std::make_shared<SubRequest>(req);
+    if (!subReq->needHandling())
+    {
+        return;
+    }
 
-    REDFISH_SUB_ROUTE<"/redfish/v1/Managers/<str>/#/Oem/OpenBmc">(
-        service, HttpVerb::Patch)(handlePatchManagerOpenBmc);
+    static const auto getRule = [] {
+        auto rule = std::make_unique<OemRule<std::string>>(
+            "/redfish/v1/Managers/<str>/#/Oem/OpenBmc");
+        (*rule)(handleGetManagerOpenBmc);
+        rule->validate();
+        return rule;
+    }();
+    static const auto patchRule = [] {
+        auto rule = std::make_unique<OemRule<std::string>>(
+            "/redfish/v1/Managers/<str>/#/Oem/OpenBmc");
+        (*rule)(handlePatchManagerOpenBmc);
+        rule->validate();
+        return rule;
+    }();
+
+    OemBaseRule* rule = nullptr;
+    if (req.method() == boost::beast::http::verb::get)
+    {
+        rule = getRule.get();
+    }
+    else if (req.method() == boost::beast::http::verb::patch)
+    {
+        rule = patchRule.get();
+    }
+    if (rule == nullptr)
+    {
+        return;
+    }
+
+    std::function<void(crow::Response&)> handler =
+        asyncResp->res.releaseCompleteRequestHandler();
+    auto multiResp = std::make_shared<bmcweb::AsyncResp>();
+    multiResp->res.setCompleteRequestHandler(std::move(handler));
+    auto fragments = std::make_shared<std::vector<OemBaseRule*>>();
+    fragments->push_back(rule);
+    auto params = std::make_shared<std::vector<std::string>>();
+    params->push_back(managerId);
+    asyncResp->res.setCompleteRequestHandler(std::bind_front(
+        query_param::MultiAsyncResp::startMultiFragmentHandle, subReq, multiResp,
+        fragments, params));
 }
 
 } // namespace redfish

@@ -16,6 +16,7 @@
 #include "http_request.hpp"
 #include "logging.hpp"
 #include "managers_header.hpp"
+#include "openbmc/openbmc_managers.hpp"
 #include "persistent_data.hpp"
 #include "query.hpp"
 #include "redfish.hpp"
@@ -1336,7 +1337,9 @@ inline void handleManagerGet(
         asyncResp, managerId, std::bind_front(getManagerData, asyncResp));
     etag_utils::setEtagOmitDateTimeHandler(asyncResp);
 
-    RedfishService::getInstance(app).handleSubRoute(req, asyncResp);
+#if (!defined(ONETREE_RM)) && (!defined(ONETREE_PSM))
+    handleManagerOpenBmcSubRoute(req, asyncResp, managerId);
+#endif
 }
 inline void handleManagerPatch(
     App& app, const crow::Request& req,
@@ -1409,7 +1412,9 @@ inline void handleManagerPatch(
         manager_utils::setServiceIdentification(asyncResp,
                                                 serviceIdentification.value());
     }
-    RedfishService::getInstance(app).handleSubRoute(req, asyncResp);
+#if (!defined(ONETREE_RM)) && (!defined(ONETREE_PSM))
+    handleManagerOpenBmcSubRoute(req, asyncResp, managerId);
+#endif
 }
 
 inline void handleManagerCollectionGet(

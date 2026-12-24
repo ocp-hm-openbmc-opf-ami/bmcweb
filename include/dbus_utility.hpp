@@ -4,6 +4,7 @@
 #pragma once
 
 #include "boost_formatters.hpp"
+#include "async_resp.hpp"
 #include "dbus_singleton.hpp"
 #include "logging.hpp"
 
@@ -16,6 +17,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <regex>
 #include <span>
 #include <sstream>
@@ -31,6 +33,27 @@ namespace dbus
 
 namespace utility
 {
+
+template <typename MessageHandler, typename... InputArgs>
+void async_method_call(MessageHandler&& handler, const std::string& service,
+                       const std::string& objpath, const std::string& interf,
+                       const std::string& method, const InputArgs&... args)
+{
+    crow::connections::systemBus->async_method_call(
+        std::forward<MessageHandler>(handler), service, objpath, interf, method,
+        args...);
+}
+
+template <typename MessageHandler, typename... InputArgs>
+void async_method_call(const std::shared_ptr<bmcweb::AsyncResp>&,
+                       MessageHandler&& handler, const std::string& service,
+                       const std::string& objpath, const std::string& interf,
+                       const std::string& method, const InputArgs&... args)
+{
+    crow::connections::systemBus->async_method_call(
+        std::forward<MessageHandler>(handler), service, objpath, interf, method,
+        args...);
+}
 
 // clang-format off
 using DbusVariantType = std::variant<
@@ -56,6 +79,7 @@ using DbusVariantType = std::variant<
     std::vector<uint64_t>,
     sdbusplus::message::object_path,
     std::tuple<uint64_t, std::vector<std::tuple<std::string, double, uint64_t>>>,
+    std::tuple<uint64_t, std::vector<std::tuple<std::string, std::string, double, uint64_t>>>,
     std::vector<sdbusplus::message::object_path>,
     std::tuple<int32_t, std::string>,
     std::tuple<uint32_t, std::string>,

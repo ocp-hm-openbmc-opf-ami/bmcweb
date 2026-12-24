@@ -81,8 +81,14 @@ inline void requestRoutesAggregationService(App& app)
 
 inline void populateAggregationSourceCollection(
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const boost::system::error_code& ec,
     const std::unordered_map<std::string, boost::urls::url>& satelliteInfo)
 {
+    if (ec)
+    {
+        messages::internalError(asyncResp->res);
+        return;
+    }
     nlohmann::json::array_t members;
     for (const auto& sat : satelliteInfo)
     {
@@ -146,8 +152,14 @@ inline void requestRoutesAggregationSourceCollection(App& app)
 inline void populateAggregationSource(
     const std::string& aggregationSourceId,
     const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const boost::system::error_code& ec,
     const std::unordered_map<std::string, boost::urls::url>& satelliteInfo)
 {
+    if (ec)
+    {
+        messages::internalError(asyncResp->res);
+        return;
+    }
     asyncResp->res.addHeader(
         boost::beast::http::field::link,
         "</redfish/v1/JsonSchemas/AggregationSource/AggregationSource.json>; rel=describedby");
@@ -244,7 +256,8 @@ inline bool validateCredentialField(const std::optional<std::string>& field,
 
     if (field->find(':') != std::string::npos)
     {
-        messages::propertyValueIncorrect(res, *field, fieldName);
+        messages::propertyValueIncorrect(
+            res, fieldName == "Password" ? "[redacted]" : *field, fieldName);
         return false;
     }
 
@@ -254,6 +267,17 @@ inline bool validateCredentialField(const std::optional<std::string>& field,
         return false;
     }
 
+    return true;
+}
+
+inline bool validateCredentialTransport(const boost::urls::url& url,
+                                        bool hasPassword, crow::Response& res)
+{
+    if (hasPassword && url.scheme() != "https")
+    {
+        messages::propertyValueConflict(res, "HostName", "Password");
+        return false;
+    }
     return true;
 }
 
@@ -280,6 +304,12 @@ inline void handleAggregationSourceCollectionPost(
     if (!url)
     {
         messages::propertyValueIncorrect(asyncResp->res, hostname, "HostName");
+        return;
+    }
+    if (url->has_userinfo())
+    {
+        messages::propertyValueIncorrect(asyncResp->res, "[redacted]",
+                                         "HostName");
         return;
     }
     url->normalize();
@@ -312,8 +342,20 @@ inline void handleAggregationSourceCollectionPost(
     {
         return;
     }
+    if (!validateCredentialTransport(*url, password.has_value(),
+                                     asyncResp->res))
+    {
+        return;
+    }
 
     std::string prefix = bmcweb::getRandomIdOfLength(8);
+    if (prefix.empty() || prefix == redfishAggregationPrefix ||
+        aggregator.aggregationSources.contains(prefix))
+    {
+        BMCWEB_LOG_ERROR("Could not allocate an aggregation source ID");
+        messages::internalError(asyncResp->res);
+        return;
+    }
     aggregator.aggregationSources.emplace(
         prefix,
         AggregationSource{*url, username.value_or(""), password.value_or("")});
@@ -321,7 +363,8 @@ inline void handleAggregationSourceCollectionPost(
     BMCWEB_LOG_DEBUG("Emplaced {} with url {}", prefix, url->buffer());
     asyncResp->res.addHeader(
         boost::beast::http::field::location,
-        boost::urls::format("/redfish/v1/AggregationSources/{}", prefix)
+        boost::urls::format(
+            "/redfish/v1/AggregationService/AggregationSources/{}", prefix)
             .buffer());
     messages::created(asyncResp->res);
 }
@@ -360,6 +403,13 @@ inline void handleAggregationSourcePatch(
     auto it = aggregator.aggregationSources.find(aggregationSourceId);
     if (it != aggregator.aggregationSources.end())
     {
+        if (!validateCredentialTransport(
+                it->second.url, password.has_value() ||
+                                    !it->second.password.empty(),
+                asyncResp->res))
+        {
+            return;
+        }
         // Update only the fields that were provided
         if (username.has_value())
         {
@@ -378,8 +428,14 @@ inline void handleAggregationSourcePatch(
     // Entity Manager sources
     RedfishAggregator::getInstance().getSatelliteConfigs(
         [asyncResp, aggregationSourceId](
+            const boost::system::error_code& ec,
             const std::unordered_map<std::string, boost::urls::url>&
                 satelliteInfo) {
+            if (ec)
+            {
+                messages::internalError(asyncResp->res);
+                return;
+            }
             // Check if it exists in Entity Manager sources
             if (satelliteInfo.contains(aggregationSourceId))
             {

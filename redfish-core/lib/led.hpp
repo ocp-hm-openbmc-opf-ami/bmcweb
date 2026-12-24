@@ -8,13 +8,24 @@
 #include "dbus_utility.hpp"
 #include "generated/enums/chassis.hpp"
 #include "redfish_util.hpp"
+#include "utils/dbus_utils.hpp"
 #include "utils/json_utils.hpp"
+
+#include <asm-generic/errno.h>
 
 #include <boost/algorithm/string/predicate.hpp>
 #include <sdbusplus/asio/property.hpp>
 
+#include <array>
+#include <functional>
+#include <string>
+#include <string_view>
+#include <utility>
+
 namespace redfish
 {
+static constexpr std::array<std::string_view, 1> ledGroupInterface = {
+    "xyz.openbmc_project.Led.Group"};
 /**
  * @brief Retrieves identify led group properties over dbus
  *
@@ -338,6 +349,121 @@ inline void getPhysicalLedState(const std::shared_ptr<bmcweb::AsyncResp>& aResp)
             }
             std::string SolidblueLed = blueLedState ? "Blink" : "Off";
             setPhysicalLedState(aResp, "BlueLED", SolidblueLed);
+        });
+}
+inline void getLedGroupPath(
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& objPath,
+    std::function<void(const boost::system::error_code&, const std::string&,
+                       const std::string&)>&& callback)
+{
+    sdbusplus::message::object_path associatedPath = objPath + "/identifying";
+    dbus::utility::getAssociatedSubTree(
+        associatedPath,
+        sdbusplus::message::object_path("/xyz/openbmc_project/led/groups"), 0,
+        ledGroupInterface,
+        [asyncResp, objPath, callback = std::move(callback)](
+            const boost::system::error_code& ec,
+            const dbus::utility::MapperGetSubTreeResponse& subtree) {
+            if (ec)
+            {
+                callback(ec, "", "");
+                return;
+            }
+            if (subtree.size() != 1 || subtree.front().second.empty())
+            {
+                BMCWEB_LOG_DEBUG(
+                    "No unique LED group service for object {}", objPath);
+                callback(ec, "", "");
+                return;
+            }
+            callback(ec, subtree.front().first,
+                     subtree.front().second.front().first);
+        });
+}
+
+inline void getLocationIndicatorActive(
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& objPath, std::function<void(bool)>&& callback)
+{
+    getLedGroupPath(
+        asyncResp, objPath,
+        [asyncResp, callback = std::move(callback)](
+            const boost::system::error_code& ec, const std::string& ledGroupPath,
+            const std::string& service) {
+            if (ec)
+            {
+                if (ec.value() != EBADR)
+                {
+                    BMCWEB_LOG_ERROR("DBus response error {}", ec);
+                    messages::internalError(asyncResp->res);
+                }
+                return;
+            }
+            if (ledGroupPath.empty() || service.empty())
+            {
+                return;
+            }
+            dbus::utility::getProperty<bool>(
+                service, ledGroupPath, "xyz.openbmc_project.Led.Group",
+                "Asserted",
+                [asyncResp, callback](const boost::system::error_code& err,
+                                      bool asserted) {
+                    if (err)
+                    {
+                        if (err.value() != EBADR)
+                        {
+                            BMCWEB_LOG_ERROR("DBus response error {}", err);
+                            messages::internalError(asyncResp->res);
+                        }
+                        return;
+                    }
+                    callback(asserted);
+                });
+        });
+}
+
+inline void getLocationIndicatorActive(
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& objPath)
+{
+    getLocationIndicatorActive(asyncResp, objPath, [asyncResp](bool asserted) {
+        asyncResp->res.jsonValue["LocationIndicatorActive"] = asserted;
+    });
+}
+
+inline void setLocationIndicatorActive(
+    const std::shared_ptr<bmcweb::AsyncResp>& asyncResp,
+    const std::string& objPath, bool ledState)
+{
+    getLedGroupPath(
+        asyncResp, objPath,
+        [asyncResp, ledState](const boost::system::error_code& ec,
+                              const std::string& ledGroupPath,
+                              const std::string& service) {
+            if (ec)
+            {
+                if (ec.value() == EBADR)
+                {
+                    messages::propertyUnknown(asyncResp->res,
+                                              "LocationIndicatorActive");
+                }
+                else
+                {
+                    BMCWEB_LOG_ERROR("DBus response error {}", ec);
+                    messages::internalError(asyncResp->res);
+                }
+                return;
+            }
+            if (ledGroupPath.empty() || service.empty())
+            {
+                messages::propertyUnknown(asyncResp->res,
+                                          "LocationIndicatorActive");
+                return;
+            }
+            setDbusProperty(asyncResp, "LocationIndicatorActive", service,
+                            ledGroupPath, "xyz.openbmc_project.Led.Group",
+                            "Asserted", ledState);
         });
 }
 } // namespace redfish

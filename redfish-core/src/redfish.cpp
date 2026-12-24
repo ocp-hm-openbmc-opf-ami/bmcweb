@@ -533,12 +533,6 @@ RedfishService::RedfishService(App& app)
 #endif
     // Note, this must be the last route registered
     requestRoutesRedfish(app);
-
-#if (!defined(ONETREE_RM)) && (!defined(ONETREE_PSM))
-    requestRoutesOpenBmcManager(*this);
-#endif
-
-    validate();
 }
 
 } // namespace redfish

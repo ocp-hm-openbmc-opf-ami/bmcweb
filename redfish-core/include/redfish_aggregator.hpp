@@ -391,6 +391,13 @@ inline crow::ConnectionPolicy getAggregationPolicy()
             .invalidResp = aggregationRetryHandler};
 }
 
+struct AggregationSource
+{
+    boost::urls::url url;
+    std::string username;
+    std::string password;
+};
+
 class RedfishAggregator
 {
   private:
@@ -616,7 +623,7 @@ class RedfishAggregator
             localReq->target(urlNew.buffer());
         }
 
-        getSatelliteConfigs(
+        getInstance().getSatelliteConfigs(
             std::bind_front(aggregateAndHandle, aggType, localReq, asyncResp));
     }
 
@@ -626,9 +633,25 @@ class RedfishAggregator
         const std::unordered_map<std::string, boost::urls::url>& satelliteInfo,
         std::string_view memberName)
     {
+        const auto& writable = getInstance().aggregationSources;
+        for (const auto& [prefix, source] : writable)
+        {
+            if (memberName.starts_with(prefix + "_") &&
+                satelliteInfo.contains(prefix))
+            {
+                getInstance().forwardRequest(req, asyncResp, prefix,
+                                             satelliteInfo);
+                return;
+            }
+        }
+
         // Determine if the resource ID begins with a known prefix
         for (const auto& satellite : satelliteInfo)
         {
+            if (writable.contains(satellite.first))
+            {
+                continue;
+            }
             std::string targetPrefix = satellite.first;
             if (!targetPrefix.starts_with(""))
             {
@@ -764,9 +787,9 @@ class RedfishAggregator
         boost::urls::url targetURI(thisReq.target());
         std::string path = thisReq.url().path();
 
-        if (!path.starts_with(""))
+        if (aggregationSources.contains(prefix))
         {
-            size_t pos = path.find(prefix + "_");
+            size_t pos = path.find("/" + prefix + "_");
             if (pos == std::string::npos)
             {
                 // If this fails then something went wrong
@@ -775,11 +798,11 @@ class RedfishAggregator
                 messages::internalError(asyncResp->res);
                 return;
             }
-            path.erase(pos, prefix.size() + 1);
+            path.erase(pos + 1, prefix.size() + 1);
         }
 
         std::function<void(crow::Response&)> cb =
-            std::bind_front(processResponse, prefix, asyncResp);
+            std::bind_front(processResponse, resourcePrefix(prefix), asyncResp);
 
         std::string data = thisReq.body();
         boost::urls::url url(sat->second);
@@ -790,7 +813,8 @@ class RedfishAggregator
         }
         client.sendDataWithCallback(std::move(data), url,
                                     ensuressl::VerifyCertificate::Verify,
-                                    thisReq.fields(), thisReq.method(), cb);
+                                    prepareAggregationHeaders(thisReq, prefix),
+                                    thisReq.method(), cb);
     }
 
     // Forward a request for a collection URI to each known satellite BMC
@@ -802,7 +826,8 @@ class RedfishAggregator
         for (const auto& sat : satelliteInfo)
         {
             std::function<void(crow::Response&)> cb = std::bind_front(
-                processCollectionResponse, sat.first, asyncResp);
+                processCollectionResponse, resourcePrefix(sat.first),
+                asyncResp);
 
             boost::urls::url url(sat.second);
             url.set_path(thisReq.url().path());
@@ -813,7 +838,9 @@ class RedfishAggregator
             std::string data = thisReq.body();
             client.sendDataWithCallback(std::move(data), url,
                                         ensuressl::VerifyCertificate::Verify,
-                                        thisReq.fields(), thisReq.method(), cb);
+                                        prepareAggregationHeaders(thisReq,
+                                                                  sat.first),
+                                        thisReq.method(), cb);
         }
     }
 
@@ -827,7 +854,8 @@ class RedfishAggregator
         for (const auto& sat : satelliteInfo)
         {
             std::function<void(crow::Response&)> cb = std::bind_front(
-                processContainsSubordinateResponse, sat.first, asyncResp);
+                processContainsSubordinateResponse, resourcePrefix(sat.first),
+                asyncResp);
 
             // will ignore an expanded resource in the response if that resource
             // is not already supported by the aggregating BMC
@@ -840,11 +868,42 @@ class RedfishAggregator
 
             client.sendDataWithCallback(std::move(data), url,
                                         ensuressl::VerifyCertificate::Verify,
-                                        thisReq.fields(), thisReq.method(), cb);
+                                        prepareAggregationHeaders(thisReq,
+                                                                  sat.first),
+                                        thisReq.method(), cb);
         }
     }
 
+    std::string resourcePrefix(const std::string& prefix) const
+    {
+        return aggregationSources.contains(prefix) ? prefix + "_" : prefix;
+    }
+
+    boost::beast::http::fields prepareAggregationHeaders(
+        const crow::Request& req, const std::string& prefix) const
+    {
+        boost::beast::http::fields fields = req.fields();
+        const auto it = aggregationSources.find(prefix);
+        if (it != aggregationSources.end())
+        {
+            fields.erase(boost::beast::http::field::authorization);
+            fields.erase(boost::beast::http::field::cookie);
+            fields.erase("X-Auth-Token");
+            fields.erase("X-XSRF-TOKEN");
+            if (!it->second.username.empty() && !it->second.password.empty())
+            {
+                fields.set(boost::beast::http::field::authorization,
+                           "Basic " + crow::utility::base64encode(
+                                          it->second.username + ":" +
+                                          it->second.password));
+            }
+        }
+        return fields;
+    }
+
   public:
+    std::unordered_map<std::string, AggregationSource> aggregationSources;
+
     explicit RedfishAggregator(boost::asio::io_context& ioc) :
         client(ioc,
                std::make_shared<crow::ConnectionPolicy>(getAggregationPolicy()))
@@ -865,7 +924,7 @@ class RedfishAggregator
 
     // Polls D-Bus to get all available satellite config information
     // Expects a handler which interacts with the returned configs
-    static void getSatelliteConfigs(
+    void getSatelliteConfigs(
         std::function<
             void(const boost::system::error_code&,
                  const std::unordered_map<std::string, boost::urls::url>&)>
@@ -875,7 +934,7 @@ class RedfishAggregator
         sdbusplus::message::object_path path("/xyz/openbmc_project/inventory");
         dbus::utility::getManagedObjects(
             "xyz.openbmc_project.EntityManager", path,
-            [handler{std::move(handler)}](
+            [this, handler{std::move(handler)}](
                 const boost::system::error_code& ec,
                 const dbus::utility::ManagedObjectType& objects) {
                 std::unordered_map<std::string, boost::urls::url> satelliteInfo;
@@ -891,6 +950,18 @@ class RedfishAggregator
                 // containing the information required to create a http
                 // connection to the satellite
                 findSatelliteConfigs(objects, satelliteInfo);
+                for (const auto& [prefix, source] : aggregationSources)
+                {
+                    if (!satelliteInfo.emplace(prefix, source.url).second)
+                    {
+                        BMCWEB_LOG_ERROR(
+                            "Duplicate aggregation source prefix {}", prefix);
+                        handler(boost::system::errc::make_error_code(
+                                    boost::system::errc::file_exists),
+                                satelliteInfo);
+                        return;
+                    }
+                }
 
                 if (!satelliteInfo.empty())
                 {
@@ -1267,7 +1338,6 @@ class RedfishAggregator
         // /redfish/v1/UpdateService/FirmwareInventory
         const boost::urls::segments_view urlSegments = url.segments();
         boost::urls::url currentUrl("/");
-        const std::string prefix(redfishAggregationPrefix);
         boost::urls::segments_view::const_iterator it = urlSegments.begin();
         boost::urls::segments_view::const_iterator end = urlSegments.end();
 
@@ -1282,13 +1352,17 @@ class RedfishAggregator
             {
                 // We've matched a resource collection so this current segment
                 // might contain an aggregation prefix
-                // TODO: This needs to be rethought when we can support multiple
-                // satellites due to
-                // /redfish/v1/AggregationService/AggregationSources/5B247A
-                // being a local resource describing the satellite
-                // if (collectionItem.starts_with("5B247A_"))
-                // if (collectionItem.starts_with(prefix))
-                if (collectionItem.starts_with("HGX_"))
+                bool writableSource = false;
+                for (const auto& [sourcePrefix, source] :
+                     getInstance().aggregationSources)
+                {
+                    if (collectionItem.starts_with(sourcePrefix + "_"))
+                    {
+                        writableSource = true;
+                        break;
+                    }
+                }
+                if (collectionItem.starts_with("HGX_") || writableSource)
                 {
                     BMCWEB_LOG_DEBUG("Need to forward a request");
 

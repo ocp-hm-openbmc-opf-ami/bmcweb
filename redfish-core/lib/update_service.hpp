@@ -18,6 +18,7 @@
 #include "logging.hpp"
 #include "multipart_parser.hpp"
 #include "ossl_random.hpp"
+#include "parsing.hpp"
 #include "query.hpp"
 #include "registries/privilege_registry.hpp"
 #include "str_utility.hpp"
