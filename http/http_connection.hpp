@@ -6,59 +6,49 @@
 #include "async_resp.hpp"
 #include "authentication.hpp"
 #include "complete_response_fields.hpp"
-#include "forward_unauthorized.hpp"
 #include "http2_connection.hpp"
 #include "http_body.hpp"
-#include "http_connect_types.hpp"
-#include "http_request.hpp"
 #include "http_response.hpp"
 #include "http_utility.hpp"
 #include "logging.hpp"
 #include "mutual_tls.hpp"
-#include "sessions.hpp"
+#include "ssl_key_handler.hpp"
 #include "str_utility.hpp"
 #include "system_utils.hpp"
 #include "utility.hpp"
 
-#include <boost/asio/error.hpp>
+#include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
-#include <boost/asio/ssl/error.hpp>
 #include <boost/asio/ssl/stream.hpp>
-#include <boost/asio/ssl/stream_base.hpp>
-#include <boost/asio/ssl/verify_context.hpp>
 #include <boost/asio/steady_timer.hpp>
 #include <boost/beast/_experimental/test/stream.hpp>
 #include <boost/beast/core/buffers_generator.hpp>
-#include <boost/beast/core/detect_ssl.hpp>
-#include <boost/beast/core/error.hpp>
 #include <boost/beast/core/flat_static_buffer.hpp>
 #include <boost/beast/http/error.hpp>
-#include <boost/beast/http/field.hpp>
 #include <boost/beast/http/message_generator.hpp>
 #include <boost/beast/http/parser.hpp>
 #include <boost/beast/http/read.hpp>
-#include <boost/beast/http/rfc7230.hpp>
-#include <boost/beast/http/status.hpp>
-#include <boost/beast/http/verb.hpp>
+#include <boost/beast/http/write.hpp>
+#include <boost/beast/websocket.hpp>
 #include <boost/none.hpp>
 #include <boost/optional/optional.hpp>
-#include <boost/url/url_view.hpp>
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <bit>
 #include <cctype>
 #include <chrono>
-#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <format>
 #include <functional>
 #include <memory>
-#include <optional>
 #include <regex>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -128,11 +118,13 @@ constexpr uint64_t loggedOutPostBodyLimit = 4096U;
 
 constexpr uint32_t httpHeaderLimit = 8192U;
 
-enum class DeadlineTimerType
-{
-    Default,
-    Keepalive,
-};
+template <typename>
+struct IsTls : std::false_type
+{};
+
+template <typename T>
+struct IsTls<boost::asio::ssl::stream<T>> : std::true_type
+{};
 
 template <typename Adaptor, typename Handler>
 class Connection :
@@ -141,11 +133,10 @@ class Connection :
     using self_type = Connection<Adaptor, Handler>;
 
   public:
-    Connection(Handler* handlerIn, HttpType httpTypeIn,
-               boost::asio::steady_timer&& timerIn,
+    Connection(Handler* handlerIn, boost::asio::steady_timer&& timerIn,
                std::function<std::string()>& getCachedDateStrF,
-               boost::asio::ssl::stream<Adaptor>&& adaptorIn) :
-        httpType(httpTypeIn), adaptor(std::move(adaptorIn)), handler(handlerIn),
+               Adaptor&& adaptorIn) :
+        adaptor(std::move(adaptorIn)), handler(handlerIn),
         timer(std::move(timerIn)), getCachedDateStr(getCachedDateStrF)
     {
         initParser();
@@ -172,10 +163,19 @@ class Connection :
     Connection& operator=(Connection&&) = delete;
 
     bool tlsVerifyCallback(bool preverified,
-                           boost::asio::ssl::verify_context& /*ctx*/)
+                           boost::asio::ssl::verify_context& ctx)
     {
         BMCWEB_LOG_DEBUG("{} tlsVerifyCallback called with preverified {}",
                          logPtr(this), preverified);
+        if (preverified)
+        {
+            mtlsSession = verifyMtlsUser(ip, ctx);
+            if (mtlsSession)
+            {
+                BMCWEB_LOG_DEBUG("{} Generated TLS session: {}", logPtr(this),
+                                 mtlsSession->uniqueId);
+            }
+        }
         const persistent_data::AuthConfigMethods& c =
             persistent_data::SessionStore::getInstance().getAuthMethodsConfig();
         if (c.tlsStrict)
@@ -193,72 +193,35 @@ class Connection :
 
     bool prepareMutualTls()
     {
-        BMCWEB_LOG_DEBUG("prepareMutualTls");
-
-        constexpr std::string_view id = "bmcweb";
-
-        const char* idPtr = id.data();
-        const auto* idCPtr = std::bit_cast<const unsigned char*>(idPtr);
-        auto idLen = static_cast<unsigned int>(id.length());
-        int ret =
-            SSL_set_session_id_context(adaptor.native_handle(), idCPtr, idLen);
-        if (ret == 0)
+        if constexpr (IsTls<Adaptor>::value)
         {
-            BMCWEB_LOG_ERROR("{} failed to set SSL id", logPtr(this));
-            return false;
-        }
+            BMCWEB_LOG_DEBUG("prepareMutualTls");
 
-        BMCWEB_LOG_DEBUG("set_verify_callback");
+            constexpr std::string_view id = "bmcweb";
 
-        boost::system::error_code ec;
-        adaptor.set_verify_callback(
-            std::bind_front(&self_type::tlsVerifyCallback, this), ec);
-        if (ec)
-        {
-            BMCWEB_LOG_ERROR("Failed to set verify callback {}", ec);
-            return false;
+            const char* idPtr = id.data();
+            const auto* idCPtr = std::bit_cast<const unsigned char*>(idPtr);
+            auto idLen = static_cast<unsigned int>(id.length());
+            int ret = SSL_set_session_id_context(adaptor.native_handle(),
+                                                 idCPtr, idLen);
+            if (ret == 0)
+            {
+                BMCWEB_LOG_ERROR("{} failed to set SSL id", logPtr(this));
+                return false;
+            }
+            BMCWEB_LOG_DEBUG("set_verify_callback");
+
+            boost::system::error_code ec;
+
+            adaptor.set_verify_callback(
+                std::bind_front(&self_type::tlsVerifyCallback, this), ec);
+            if (ec)
+            {
+                BMCWEB_LOG_ERROR("Failed to set verify callback {}", ec);
+                return false;
+            }
         }
         return true;
-    }
-
-    void afterDetectSsl(const std::shared_ptr<self_type>& /*self*/,
-                        boost::beast::error_code ec, bool isTls)
-    {
-        if (ec)
-        {
-            BMCWEB_LOG_ERROR("Couldn't detect ssl ", ec);
-            return;
-        }
-        BMCWEB_LOG_DEBUG("{} TLS was detected as {}", logPtr(this), isTls);
-        if (isTls)
-        {
-            if (httpType != HttpType::HTTPS && httpType != HttpType::BOTH)
-            {
-                BMCWEB_LOG_WARNING(
-                    "{} Connection closed due to incompatible type",
-                    logPtr(this));
-                return;
-            }
-            httpType = HttpType::HTTPS;
-            adaptor.async_handshake(
-                boost::asio::ssl::stream_base::server, buffer.data(),
-                std::bind_front(&self_type::afterSslHandshake, this,
-                                shared_from_this()));
-        }
-        else
-        {
-            if (httpType != HttpType::HTTP && httpType != HttpType::BOTH)
-            {
-                BMCWEB_LOG_WARNING(
-                    "{} Connection closed due to incompatible type",
-                    logPtr(this));
-                return;
-            }
-
-            httpType = HttpType::HTTP;
-            BMCWEB_LOG_INFO("Starting non-SSL session");
-            doReadHeaders();
-        }
     }
 
     void start()
@@ -281,39 +244,32 @@ class Connection :
             }
         }
 
-        startDeadline(DeadlineTimerType::Default);
+        startDeadline();
 
         readClientIp();
-        boost::beast::async_detect_ssl(
-            adaptor.next_layer(), buffer,
-            std::bind_front(&self_type::afterDetectSsl, this,
-                            shared_from_this()));
+
+        // TODO(ed) Abstract this to a more clever class with the idea of an
+        // asynchronous "start"
+        if constexpr (IsTls<Adaptor>::value)
+        {
+            adaptor.async_handshake(boost::asio::ssl::stream_base::server,
+                                    [this, self(shared_from_this())](
+                                        const boost::system::error_code& ec) {
+                                        if (ec)
+                                        {
+                                            return;
+                                        }
+                                        afterSslHandshake();
+                                    });
+        }
+        else
+        {
+            doReadHeaders();
+        }
     }
 
-    void afterSslHandshake(const std::shared_ptr<self_type>& /*self*/,
-                           const boost::system::error_code& ec,
-                           size_t bytesParsed)
+    void afterSslHandshake()
     {
-        buffer.consume(bytesParsed);
-        if (ec)
-        {
-            BMCWEB_LOG_ERROR("{} SSL handshake failed", logPtr(this));
-            return;
-        }
-        BMCWEB_LOG_DEBUG("{} SSL handshake succeeded", logPtr(this));
-
-        if constexpr (BMCWEB_MUTUAL_TLS_AUTH)
-        {
-            BMCWEB_LOG_DEBUG(
-                "{} Establishing mTLS session after handshake, session reused: {}",
-                logPtr(this), SSL_session_reused(adaptor.native_handle()) != 0);
-            mtlsSession = verifyMtlsUser(ip, adaptor.native_handle());
-            if (mtlsSession != nullptr)
-            {
-                BMCWEB_LOG_DEBUG("{} Generated TLS session: {}", logPtr(this),
-                                 mtlsSession->uniqueId);
-            }
-        }
         // If http2 is enabled, negotiate the protocol
         if constexpr (BMCWEB_HTTP2)
         {
@@ -328,7 +284,10 @@ class Connection :
                                  selectedProtocol, alpnlen);
                 if (selectedProtocol == "h2")
                 {
-                    upgradeToHttp2();
+                    auto http2 =
+                        std::make_shared<HTTP2Connection<Adaptor, Handler>>(
+                            std::move(adaptor), handler, getCachedDateStr);
+                    http2->start();
                     return;
                 }
             }
@@ -350,101 +309,6 @@ class Connection :
         instance.body_limit(boost::none);
     }
 
-    void upgradeToHttp2()
-    {
-        auto http2 = std::make_shared<HTTP2Connection<Adaptor, Handler>>(
-            std::move(adaptor), handler, getCachedDateStr, httpType,
-            mtlsSession);
-        if (http2settings.empty())
-        {
-            http2->start();
-        }
-        else
-        {
-            http2->startFromSettings(http2settings);
-        }
-    }
-
-    // returns whether connection was upgraded
-    bool doUpgrade(const std::shared_ptr<bmcweb::AsyncResp>& asyncResp)
-    {
-        using boost::beast::http::field;
-        using boost::beast::http::token_list;
-
-        // Check request header for SSE is not correct way but upstream,
-        // using that way. Need to work with ustream is sort it out. Meanwhile
-        // checking with URI is most realibale way and so used it. Need to
-        // find more appropriate way and work with upstream community to
-        // resolve.
-        // bool isSse =
-        //     isContentTypeAllowed(req->getHeaderValue("Accept"),
-        //                          http_helpers::ContentType::EventStream,
-        //                          false);
-        bool isSse =
-            (req->url().encoded_path() == "/redfish/v1/EventService/SSE");
-
-        bool isWebsocket = false;
-        bool isH2c = false;
-        // Check connection header is upgrade
-        if (token_list{req->req[field::connection]}.exists("upgrade"))
-        {
-            BMCWEB_LOG_DEBUG("{} Connection: Upgrade header was present",
-                             logPtr(this));
-            // Parse if upgrade is h2c or websocket
-            token_list upgrade{req->req[field::upgrade]};
-            isWebsocket = upgrade.exists("websocket");
-            isH2c = upgrade.exists("h2c");
-            BMCWEB_LOG_DEBUG("{} Upgrade isWebsocket: {} isH2c: {}",
-                             logPtr(this), isWebsocket, isH2c);
-        }
-
-        if (BMCWEB_HTTP2 && isH2c)
-        {
-            std::string_view base64settings = req->req["HTTP2-Settings"];
-            if (utility::base64Decode<true>(base64settings, http2settings))
-            {
-                res.result(boost::beast::http::status::switching_protocols);
-                res.addHeader(boost::beast::http::field::connection, "Upgrade");
-                res.addHeader(boost::beast::http::field::upgrade, "h2c");
-            }
-        }
-
-        // websocket and SSE are only allowed on GET
-        if (req->req.method() == boost::beast::http::verb::get)
-        {
-            if (isWebsocket || isSse)
-            {
-                asyncResp->res.setCompleteRequestHandler(
-                    [self(shared_from_this())](crow::Response& thisRes) {
-                        if (thisRes.result() != boost::beast::http::status::ok)
-                        {
-                            // When any error occurs before handle upgradation,
-                            // the result in response will be set to respective
-                            // error. By default the Result will be OK (200),
-                            // which implies successful handle upgrade. Response
-                            // needs to be sent over this connection only on
-                            // failure.
-                            self->completeRequest(thisRes);
-                            return;
-                        }
-                    });
-                BMCWEB_LOG_INFO("{} Upgrading socket", logPtr(this));
-                if (httpType == HttpType::HTTP)
-                {
-                    handler->handleUpgrade(req, asyncResp,
-                                           std::move(adaptor.next_layer()));
-                }
-                else
-                {
-                    handler->handleUpgrade(req, asyncResp, std::move(adaptor));
-                }
-
-                return true;
-            }
-        }
-        return false;
-    }
-
     void handle()
     {
         std::error_code reqEc;
@@ -461,7 +325,7 @@ class Connection :
             isUploading = false;
         }
 
-        req = std::make_shared<Request>(parser->release(), reqEc);
+        req = std::make_shared<crow::Request>(parser->release(), reqEc);
         if (reqEc)
         {
             BMCWEB_LOG_DEBUG("Request failed to construct{}", reqEc.message());
@@ -470,9 +334,8 @@ class Connection :
             return;
         }
         req->session = userSession;
-        using boost::beast::http::field;
-        accept = req->getHeaderValue(field::accept);
-        acceptEncoding = req->getHeaderValue(field::accept_encoding);
+
+        accept = req->getHeaderValue("Accept");
         // Fetch the client IP address
         req->ipAddress = ip;
         req->serverIPAddress = serverIp;
@@ -480,7 +343,7 @@ class Connection :
         // Check for HTTP version 1.1.
         if (req->version() == 11)
         {
-            if (req->getHeaderValue(field::host).empty())
+            if (req->getHeaderValue(boost::beast::http::field::host).empty())
             {
                 res.result(boost::beast::http::status::bad_request);
                 completeRequest(res);
@@ -488,10 +351,15 @@ class Connection :
             }
         }
 
+        auto asyncResp = std::make_shared<bmcweb::AsyncResp>();
+
         BMCWEB_LOG_INFO("Request:  {} HTTP/{}.{} {} {} {}", logPtr(this),
                         req->version() / 10, req->version() % 10,
                         req->methodString(), req->target(),
                         req->ipAddress.to_string());
+
+        req->ioService = static_cast<decltype(req->ioService)>(
+            &adaptor.get_executor().context());
 
         if (res.completed)
         {
@@ -499,38 +367,69 @@ class Connection :
             return;
         }
         keepAlive = req->keepAlive();
-
-        if (authenticationEnabled)
+        if constexpr (!std::is_same_v<Adaptor, boost::beast::test::stream>)
         {
-            if (!authentication::isOnAllowlist(req->url().path(),
-                                               req->method()) &&
-                req->session == nullptr)
+            if constexpr (!BMCWEB_INSECURE_DISABLE_AUTH)
             {
-                BMCWEB_LOG_WARNING("Authentication failed");
-                forward_unauthorized::sendUnauthorized(
-                    req->url().encoded_path(),
-                    req->getHeaderValue("X-Requested-With"),
-                    req->getHeaderValue("Accept"), res);
-                completeRequest(res);
-                return;
+                if (!crow::authentication::isOnAllowlist(req->url().path(),
+                                                         req->method()) &&
+                    req->session == nullptr)
+                {
+                    BMCWEB_LOG_WARNING("Authentication failed");
+                    forward_unauthorized::sendUnauthorized(
+                        req->url().encoded_path(),
+                        req->getHeaderValue("X-Requested-With"),
+                        req->getHeaderValue("Accept"), res);
+                    completeRequest(res);
+                    return;
+                }
             }
         }
 
-        auto asyncResp = std::make_shared<bmcweb::AsyncResp>();
         BMCWEB_LOG_DEBUG("Setting completion handler");
         asyncResp->res.setCompleteRequestHandler(
-            [self(shared_from_this())](Response& thisRes) {
+            [self(shared_from_this())](crow::Response& thisRes) {
                 self->completeRequest(thisRes);
             });
-        if (doUpgrade(asyncResp))
+
+        // Check request hedder for SSE is not correct way but upstream,
+        // using that way. Need to work with ustream is sort it out. Meanwhile
+        // checking with URI is most realibale way and so used it. Need to
+        // find more appropriate way and work with upstream community to
+        // resolve.
+        // bool isSse =
+        //     isContentTypeAllowed(req.getHeaderValue("Accept"),
+        //
+        bool isSse =
+            (req->url().encoded_path() == "/redfish/v1/EventService/SSE");
+        std::string_view upgradeType(
+            req->getHeaderValue(boost::beast::http::field::upgrade));
+        if ((req->isUpgrade() &&
+             bmcweb::asciiIEquals(upgradeType, "websocket")) ||
+            isSse)
         {
+            asyncResp->res.setCompleteRequestHandler(
+                [self(shared_from_this())](crow::Response& thisRes) {
+                    if (thisRes.result() != boost::beast::http::status::ok)
+                    {
+                        // When any error occurs before handle upgradation,
+                        // the result in response will be set to respective
+                        // error. By default the Result will be OK (200),
+                        // which implies successful handle upgrade. Response
+                        // needs to be sent over this connection only on
+                        // failure.
+                        self->completeRequest(thisRes);
+                        return;
+                    }
+                });
+            handler->handleUpgrade(req, asyncResp, std::move(adaptor));
             return;
         }
-        std::string_view expectedEtag =
+        std::string_view expected =
             req->getHeaderValue(boost::beast::http::field::if_none_match);
-        if (!expectedEtag.empty())
+        if (!expected.empty())
         {
-            asyncResp->res.setExpectedEtag(expectedEtag);
+            res.setExpectedHash(expected);
         }
         handler->handle(req, asyncResp);
     }
@@ -570,7 +469,7 @@ class Connection :
         }
 
         BMCWEB_LOG_DEBUG("{} Closing socket", logPtr(this));
-        adaptor.next_layer().close();
+        boost::beast::get_lowest_layer(adaptor).close();
     }
 
     void tlsShutdownComplete(const std::shared_ptr<self_type>& self,
@@ -588,16 +487,8 @@ class Connection :
     {
         BMCWEB_LOG_DEBUG("{} Socket close requested", logPtr(this));
 
-        if (httpType == HttpType::HTTPS)
+        if constexpr (IsTls<Adaptor>::value)
         {
-            if (mtlsSession != nullptr)
-            {
-                BMCWEB_LOG_DEBUG("{} Removing TLS session: {}", logPtr(this),
-                                 mtlsSession->uniqueId);
-                persistent_data::SessionStore::getInstance().removeSession(
-                    mtlsSession);
-            }
-
             adaptor.async_shutdown(std::bind_front(
                 &self_type::tlsShutdownComplete, this, shared_from_this()));
         }
@@ -607,12 +498,12 @@ class Connection :
         }
     }
 
-    void completeRequest(Response& thisRes)
+    void completeRequest(crow::Response& thisRes)
     {
         res = std::move(thisRes);
         res.keepAlive(keepAlive);
 
-        completeResponseFields(accept, acceptEncoding, res);
+        completeResponseFields(accept, res);
         res.addHeader(boost::beast::http::field::date, getCachedDateStr());
 
         // As per RFC 7231 HEAD responses MUST NOT include a message body.
@@ -632,28 +523,26 @@ class Connection :
     {
         boost::system::error_code ec;
 
-        boost::asio::ip::tcp::endpoint endpoint =
-            boost::beast::get_lowest_layer(adaptor).remote_endpoint(ec);
-
-        if (ec)
+        if constexpr (!std::is_same_v<Adaptor, boost::beast::test::stream>)
         {
-            // If remote endpoint fails keep going. "ClientOriginIPAddress"
-            // will be empty.
-            BMCWEB_LOG_ERROR("Failed to get the client's IP Address. ec : {}",
-                             ec);
-            return;
-        }
-        ip = endpoint.address();
-        BMCWEB_LOG_DEBUG("Client IP Address : {}", ip.to_string());
-        boost::asio::ip::tcp::endpoint localEp =
-            boost::beast::get_lowest_layer(adaptor).local_endpoint();
-        serverIp = localEp.address();
-        BMCWEB_LOG_DEBUG("Server IP Address : {}", serverIp.to_string());
-    }
+            boost::asio::ip::tcp::endpoint endpoint =
+                boost::beast::get_lowest_layer(adaptor).remote_endpoint(ec);
 
-    void disableAuth()
-    {
-        authenticationEnabled = false;
+            if (ec)
+            {
+                // If remote endpoint fails keep going. "ClientOriginIPAddress"
+                // will be empty.
+                BMCWEB_LOG_ERROR(
+                    "Failed to get the client's IP Address. ec : {}", ec);
+                return;
+            }
+            ip = endpoint.address();
+            BMCWEB_LOG_DEBUG("Client IP Address : {}", ip.to_string());
+            boost::asio::ip::tcp::endpoint localEp =
+                boost::beast::get_lowest_layer(adaptor).local_endpoint();
+            serverIp = localEp.address();
+            BMCWEB_LOG_DEBUG("Server IP Address : {}", serverIp.to_string());
+        }
     }
 
   private:
@@ -684,6 +573,7 @@ class Connection :
                     {
                         BMCWEB_LOG_ERROR("Failed to get space info for {}: {}",
                                          mediaDirectory, ec.message());
+                        return 0;
                     }
                     if (spaceInfo.available > minDiskHeadroom)
                     {
@@ -740,9 +630,6 @@ class Connection :
             return true;
         }
 
-        // GET/HEAD/DELETE bodies are discarded as they arrive (see
-        // HttpBody::reader::put()), so a bogus/large Content-Length can't
-        // cause memory growth; skip the check so the request isn't rejected.
         boost::beast::http::verb method = parser->get().method();
         if (method == boost::beast::http::verb::get ||
             method == boost::beast::http::verb::head ||
@@ -752,8 +639,7 @@ class Connection :
         }
 
         uint64_t maxAllowedContentLength = getContentLengthLimit(
-            parser->get().method(), parser->get().target(),
-            parser->get()["LocalMediaType"]);
+            method, parser->get().target(), parser->get()["LocalMediaType"]);
 
         if (*contentLength > maxAllowedContentLength)
         {
@@ -808,9 +694,16 @@ class Connection :
                 doWrite();
                 return;
             }
-            BMCWEB_LOG_WARNING("{} End of stream, closing {}", logPtr(this),
-                               ec);
-            hardClose();
+            if (ec == boost::beast::http::error::end_of_stream)
+            {
+                BMCWEB_LOG_WARNING("{} End of stream, closing {}", logPtr(this),
+                                   ec);
+                hardClose();
+                return;
+            }
+            BMCWEB_LOG_DEBUG("{} Closing socket due to read error {}",
+                             logPtr(this), ec.message());
+            gracefulClose();
             return;
         }
 
@@ -819,48 +712,31 @@ class Connection :
             BMCWEB_LOG_ERROR("Parser was unexpectedly null");
             return;
         }
-        auto& parse = *parser;
-        const auto& value = parser->get();
-        std::string_view mediaHeader = value["LocalMediaType"];
+        constexpr bool isTest =
+            std::is_same_v<Adaptor, boost::beast::test::stream>;
 
-        if (authenticationEnabled)
+        if constexpr (!BMCWEB_INSECURE_DISABLE_AUTH && !isTest)
         {
-            boost::beast::http::verb method = value.method();
-            userSession = authentication::authenticate(
-                ip, res, method, value.target(), value.base(), mtlsSession);
+            boost::beast::http::verb method = parser->get().method();
+            userSession = crow::authentication::authenticate(
+                ip, res, method, parser->get().target(), parser->get().base(),
+                mtlsSession);
         }
 
-        boost::beast::http::verb method = value.method();
-        std::string_view target = value.target();
-
-        // Must run before the "Expect: 100-continue" handling below: once
-        // we respond "100 continue" the client immediately starts streaming
-        // the body and doRead() is re-entered directly from afterDoWrite(),
-        // bypassing the rest of this function, so the discard flag has to
-        // already be set by that point.
+        boost::beast::http::verb method = parser->get().method();
+        std::string_view target = parser->get().target();
+        std::string_view mediaHeader = parser->get()["LocalMediaType"];
         if (method == boost::beast::http::verb::get ||
             method == boost::beast::http::verb::head ||
             method == boost::beast::http::verb::delete_)
         {
-            // Body::reader::put() re-checks this flag live on every call,
-            // so setting it here (before doRead() below ever reads a byte)
-            // is in time, even though the reader object itself may already
-            // exist by this point.
-            parse.get().body().setDiscardBody(true);
-            parse.body_limit(boost::none);
+            parser->get().body().setDiscardBody(true);
+            parser->body_limit(boost::none);
         }
         else
         {
-            parse.body_limit(
-                getContentLengthLimit(method, target, value["LocalMediaType"]));
-        }
-
-        std::string_view expect = value[boost::beast::http::field::expect];
-        if (bmcweb::asciiIEquals(expect, "100-continue"))
-        {
-            res.result(boost::beast::http::status::continue_);
-            doWrite();
-            return;
+            parser->body_limit(
+                getContentLengthLimit(method, target, mediaHeader));
         }
 
         if (!handleContentLengthError())
@@ -876,7 +752,7 @@ class Connection :
                 redfish::messages::actionParameterMissing(
                     res, "LocalMediaUpload", "LocalMediaType");
                 res.result(boost::beast::http::status::bad_request);
-                completeResponseFields(accept, acceptEncoding, res);
+                completeResponseFields(accept, res);
                 res.addHeader(boost::beast::http::field::date,
                               getCachedDateStr());
                 keepAlive = false;
@@ -889,7 +765,7 @@ class Connection :
                     res, std::string(mediaHeader),
                     "LocalMediaType will only accept 'Emmc' or 'SD'");
                 res.result(boost::beast::http::status::bad_request);
-                completeResponseFields(accept, acceptEncoding, res);
+                completeResponseFields(accept, res);
                 res.addHeader(boost::beast::http::field::date,
                               getCachedDateStr());
                 keepAlive = false;
@@ -905,7 +781,7 @@ class Connection :
             if (!std::filesystem::is_directory(mediaDir, dirCheckEc))
             {
                 redfish::messages::resourceNotFound(res, "Directory", mediaDir);
-                completeResponseFields(accept, acceptEncoding, res);
+                completeResponseFields(accept, res);
                 res.addHeader(boost::beast::http::field::date,
                               getCachedDateStr());
                 keepAlive = false;
@@ -917,7 +793,7 @@ class Connection :
             }
 
             // Resolve destination filename before body streaming begins
-            std::string_view fileNameHeader = value["X-File-Name"];
+            std::string_view fileNameHeader = parser->get()["X-File-Name"];
             std::string finalFileName = "uploaded_image.img";
 
             if (!fileNameHeader.empty())
@@ -930,7 +806,7 @@ class Connection :
                     redfish::messages::actionParameterValueError(res, name,
                                                                  "X-File-Name");
                     res.result(boost::beast::http::status::bad_request);
-                    completeResponseFields(accept, acceptEncoding, res);
+                    completeResponseFields(accept, res);
                     res.addHeader(boost::beast::http::field::date,
                                   getCachedDateStr());
                     keepAlive = false;
@@ -995,7 +871,7 @@ class Connection :
                         uploadFilePatheMMC);
                     redfish::messages::resourceAlreadyExists(
                         res, "LocalMediaUpload", "FilePath", finalFileName);
-                    completeResponseFields(accept, acceptEncoding, res);
+                    completeResponseFields(accept, res);
                     res.addHeader(boost::beast::http::field::date,
                                   getCachedDateStr());
                     keepAlive = false;
@@ -1011,7 +887,16 @@ class Connection :
             }
         }
 
-        if (parse.is_done())
+        std::string_view expect =
+            parser->get()[boost::beast::http::field::expect];
+        if (bmcweb::asciiIEquals(expect, "100-continue"))
+        {
+            res.result(boost::beast::http::status::continue_);
+            doWrite();
+            return;
+        }
+
+        if (parser->is_done())
         {
             handle();
             return;
@@ -1023,37 +908,23 @@ class Connection :
     void doReadHeaders()
     {
         BMCWEB_LOG_DEBUG("{} doReadHeaders", logPtr(this));
-
-        startDeadline(DeadlineTimerType::Keepalive);
-
         if (!parser)
         {
             BMCWEB_LOG_CRITICAL("Parser was not initialized.");
             return;
         }
-
-        if (httpType == HttpType::HTTP)
-        {
-            boost::beast::http::async_read_header(
-                adaptor.next_layer(), buffer, *parser,
-                std::bind_front(&self_type::afterReadHeaders, this,
-                                shared_from_this()));
-        }
-        else
-        {
-            boost::beast::http::async_read_header(
-                adaptor, buffer, *parser,
-                std::bind_front(&self_type::afterReadHeaders, this,
-                                shared_from_this()));
-        }
+        // Clean up any previous Connection.
+        boost::beast::http::async_read_header(
+            adaptor, buffer, *parser,
+            std::bind_front(&self_type::afterReadHeaders, this,
+                            shared_from_this()));
     }
     void afterRead(const std::shared_ptr<self_type>& /*self*/,
                    const boost::system::error_code& ec,
-                   std::size_t /*bytesTransferred*/)
+                   std::size_t bytesTransferred)
     {
-        // BMCWEB_LOG_DEBUG("{} async_read_some {} Bytes", logPtr(this),
-        //                  bytesTransferred);
-
+        BMCWEB_LOG_DEBUG("{} async_read_some {} Bytes", logPtr(this),
+                         bytesTransferred);
         if (ec)
         {
             BMCWEB_LOG_ERROR("{} Error while reading: {}", logPtr(this),
@@ -1072,8 +943,6 @@ class Connection :
                 }
                 return;
             }
-            BMCWEB_LOG_WARNING("{} End of stream, closing {}", logPtr(this),
-                               ec);
 
             const boost::system::error_code invalidArgEc =
                 boost::system::errc::make_error_code(
@@ -1089,7 +958,7 @@ class Connection :
                 return;
             }
 
-            hardClose();
+            gracefulClose();
             return;
         }
 
@@ -1130,27 +999,15 @@ class Connection :
 
     void doRead()
     {
-        // BMCWEB_LOG_DEBUG("{} doRead", logPtr(this));
+        BMCWEB_LOG_DEBUG("{} doRead", logPtr(this));
         if (!parser)
         {
             return;
         }
-        auto& parse = *parser;
-        startDeadline(DeadlineTimerType::Default);
-        if (httpType == HttpType::HTTP)
-        {
-            boost::beast::http::async_read_some(
-                adaptor.next_layer(), buffer, parse,
-                std::bind_front(&self_type::afterRead, this,
-                                shared_from_this()));
-        }
-        else
-        {
-            boost::beast::http::async_read_some(
-                adaptor, buffer, parse,
-                std::bind_front(&self_type::afterRead, this,
-                                shared_from_this()));
-        }
+        startDeadline();
+        boost::beast::http::async_read_some(
+            adaptor, buffer, *parser,
+            std::bind_front(&self_type::afterRead, this, shared_from_this()));
     }
 
     void afterDoWrite(const std::shared_ptr<self_type>& /*self*/,
@@ -1168,25 +1025,9 @@ class Connection :
             doWrite();
             return;
         }
-
-        if (ec == boost::beast::http::error::end_of_stream ||
-            ec == boost::asio::ssl::error::stream_truncated)
-        {
-            BMCWEB_LOG_WARNING("{} End of stream, closing {}", logPtr(this),
-                               ec);
-            hardClose();
-            return;
-        }
-
         if (ec)
         {
             BMCWEB_LOG_DEBUG("{} from write(2)", logPtr(this));
-            return;
-        }
-
-        if (res.result() == boost::beast::http::status::switching_protocols)
-        {
-            upgradeToHttp2();
             return;
         }
 
@@ -1237,37 +1078,19 @@ class Connection :
     void doWrite()
     {
         BMCWEB_LOG_DEBUG("{} doWrite", logPtr(this));
+        res.preparePayload();
 
-        boost::urls::url_view urlView;
-        if (req != nullptr)
-        {
-            urlView = req->url();
-        }
-        res.preparePayload(urlView);
-
-        startDeadline(DeadlineTimerType::Default);
-        if (httpType == HttpType::HTTP)
-        {
-            boost::beast::async_write(
-                adaptor.next_layer(),
-                boost::beast::http::message_generator(std::move(res.response)),
-                std::bind_front(&self_type::afterDoWrite, this,
-                                shared_from_this()));
-        }
-        else
-        {
-            boost::beast::async_write(
-                adaptor,
-                boost::beast::http::message_generator(std::move(res.response)),
-                std::bind_front(&self_type::afterDoWrite, this,
-                                shared_from_this()));
-        }
+        startDeadline();
+        boost::beast::async_write(
+            adaptor,
+            boost::beast::http::message_generator(std::move(res.response)),
+            std::bind_front(&self_type::afterDoWrite, this,
+                            shared_from_this()));
     }
 
     void cancelDeadlineTimer()
     {
         timer.cancel();
-        timerStarted = false;
     }
 
     void afterTimerWait(const std::weak_ptr<self_type>& weakSelf,
@@ -1298,7 +1121,7 @@ class Connection :
         {
             if (ec == boost::asio::error::operation_aborted)
             {
-                // BMCWEB_LOG_DEBUG("{} Timer canceled", logPtr(self.get()));
+                BMCWEB_LOG_DEBUG("{} Timer canceled", logPtr(self.get()));
                 return;
             }
             BMCWEB_LOG_CRITICAL("{} Timer failed {}", logPtr(self.get()), ec);
@@ -1308,37 +1131,23 @@ class Connection :
                            logPtr(self.get()));
         self->hardClose();
     }
-
-    void startDeadline(DeadlineTimerType timerType)
+    void startDeadline()
     {
         // Timer is already started so no further action is required.
         if (timerStarted)
         {
             return;
         }
-
-        int timeoutDurationSeconds = 15;
-        if (timerType == DeadlineTimerType::Keepalive)
-        {
-            // if we're waiting for future requests while idle in keepalive,
-            // allow up to 15 minutes of delay
-            timeoutDurationSeconds = 15 * 60;
-        }
-
-        std::chrono::seconds timeout(timeoutDurationSeconds);
-
+        std::chrono::seconds timeout(15);
         std::weak_ptr<Connection<Adaptor, Handler>> weakSelf = weak_from_this();
         timer.expires_after(timeout);
         timer.async_wait(std::bind_front(&self_type::afterTimerWait, this,
                                          weak_from_this()));
         timerStarted = true;
-        // BMCWEB_LOG_DEBUG("{} timer started", logPtr(this));
+        BMCWEB_LOG_DEBUG("{} timer started", logPtr(this));
     }
 
-    bool authenticationEnabled = !BMCWEB_INSECURE_DISABLE_AUTH;
-    HttpType httpType = HttpType::BOTH;
-
-    boost::asio::ssl::stream<Adaptor> adaptor;
+    Adaptor adaptor;
     Handler* handler;
 
     boost::asio::ip::address ip;
@@ -1350,12 +1159,9 @@ class Connection :
 
     boost::beast::flat_static_buffer<65536> buffer;
 
-    std::shared_ptr<Request> req;
+    std::shared_ptr<crow::Request> req;
     std::string accept;
-    std::string http2settings;
-    std::string acceptEncoding;
-
-    Response res;
+    crow::Response res;
 
     std::shared_ptr<persistent_data::UserSession> userSession;
     std::shared_ptr<persistent_data::UserSession> mtlsSession;
