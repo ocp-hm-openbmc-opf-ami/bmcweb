@@ -12,7 +12,9 @@
 #include <charconv>
 #include <cstddef>
 #include <format>
+#include <functional>
 #include <numeric>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -44,6 +46,28 @@ struct Message
     const char* resolution;
 };
 using MessageEntry = std::pair<const char*, const Message>;
+using MessageEntries = std::span<const MessageEntry>;
+
+struct MessageId
+{
+    std::string registryName;
+    std::string majorVersion;
+    std::string minorVersion;
+    std::string messageKey;
+};
+
+struct RegistryEntry
+{
+    const Header& header;
+    const char* url;
+    MessageEntries entries;
+};
+using RegistryEntryRef = std::reference_wrapper<RegistryEntry>;
+
+std::optional<RegistryEntryRef>
+    getRegistryFromPrefix(const std::string& registryName);
+MessageEntries getRegistryMessagesFromPrefix(const std::string& registryName);
+std::optional<MessageId> getMessageComponents(std::string_view message);
 
 inline std::string fillMessageArgs(
     const std::span<const std::string_view> messageArgs, std::string_view msg)

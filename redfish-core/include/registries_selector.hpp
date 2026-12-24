@@ -17,7 +17,7 @@
 
 namespace redfish::registries
 {
-inline std::span<const MessageEntry> getRegistryFromPrefix(
+inline std::span<const MessageEntry> getLegacyRegistryFromPrefix(
     std::string_view registryName)
 {
     if (task_event::header.registryPrefix == registryName)

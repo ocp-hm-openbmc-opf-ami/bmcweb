@@ -15,6 +15,7 @@
 #include <boost/url/url_view_base.hpp>
 #include <nlohmann/json.hpp>
 
+#include <cstdint>
 #include <source_location>
 #include <string_view>
 
@@ -98,7 +99,7 @@ void propertyDuplicate(crow::Response& res, std::string_view arg1);
  * Message body: "The property <arg1> is not supported for modification
  * operations for the resource."
  */
-nlohmann::json::object_t propertyNotApplicable(std::string_view arg1);
+nlohmann::json propertyNotApplicable(std::string_view arg1);
 
 void propertyNotApplicable(crow::Response& res, std::string_view arg1);
 
@@ -269,8 +270,10 @@ void malformedJSON(crow::Response& res);
  *
  * @returns Message InvalidJSON formatted to JSON */
 nlohmann::json invalidJSON(std::string_view arg1);
+nlohmann::json invalidJSON(uint64_t arg1);
 
 void invalidJSON(crow::Response& res, std::string_view arg1);
+void invalidJSON(crow::Response& res, uint64_t arg1);
 
 /**
  * @brief Formats EmptyJSON message into JSON
@@ -1006,9 +1009,12 @@ void stringValueTooLong(crow::Response& res, std::string_view arg1,
  * @returns Message StringValueTooShort formatted to JSON */
 nlohmann::json stringValueTooShort(std::string_view arg1,
                                    std::string_view arg2);
+nlohmann::json stringValueTooShort(std::string_view arg1, uint64_t arg2);
 
 void stringValueTooShort(crow::Response& res, std::string_view arg1,
                          std::string_view arg2);
+void stringValueTooShort(crow::Response& res, std::string_view arg1,
+                         uint64_t arg2);
 
 /**
  * @brief Formats SessionTerminated message into JSON

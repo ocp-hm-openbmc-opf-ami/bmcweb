@@ -390,7 +390,7 @@ void Subscription::filterAndSendEventLogs(
 
         nlohmann::json::object_t bmcLogEntry;
         if (event_log::formatEventLogEntry(
-                eventId, logEntry.id, logEntry.messageId, messageArgsView,
+                logEntry.id, logEntry.messageId, messageArgsView,
                 logEntry.timestamp, userSub->customText, origin, memberId,
                 logEntry.registryName, bmcLogEntry) != 0)
         {

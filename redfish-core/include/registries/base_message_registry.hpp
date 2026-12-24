@@ -17,11 +17,9 @@
 
 // clang-format off
 
-namespace redfish::registries
+namespace redfish::registries::base
 {
-struct Base
-{
-static constexpr Header header = {
+const Header header = {
     "Copyright 2014-2026 DMTF. All rights reserved.",
     "#MessageRegistry.v1_9_0.MessageRegistry",
     1,
@@ -34,10 +32,10 @@ static constexpr Header header = {
     "DMTF",
 };
 
-static constexpr const char* url =
+constexpr const char* url =
     "https://redfish.dmtf.org/registries/Base.1.24.0.json";
 
-static constexpr std::array registry =
+constexpr std::array registry =
 {
     MessageEntry{
         "AccessDenied",
@@ -1710,9 +1708,4 @@ enum class Index
     factoryDefaultResetActionConflict = 130,
     PropertyValueError = 131,
 };
-}; // struct base
-
-[[gnu::constructor]] inline void registerBase()
-{ registerRegistry<Base>(); }
-
-} // namespace redfish::registries
+} // namespace redfish::registries::base
