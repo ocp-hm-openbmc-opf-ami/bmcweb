@@ -59,7 +59,6 @@
 #include "sensors.hpp"
 #include "service_root.hpp"
 #include "storage.hpp"
-#include "storage_controller.hpp"
 #include "switch_port.hpp"
 #include "systems.hpp"
 #include "systems_logservices_dbus_eventlog.hpp"
