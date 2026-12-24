@@ -27,6 +27,8 @@ X509* loadCert(const std::string& filePath);
 
 int addExt(X509* cert, int nid, const char* value);
 
+EVP_PKEY* createEcKey();
+
 std::string generateSslCertificate(const std::string& cn);
 
 void writeCertificateToFile(const std::string& filepath,
