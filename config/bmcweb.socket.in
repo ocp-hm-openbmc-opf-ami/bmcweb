@@ -2,7 +2,7 @@
 Description=BMC Webserver socket
 
 [Socket]
-ListenStream=@BMCWEB_HTTPS_PORT@
+ListenStream=@BMCWEB_PORT@
 ReusePort=true
 
 [Install]
